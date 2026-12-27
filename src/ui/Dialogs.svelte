@@ -1,0 +1,325 @@
+<script lang="ts">
+  import { app } from '../lib/app.svelte';
+  import { canPickFolder, extract } from '../lib/extract.svelte';
+  import { count } from '../lib/format';
+  import { DEFAULT_NAMES_URL, storage } from '../lib/storage';
+  import Icon from './Icon.svelte';
+
+  let exeInput = $state<HTMLInputElement>();
+  let keyInput = $state<HTMLInputElement>();
+  let namesInput = $state<HTMLInputElement>();
+  let namesUrl = $state(storage.namesUrl);
+  let namesOn = $state(storage.namesEnabled);
+  let unpack = $state(true);
+
+  function close() {
+    if (!extract.running) app.dialog = null;
+  }
+
+  async function pickExe(e: Event) {
+    const f = (e.target as HTMLInputElement).files?.[0];
+    if (f) {
+      await app.loadExe(f);
+      if (app.keys) app.dialog = null;
+    }
+  }
+
+  async function pickKey(e: Event) {
+    const f = (e.target as HTMLInputElement).files?.[0];
+    if (f) {
+      await app.importKey(f);
+      if (app.keys) app.dialog = null;
+    }
+  }
+
+  async function saveNames() {
+    storage.namesUrl = namesUrl.trim();
+    storage.namesEnabled = namesOn;
+    await storage.clearNamesCache();
+    app.dialog = null;
+    await app.reloadNames();
+  }
+
+  async function addNames(e: Event) {
+    const files = [...((e.target as HTMLInputElement).files ?? [])];
+    if (!files.length) return;
+    const list = await storage.getCustomNames();
+    for (const f of files) list.push({ name: f.name, text: new Uint8Array(await f.arrayBuffer()) });
+    await storage.setCustomNames(list);
+    app.dialog = null;
+    await app.reloadNames();
+  }
+
+  async function removeNames(name: string) {
+    await storage.setCustomNames((await storage.getCustomNames()).filter((c) => c.name !== name));
+    await app.reloadNames();
+  }
+
+  function startExtract(target: 'folder' | 'zip') {
+    const t = app.extractTarget;
+    if (t) void extract.run(t, target, unpack);
+  }
+</script>
+
+{#if app.dialog}
+  <div class="scrim" role="presentation" onclick={close} onkeydown={(e) => e.key === 'Escape' && close()}>
+    <div class="dlg" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
+      <button class="x btn ghost small icon" onclick={close} aria-label="Close"><Icon name="x" size={14} /></button>
+
+      {#if app.dialog === 'keys'}
+        <h2><Icon name="key" size={18} />Encryption keys</h2>
+        <p>Most RPF9 archives have an encrypted table of contents (the list of files inside). To read it, this page needs the keys from your own copy of the game.</p>
+        <p class="muted">The keys never leave your computer. The page reads only the part of the file that holds them, and saves a small key file in this browser so you do this once.</p>
+        {#if app.keys}
+          <div class="ok"><Icon name="check" size={15} />Keys are loaded ({app.keys.platform}).</div>
+        {/if}
+        <div class="choices">
+          <button class="choice" onclick={() => exeInput?.click()}>
+            <Icon name="upload" size={20} />
+            <b>Load from the game executable</b>
+            <span class="muted">Pick <code>game_scarlett_master.exe</code> from the game folder.</span>
+          </button>
+          <button class="choice" onclick={() => keyInput?.click()}>
+            <Icon name="key" size={20} />
+            <b>Load a key file</b>
+            <span class="muted">A <code>.vrpfkey</code> file that you exported here before.</span>
+          </button>
+        </div>
+        <input type="file" hidden bind:this={exeInput} accept=".exe" onchange={pickExe} />
+        <input type="file" hidden bind:this={keyInput} accept=".vrpfkey" onchange={pickKey} />
+        {#if app.keys}
+          <div class="row">
+            <button class="btn" onclick={() => app.exportKey()}><Icon name="download" size={14} />Export key file</button>
+            <span class="grow"></span>
+            <button class="btn ghost" onclick={() => app.clearKeys()}><Icon name="trash" size={14} />Forget keys</button>
+          </div>
+          <p class="muted small">The key file is made from your game files. Do not share it publicly.</p>
+        {/if}
+        <p class="muted small">Archives that are not encrypted open without keys.</p>
+      {:else if app.dialog === 'names'}
+        <h2><Icon name="tag" size={18} />File names</h2>
+        <p>RPF9 archives do not store file names. They store a hash of each name (a number made from the name). A name list turns those numbers back into names. Files whose name is not in the list show as their hash.</p>
+        <label class="check"><input type="checkbox" bind:checked={namesOn} />Use a name list</label>
+        <label class="field">
+          <span>Name list address</span>
+          <input class="input" bind:value={namesUrl} spellcheck="false" />
+          <span class="muted small">One name a line, plain text or gzip. The default is the public vicerpf list. It is downloaded once and kept in this browser.</span>
+        </label>
+        {#if namesUrl !== DEFAULT_NAMES_URL}<button class="btn ghost small" onclick={() => (namesUrl = DEFAULT_NAMES_URL)}>Use the default list</button>{/if}
+        <div class="row">
+          <span class="muted">{app.names.status === 'ready' ? `${count(app.names.count)} names loaded` : app.names.status === 'error' ? `Error: ${app.names.error}` : app.names.status}</span>
+          <span class="grow"></span>
+          <button class="btn primary" onclick={saveNames}>Save and reload names</button>
+        </div>
+        <h3>Your own name lists</h3>
+        <p class="muted small">Add text files with extra names. They are added to the list above.</p>
+        {#each app.names.custom as c (c)}
+          <div class="custom"><Icon name="file" size={14} /><span>{c}</span><span class="grow"></span><button class="btn ghost small" onclick={() => removeNames(c)}>Remove</button></div>
+        {/each}
+        <button class="btn" onclick={() => namesInput?.click()}><Icon name="plus" size={14} />Add a name list</button>
+        <input type="file" hidden multiple bind:this={namesInput} accept=".txt,.tsv,.gz,.lst,.list" onchange={addNames} />
+      {:else if app.dialog === 'extract'}
+        <h2><Icon name="download" size={18} />Extract</h2>
+        {#if app.extractTarget}<p>Extract every file in <b>{app.extractTarget.name}</b>.</p>{/if}
+        <label class="check"><input type="checkbox" bind:checked={unpack} disabled={extract.running} />Unpack nested archives into folders</label>
+        <p class="muted small">When this is off, nested archives are saved as <code>.rpf</code> files.</p>
+        {#if extract.running}
+          <div class="prog">
+            <div class="bar"><div style="width:{extract.total ? (extract.done / extract.total) * 100 : 0}%"></div></div>
+            <div class="muted small cur">{count(extract.done)} of {count(extract.total)} {extract.current}</div>
+          </div>
+          <div class="row"><span class="grow"></span><button class="btn" onclick={() => extract.cancel()}>Stop</button></div>
+        {:else}
+          <div class="choices">
+            <button class="choice" onclick={() => startExtract('folder')} disabled={!canPickFolder}>
+              <Icon name="folder" size={20} />
+              <b>Save to a folder</b>
+              <span class="muted">{canPickFolder ? 'Best for large extractions. Writes the files straight to your disk.' : 'Only in Chrome and Edge.'}</span>
+            </button>
+            <button class="choice" onclick={() => startExtract('zip')}>
+              <Icon name="archive" size={20} />
+              <b>Download a zip</b>
+              <span class="muted">Works in every browser. The whole zip is kept in memory first.</span>
+            </button>
+          </div>
+          {#if extract.failed.length}
+            <details><summary>{extract.failed.length} files failed</summary><pre>{extract.failed.slice(0, 50).join('\n')}</pre></details>
+          {/if}
+        {/if}
+      {:else if app.dialog === 'about'}
+        <h2><Icon name="help" size={18} />About this page</h2>
+        <p>RPF9 Browser opens the RPF9 archives and texture stores of GTA VI in your browser. Everything happens on your computer. Your files are never uploaded. The only download is the public name list.</p>
+        <h3>How to use it</h3>
+        <ol>
+          <li>Load the keys once (button at the top). Pick <code>game_scarlett_master.exe</code>.</li>
+          <li>Open one or more <code>.rpf</code> or <code>.ttpf</code> files, or a whole game folder. You can also drop them on the page.</li>
+          <li>Browse the folders. Click a file to see it. Use Search to look through names or contents.</li>
+        </ol>
+        <h3>Credits</h3>
+        <p class="muted small">Archive reading, decryption and texture decoding come from <a href="https://github.com/0x000NULL/vicerpf" target="_blank" rel="noreferrer">vicerpf</a> (MIT) and <a href="https://github.com/Ahmet-Dedeler/bcpack-rs" target="_blank" rel="noreferrer">bcpack-rs</a> (MIT or Apache 2.0), compiled to WebAssembly. Not affiliated with Rockstar Games.</p>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+<style>
+  .scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 3, 10, 0.65);
+    backdrop-filter: blur(3px);
+    display: grid;
+    place-items: center;
+    z-index: 50;
+    padding: 20px;
+  }
+  .dlg {
+    position: relative;
+    width: min(620px, 100%);
+    max-height: calc(100vh - 40px);
+    overflow: auto;
+    background: var(--bg-2);
+    border: 1px solid var(--line-2);
+    border-radius: 12px;
+    padding: 22px 24px;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  }
+  .x {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+  }
+  h2 {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin: 0 0 12px;
+    font-size: 17px;
+  }
+  h2 :global(svg) {
+    color: var(--accent);
+  }
+  h3 {
+    font-size: 13px;
+    margin: 18px 0 6px;
+  }
+  p {
+    margin: 0 0 10px;
+    color: var(--fg-1);
+  }
+  .small {
+    font-size: 12px;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--bg-3);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .choices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 14px 0;
+  }
+  .choice {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: flex-start;
+    text-align: left;
+    padding: 14px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line-2);
+    background: var(--bg-1);
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .choice:hover:not(:disabled) {
+    border-color: var(--accent-line);
+    background: var(--accent-bg);
+  }
+  .choice:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .choice :global(svg) {
+    color: var(--accent);
+  }
+  .choice span {
+    font-size: 12px;
+  }
+  .ok {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    color: var(--green);
+    background: var(--green-bg);
+    padding: 8px 12px;
+    border-radius: 6px;
+    margin: 6px 0;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 12px 0 8px;
+  }
+  .grow {
+    flex: 1;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 12px 0 6px;
+  }
+  .field span:first-child {
+    font-size: 12px;
+    color: var(--fg-2);
+  }
+  .custom {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+  }
+  .prog {
+    margin: 14px 0;
+  }
+  .bar {
+    height: 6px;
+    border-radius: 6px;
+    background: var(--bg-4);
+    overflow: hidden;
+  }
+  .bar div {
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.2s;
+  }
+  .cur {
+    margin-top: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  ol {
+    padding-left: 20px;
+    color: var(--fg-1);
+  }
+  li {
+    margin-bottom: 4px;
+  }
+  a {
+    color: var(--accent-2);
+  }
+  pre {
+    font-size: 11px;
+    max-height: 200px;
+    overflow: auto;
+    background: var(--bg-1);
+    padding: 8px;
+    border-radius: 6px;
+  }
+</style>

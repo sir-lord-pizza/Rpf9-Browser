@@ -1,0 +1,182 @@
+<script lang="ts">
+  import { defaultKeymap } from '@codemirror/commands';
+  import { css } from '@codemirror/lang-css';
+  import { html } from '@codemirror/lang-html';
+  import { javascript } from '@codemirror/lang-javascript';
+  import { json } from '@codemirror/lang-json';
+  import { xml } from '@codemirror/lang-xml';
+  import { bracketMatching, foldGutter, HighlightStyle, StreamLanguage, syntaxHighlighting, type LanguageSupport } from '@codemirror/language';
+  import { lua } from '@codemirror/legacy-modes/mode/lua';
+  import { properties } from '@codemirror/legacy-modes/mode/properties';
+  import { shell } from '@codemirror/legacy-modes/mode/shell';
+  import { standardSQL } from '@codemirror/legacy-modes/mode/sql';
+  import { yaml } from '@codemirror/legacy-modes/mode/yaml';
+  import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+  import { EditorSelection, EditorState, type Extension } from '@codemirror/state';
+  import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
+  import { tags as t } from '@lezer/highlight';
+  import { onDestroy } from 'svelte';
+  import { app } from '../lib/app.svelte';
+  import { languageOf } from '../lib/kinds';
+  import type { TreeNode } from '../lib/tree';
+
+  let { data, node }: { data: Uint8Array; node: TreeNode } = $props();
+
+  let host: HTMLDivElement;
+  let view: EditorView | null = null;
+  let wrap = $state(false);
+  let lang = $state('plain');
+
+  const style = HighlightStyle.define([
+    { tag: [t.tagName, t.keyword], color: '#ff79b4' },
+    { tag: [t.attributeName, t.propertyName], color: '#4ee6cf' },
+    { tag: [t.string, t.attributeValue, t.special(t.string)], color: '#ffd27d' },
+    { tag: [t.number, t.bool, t.null, t.atom], color: '#b79cff' },
+    { tag: [t.comment, t.meta], color: '#6f6782', fontStyle: 'italic' },
+    { tag: [t.angleBracket, t.bracket, t.punctuation, t.separator], color: '#8e86a0' },
+    { tag: [t.variableName, t.definition(t.variableName)], color: '#ece8f4' },
+    { tag: [t.function(t.variableName), t.className, t.typeName], color: '#7fc8ff' },
+    { tag: t.heading, color: '#ff79b4', fontWeight: '600' },
+  ]);
+
+  const theme = EditorView.theme(
+    {
+      '&': { height: '100%', backgroundColor: 'var(--bg-1)', color: 'var(--fg)', fontSize: '12.5px' },
+      '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.55' },
+      '.cm-gutters': { backgroundColor: 'var(--bg-1)', color: 'var(--fg-3)', border: 'none', borderRight: '1px solid var(--line)' },
+      '.cm-activeLine': { backgroundColor: 'rgba(255,255,255,0.03)' },
+      '.cm-activeLineGutter': { backgroundColor: 'rgba(255,255,255,0.03)', color: 'var(--fg-1)' },
+      '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'rgba(255,95,162,0.28) !important' },
+      '.cm-searchMatch': { backgroundColor: 'rgba(255,192,105,0.25)', outline: '1px solid rgba(255,192,105,0.5)' },
+      '.cm-searchMatch-selected': { backgroundColor: 'rgba(255,95,162,0.45)' },
+      '.cm-panels': { backgroundColor: 'var(--bg-2)', color: 'var(--fg)', borderColor: 'var(--line)' },
+      '.cm-panel input, .cm-panel button': { fontSize: '12px' },
+      '.cm-textfield': { backgroundColor: 'var(--bg-1)', border: '1px solid var(--line-2)', borderRadius: '4px', color: 'var(--fg)' },
+      '.cm-button': { backgroundImage: 'none', backgroundColor: 'var(--bg-3)', border: '1px solid var(--line-2)', borderRadius: '4px', color: 'var(--fg)' },
+      '.cm-foldGutter span': { color: 'var(--fg-3)' },
+      '.cm-cursor': { borderLeftColor: 'var(--accent)' },
+    },
+    { dark: true },
+  );
+
+  function language(name: string): Extension {
+    const map: Record<string, () => LanguageSupport | StreamLanguage<unknown>> = {
+      xml: () => xml(),
+      json: () => json(),
+      html: () => html(),
+      javascript: () => javascript(),
+      css: () => css(),
+      lua: () => StreamLanguage.define(lua),
+      ini: () => StreamLanguage.define(properties),
+      yaml: () => StreamLanguage.define(yaml),
+      sql: () => StreamLanguage.define(standardSQL),
+      shell: () => StreamLanguage.define(shell),
+    };
+    return map[name]?.() ?? [];
+  }
+
+  function build(text: string) {
+    view?.destroy();
+    lang = languageOf(node.name, data);
+    view = new EditorView({
+      parent: host,
+      state: EditorState.create({
+        doc: text,
+        extensions: [
+          EditorState.readOnly.of(true),
+          EditorView.editable.of(false),
+          lineNumbers(),
+          foldGutter(),
+          highlightActiveLine(),
+          highlightActiveLineGutter(),
+          drawSelection(),
+          bracketMatching(),
+          highlightSelectionMatches(),
+          search({ top: true }),
+          keymap.of([...searchKeymap, ...defaultKeymap]),
+          syntaxHighlighting(style),
+          theme,
+          language(lang),
+          wrap ? EditorView.lineWrapping : [],
+        ],
+      }),
+    });
+    view.contentDOM.tabIndex = 0;
+  }
+
+  function decode(): string {
+    let b = data;
+    if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) b = b.subarray(3);
+    if ((b[0] === 0xff && b[1] === 0xfe) || (b.length > 3 && b[1] === 0 && b[3] === 0)) return new TextDecoder('utf-16le').decode(b);
+    return new TextDecoder('utf-8').decode(b);
+  }
+
+  onDestroy(() => view?.destroy());
+
+  let built = $state.raw<Uint8Array | null>(null);
+  $effect(() => {
+    if (!host) return;
+    if (built !== data) {
+      built = data;
+      build(decode());
+    }
+  });
+
+  $effect(() => {
+    const j = app.jumpTo;
+    if (!j || j.node !== node || !view || built !== data || j.line < 1) return;
+    const line = view.state.doc.line(Math.min(j.line, view.state.doc.lines));
+    const from = Math.min(line.from + j.column - 1, line.to);
+    view.dispatch({
+      selection: EditorSelection.range(from, Math.min(from + j.length, line.to)),
+      effects: EditorView.scrollIntoView(from, { y: 'center' }),
+    });
+    app.jumpTo = null;
+  });
+
+  function toggleWrap() {
+    wrap = !wrap;
+    build(view?.state.doc.toString() ?? decode());
+  }
+</script>
+
+<div class="text">
+  <div class="bar">
+    <span class="badge accent">{lang === 'plain' ? 'Text' : lang.toUpperCase()}</span>
+    <span class="muted">Press <kbd>Ctrl</kbd>+<kbd>F</kbd> in the text to search it</span>
+    <span class="grow"></span>
+    <label class="check"><input type="checkbox" checked={wrap} onchange={toggleWrap} />Wrap lines</label>
+  </div>
+  <div class="cm" bind:this={host}></div>
+</div>
+
+<style>
+  .text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+  }
+  .grow {
+    flex: 1;
+  }
+  .cm {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .cm :global(.cm-editor) {
+    height: 100%;
+  }
+  .cm :global(.cm-editor.cm-focused) {
+    outline: none;
+  }
+</style>

@@ -1,0 +1,215 @@
+import type { ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
+
+interface Exports {
+  memory: WebAssembly.Memory;
+  alloc(len: number): number;
+  out_ptr(): number;
+  out_len(): number;
+  out_free(): void;
+  load_exe(file: number, size: number): number;
+  field_names_export(): number;
+  field_names_import(p: number, len: number): number;
+  meta_xml(h: number, i: number): number;
+  bytes_xml(p: number, len: number): number;
+  key_export(): number;
+  key_import(p: number, len: number): number;
+  key_info(): number;
+  load_names(p: number, len: number, append: number): number;
+  open_archive(file: number, size: number, label: number, labelLen: number): number;
+  open_nested(h: number, i: number): number;
+  close_archive(h: number): void;
+  list(h: number): number;
+  read_entry(h: number, i: number): number;
+  read_raw(h: number, i: number): number;
+  verify(h: number): number;
+  texture_list(h: number, i: number): number;
+  texture_rgba(h: number, i: number, t: number, level: number): number;
+  texture_dds(h: number, i: number, t: number): number;
+  ttpf_open(file: number, size: number): number;
+  ttpf_close(h: number): void;
+  ttpf_list(h: number): number;
+  ttpf_rgba(h: number, t: number, level: number): number;
+  ttpf_dds(h: number, t: number): number;
+}
+
+export interface Rgba {
+  width: number;
+  height: number;
+  png: boolean;
+  data: Uint8Array;
+}
+
+export class Engine {
+  private w!: Exports;
+  private files = new Map<number, Blob>();
+  private nextFile = 1_000_000;
+  private reader = new FileReaderSync();
+
+  static async create(url: string): Promise<Engine> {
+    const e = new Engine();
+    const { instance } = await WebAssembly.instantiateStreaming(fetch(url), {
+      env: { js_read: (file: number, off: number, len: number, dst: number) => e.jsRead(file, off, len, dst) },
+    });
+    e.w = instance.exports as unknown as Exports;
+    return e;
+  }
+
+  private jsRead(file: number, off: number, len: number, dst: number): number {
+    const f = this.files.get(file);
+    if (!f) return 0;
+    const buf = this.reader.readAsArrayBuffer(f.slice(off, off + len));
+    new Uint8Array(this.w.memory.buffer, dst, buf.byteLength).set(new Uint8Array(buf));
+    return buf.byteLength;
+  }
+
+  addFile(blob: Blob): number {
+    const id = this.nextFile++;
+    this.files.set(id, blob);
+    return id;
+  }
+
+  setFile(id: number, blob: Blob) {
+    this.files.set(id, blob);
+  }
+
+  removeFile(id: number) {
+    this.files.delete(id);
+  }
+
+  private bytes(): Uint8Array {
+    const b = new Uint8Array(this.w.memory.buffer, this.w.out_ptr(), this.w.out_len()).slice();
+    this.w.out_free();
+    return b;
+  }
+
+  private text(): string {
+    return new TextDecoder().decode(this.bytes());
+  }
+
+  private call(r: number) {
+    if (r !== 0) throw new Error(this.text());
+  }
+
+  private json<T>(r: number): T {
+    this.call(r);
+    return JSON.parse(this.text()) as T;
+  }
+
+  private buf(r: number): Uint8Array {
+    this.call(r);
+    return this.bytes();
+  }
+
+  private put(b: Uint8Array): [number, number] {
+    const p = this.w.alloc(b.length);
+    new Uint8Array(this.w.memory.buffer, p, b.length).set(b);
+    return [p, b.length];
+  }
+
+  loadExe(blob: Blob): KeyInfo {
+    const id = this.addFile(blob);
+    try {
+      return this.json<KeyInfo>(this.w.load_exe(id, blob.size));
+    } finally {
+      this.removeFile(id);
+    }
+  }
+
+  fieldNamesExport(): Uint8Array {
+    return this.buf(this.w.field_names_export());
+  }
+
+  fieldNamesImport(b: Uint8Array): number {
+    return this.json<{ fieldNames: number }>(this.w.field_names_import(...this.put(b))).fieldNames;
+  }
+
+  metaXml(h: number, i: number): string {
+    return new TextDecoder().decode(this.buf(this.w.meta_xml(h, i)));
+  }
+
+  bytesXml(b: Uint8Array): string {
+    return new TextDecoder().decode(this.buf(this.w.bytes_xml(...this.put(b))));
+  }
+
+  keyExport(): Uint8Array {
+    return this.buf(this.w.key_export());
+  }
+
+  keyImport(b: Uint8Array): KeyInfo {
+    return this.json<KeyInfo>(this.w.key_import(...this.put(b)));
+  }
+
+  keyInfo(): KeyInfo | null {
+    return this.json<KeyInfo | null>(this.w.key_info());
+  }
+
+  loadNames(text: Uint8Array, append: boolean): number {
+    return this.json<{ names: number }>(this.w.load_names(...this.put(text), append ? 1 : 0)).names;
+  }
+
+  openArchive(file: number, size: number, label: string): ArchiveInfo {
+    const [p, l] = this.put(new TextEncoder().encode(label));
+    return this.json<ArchiveInfo>(this.w.open_archive(file, size, p, l));
+  }
+
+  openNested(h: number, i: number): ArchiveInfo {
+    return this.json<ArchiveInfo>(this.w.open_nested(h, i));
+  }
+
+  closeArchive(h: number) {
+    this.w.close_archive(h);
+  }
+
+  list(h: number): { info: ArchiveInfo; rows: EntryRow[] } {
+    return this.json(this.w.list(h));
+  }
+
+  read(h: number, i: number): Uint8Array {
+    return this.buf(this.w.read_entry(h, i));
+  }
+
+  readRaw(h: number, i: number): Uint8Array {
+    return this.buf(this.w.read_raw(h, i));
+  }
+
+  verify(h: number): { ok: boolean; problems: string[]; notes: string[] } {
+    return this.json(this.w.verify(h));
+  }
+
+  textures(h: number, i: number): TextureInfo[] {
+    return this.json(this.w.texture_list(h, i));
+  }
+
+  textureRgba(h: number, i: number, t: number, level: number): Rgba {
+    return toRgba(this.buf(this.w.texture_rgba(h, i, t, level)));
+  }
+
+  textureDds(h: number, i: number, t: number): Uint8Array {
+    return this.buf(this.w.texture_dds(h, i, t));
+  }
+
+  openStore(file: number, size: number): { h: number; textures: number } {
+    return this.json(this.w.ttpf_open(file, size));
+  }
+
+  closeStore(h: number) {
+    this.w.ttpf_close(h);
+  }
+
+  storeList(h: number): StoreTexture[] {
+    return this.json(this.w.ttpf_list(h));
+  }
+
+  storeRgba(h: number, t: number, level: number): Rgba {
+    return toRgba(this.buf(this.w.ttpf_rgba(h, t, level)));
+  }
+
+  storeDds(h: number, t: number): Uint8Array {
+    return this.buf(this.w.ttpf_dds(h, t));
+  }
+}
+
+function toRgba(b: Uint8Array): Rgba {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  return { width: dv.getUint32(0, true), height: dv.getUint32(4, true), png: dv.getUint32(8, true) === 1, data: b.subarray(12) };
+}

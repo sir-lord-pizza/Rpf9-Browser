@@ -1,0 +1,103 @@
+export interface KeyInfo {
+  platform: string;
+  ivs: number;
+}
+
+export interface ArchiveInfo {
+  h: number;
+  label: string;
+  id: string;
+  entries: number;
+  crypt: number;
+  encrypted: boolean;
+  platform: string;
+  columns: number;
+  tocSize: number;
+  tocEnd: number;
+  signed: boolean;
+  size: number;
+  base: number;
+}
+
+export type EntryRow = [
+  index: number,
+  name: string | null,
+  hash: string,
+  joaat: number | null,
+  type: number | null,
+  ext: string | null,
+  offset: number,
+  stored: number,
+  size: number,
+  virt: number,
+  chunks: number,
+  chunkFormat: number,
+  codec: string,
+  encrypted: boolean,
+  nested: boolean,
+];
+
+export interface TextureInfo {
+  name: string;
+  width: number;
+  height: number;
+  depth: number;
+  kind: number;
+  levels: number;
+  dxgi: number;
+  format: string;
+  tileMode: number;
+  bytes: number;
+}
+
+export interface StoreTexture {
+  i: number;
+  hash: string;
+  name: string | null;
+  width: number;
+  height: number;
+  levels: number;
+  dxgi: number;
+  format: string;
+  arraySize: number;
+  tileMode: number;
+  cube: boolean;
+}
+
+export interface ArchiveRef {
+  file: number;
+  chain: number[];
+}
+
+export function refKey(r: ArchiveRef): string {
+  return `${r.file}:${r.chain.join('/')}`;
+}
+
+export interface SearchTask {
+  id: number;
+  ref: ArchiveRef;
+  entry: number;
+  path: string;
+}
+
+export interface SearchQuery {
+  text: string;
+  regex: boolean;
+  matchCase: boolean;
+  maxMatchesPerFile: number;
+}
+
+export interface SearchMatch {
+  line: number;
+  column: number;
+  preview: string;
+  start: number;
+  end: number;
+}
+
+export interface SearchHit {
+  task: number;
+  path: string;
+  matches: SearchMatch[];
+  more: boolean;
+}

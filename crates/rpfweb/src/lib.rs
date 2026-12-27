@@ -1,0 +1,540 @@
+#![allow(dead_code)]
+
+mod meta;
+mod psin;
+mod pso;
+mod rbf;
+mod texture;
+mod ttpf;
+
+use anyhow::{Context, Result};
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+use vicerpf_core::exe::Exe;
+use vicerpf_core::names::Names;
+use vicerpf_core::rpf::{Archive, Entry, Source};
+
+#[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "env")]
+extern "C" {
+    fn js_read(file: u32, off: f64, len: u32, dst: *mut u8) -> u32;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+unsafe fn js_read(_file: u32, _off: f64, _len: u32, _dst: *mut u8) -> u32 {
+    0
+}
+
+const XBOX_EXTS: &[&str] = &["rpf", "zmf", "zdr", "zft", "zdd", "ztd", "zbn", "zbd", "zpd", "zbs", "zsd", "zmt", "zsc", "zcs", "zdatb", "zbdr", "zbdd", "zbft", "zvert"];
+
+fn read(file: u32, off: u64, len: usize) -> Result<Vec<u8>> {
+    let mut buf = vec![0u8; len];
+    let n = unsafe { js_read(file, off as f64, len as u32, buf.as_mut_ptr()) } as usize;
+    anyhow::ensure!(n == len, "file {file}: {n} of {len} bytes at 0x{off:x}");
+    Ok(buf)
+}
+
+struct JsFile(u32);
+
+impl Source for JsFile {
+    fn read_at(&self, off: u64, len: usize) -> Result<Vec<u8>> {
+        read(self.0, off, len)
+    }
+}
+
+// Rust demands Send + Sync on Source, the worker is single threaded
+unsafe impl Send for JsFile {}
+unsafe impl Sync for JsFile {}
+
+struct State {
+    exe: Option<Exe>,
+    plain: Exe,
+    names: Names,
+    archives: Vec<Option<Archive>>,
+    stores: Vec<Option<ttpf::Store>>,
+    textures: Option<((u32, u32), Vec<texture::Texture>)>,
+    exe_strings: HashMap<u32, String>,
+    listed: HashMap<u32, String>,
+    out: Vec<u8>,
+}
+
+impl Default for State {
+    fn default() -> State {
+        State { exe: None, plain: Exe::with_exts(XBOX_EXTS), names: Names::default(), archives: Vec::new(), stores: Vec::new(), textures: None, exe_strings: HashMap::new(), listed: HashMap::new(), out: Vec::new() }
+    }
+}
+
+impl State {
+    fn exe(&self) -> &Exe {
+        self.exe.as_ref().unwrap_or(&self.plain)
+    }
+    fn archive(&self, h: u32) -> Result<&Archive> {
+        self.archives.get(h as usize).and_then(Option::as_ref).context("this archive is closed")
+    }
+    fn store(&self, h: u32) -> Result<&ttpf::Store> {
+        self.stores.get(h as usize).and_then(Option::as_ref).context("this texture store is closed")
+    }
+}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::new(State::default());
+}
+
+fn finish(r: Result<Vec<u8>>) -> u32 {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        match r {
+            Ok(v) => {
+                s.out = v;
+                0
+            }
+            Err(e) => {
+                s.out = format!("{e:#}").into_bytes();
+                1
+            }
+        }
+    })
+}
+
+fn finish_json(r: Result<Value>) -> u32 {
+    finish(r.and_then(|v| Ok(serde_json::to_vec(&v)?)))
+}
+
+fn with<T>(f: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+    STATE.with(|s| f(&mut s.borrow_mut()))
+}
+
+unsafe fn slice<'a>(p: *const u8, len: u32) -> &'a [u8] {
+    if len == 0 {
+        return &[];
+    }
+    std::slice::from_raw_parts(p, len as usize)
+}
+
+#[no_mangle]
+pub extern "C" fn alloc(len: u32) -> *mut u8 {
+    let mut v = vec![0u8; len.max(1) as usize];
+    let p = v.as_mut_ptr();
+    std::mem::forget(v);
+    p
+}
+
+/// # Safety
+/// `p` must come from `alloc(len)`.
+#[no_mangle]
+pub unsafe extern "C" fn dealloc(p: *mut u8, len: u32) {
+    drop(Vec::from_raw_parts(p, len.max(1) as usize, len.max(1) as usize));
+}
+
+#[no_mangle]
+pub extern "C" fn out_ptr() -> *const u8 {
+    STATE.with(|s| s.borrow().out.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn out_len() -> u32 {
+    STATE.with(|s| s.borrow().out.len() as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn out_free() {
+    STATE.with(|s| s.borrow_mut().out = Vec::new());
+}
+
+fn keys_info(exe: &Exe) -> Value {
+    json!({ "platform": exe.platform.name, "ivs": exe.known_ivs() })
+}
+
+#[no_mangle]
+pub extern "C" fn load_exe(file: u32, size: f64) -> u32 {
+    finish_json(with(|s| {
+        let exe = Exe::load_with(&|off, len| read(file, off, len)).context("reading the game executable")?;
+        let info = keys_info(&exe);
+        s.exe = Some(exe);
+        s.exe_strings = meta::exe_strings(&|off, len| read(file, off, len), size as u64);
+        Ok(info)
+    }))
+}
+
+/// The executable's strings that can name fields, one a line, for the page to keep beside the key file.
+#[no_mangle]
+pub extern "C" fn field_names_export() -> u32 {
+    finish(with(|s| Ok(meta::join(&s.exe_strings))))
+}
+
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn field_names_import(p: *const u8, len: u32) -> u32 {
+    let text = String::from_utf8_lossy(slice(p, len)).into_owned();
+    finish_json(with(|s| {
+        s.exe_strings = meta::split(&text);
+        Ok(json!({ "fieldNames": s.exe_strings.len() }))
+    }))
+}
+
+/// Entry `i` of archive `h` as XML: PSO resources, PSIN and RBF0 files.
+#[no_mangle]
+pub extern "C" fn meta_xml(h: u32, i: u32) -> u32 {
+    finish(with(|s| {
+        let a = s.archive(h)?;
+        let e = a.entries.get(i as usize).context("no such entry")?;
+        let d = a.read(s.exe(), e)?;
+        let lookup = |k: u32| s.exe_strings.get(&k).or_else(|| s.listed.get(&k)).cloned();
+        Ok(meta::to_xml(&d, e.virt, &psin::Dict(&lookup))?.into_bytes())
+    }))
+}
+
+/// Raw bytes (a loose file) as XML.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn bytes_xml(p: *const u8, len: u32) -> u32 {
+    let d = slice(p, len).to_vec();
+    finish(with(|s| {
+        let lookup = |k: u32| s.exe_strings.get(&k).or_else(|| s.listed.get(&k)).cloned();
+        Ok(meta::to_xml(&d, 0, &psin::Dict(&lookup))?.into_bytes())
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn key_export() -> u32 {
+    finish(with(|s| Ok(s.exe.as_ref().context("no keys loaded")?.to_keyfile())))
+}
+
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn key_import(p: *const u8, len: u32) -> u32 {
+    let b = slice(p, len);
+    finish_json(with(|s| {
+        let exe = Exe::from_keyfile(b)?;
+        let info = keys_info(&exe);
+        s.exe = Some(exe);
+        Ok(info)
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn key_info() -> u32 {
+    finish_json(with(|s| Ok(s.exe.as_ref().map_or(Value::Null, keys_info))))
+}
+
+/// One name a line. A tab ends the name (the public list's second column), `#` starts a comment line.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn load_names(p: *const u8, len: u32, append: u32) -> u32 {
+    let text = String::from_utf8_lossy(slice(p, len)).into_owned();
+    finish_json(with(|s| {
+        if append == 0 {
+            s.names = Names::default();
+        }
+        for l in text.lines() {
+            let n = l.split('\t').next().unwrap_or("").trim();
+            if !n.is_empty() && !n.starts_with('#') {
+                s.names.add(n);
+            }
+        }
+        s.listed = meta::listed(&s.names);
+        Ok(json!({ "names": s.names.len() }))
+    }))
+}
+
+fn entry_name(s: &State, e: &Entry) -> (Option<String>, Option<String>) {
+    let ext = e.ty.and_then(|t| s.exe().ext(t).map(str::to_string).or_else(|| Some(format!("type{t}"))));
+    (s.names.get(e.name).map(str::to_string), ext)
+}
+
+fn display_name(s: &State, e: &Entry) -> String {
+    let (name, ext) = entry_name(s, e);
+    let base = name.unwrap_or_else(|| format!("{:016x}", e.name));
+    match ext {
+        Some(x) => format!("{base}.{x}"),
+        None => base,
+    }
+}
+
+fn archive_info(h: usize, a: &Archive) -> Value {
+    let hd = &a.header;
+    json!({
+        "h": h,
+        "label": a.label,
+        "id": format!("{:016x}", hd.id()),
+        "entries": a.entries.len(),
+        "crypt": hd.crypt(),
+        "encrypted": hd.crypt() != 0,
+        "platform": a.platform.name,
+        "columns": a.columns.len(),
+        "tocSize": hd.toc_size(),
+        "tocEnd": hd.toc_end(),
+        "signed": a.toc_chunks.iter().any(|c| c.0 == 6),
+        "size": a.len,
+        "base": a.base,
+    })
+}
+
+fn push_archive(s: &mut State, a: Archive) -> Value {
+    s.archives.push(Some(a));
+    let h = s.archives.len() - 1;
+    archive_info(h, s.archives[h].as_ref().unwrap())
+}
+
+/// # Safety
+/// `label` must point to `label_len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn open_archive(file: u32, size: f64, label: *const u8, label_len: u32) -> u32 {
+    let label = String::from_utf8_lossy(slice(label, label_len)).into_owned();
+    finish_json(with(|s| {
+        let a = Archive::open_source(s.exe(), Arc::new(JsFile(file)), Path::new(""), 0, size as u64, label.clone()).map_err(|e| {
+            if s.exe.is_none() {
+                e.context("this archive is encrypted: load the game executable or a key file first")
+            } else {
+                e
+            }
+        })?;
+        Ok(push_archive(s, a))
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn open_nested(h: u32, i: u32) -> u32 {
+    finish_json(with(|s| {
+        let a = s.archive(h)?;
+        let e = a.entries.get(i as usize).context("no such entry")?;
+        let inner = a.nested(s.exe(), e, &display_name(s, e))?;
+        Ok(push_archive(s, inner))
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn close_archive(h: u32) {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some(slot) = s.archives.get_mut(h as usize) {
+            *slot = None;
+        }
+        if s.textures.as_ref().is_some_and(|t| t.0 .0 == h) {
+            s.textures = None;
+        }
+    })
+}
+
+fn codec_name(e: &Entry) -> &'static str {
+    if e.chunks.is_empty() {
+        return if e.size > e.stored { "deflate" } else { "none" };
+    }
+    let zlib = e.chunks.iter().any(|c| c.codec == 3);
+    let other = e.chunks.iter().any(|c| c.codec != 3);
+    match (zlib, other) {
+        (true, false) => "zlib",
+        (true, true) => "mixed",
+        _ => "stored",
+    }
+}
+
+/// Entries as rows of [index, name or null, name64 hex, joaat or null, type or null, ext or null, offset, stored,
+/// size, virt, chunk count, chunk format, codec, encrypted, nested archive].
+#[no_mangle]
+pub extern "C" fn list(h: u32) -> u32 {
+    finish_json(with(|s| {
+        let a = s.archive(h)?;
+        let rows: Vec<Value> = a
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let (name, ext) = entry_name(s, e);
+                let nested = e.ty == Some(0) && a.is_archive(e);
+                json!([i, name, format!("{:016x}", e.name), e.hash32, e.ty, ext, e.offset, e.stored, e.size, e.virt, e.chunks.len(), e.chunk_fmt, codec_name(e), e.cipher.is_some(), nested])
+            })
+            .collect();
+        Ok(json!({ "info": archive_info(h as usize, a), "rows": rows }))
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn read_entry(h: u32, i: u32) -> u32 {
+    finish(with(|s| {
+        let a = s.archive(h)?;
+        a.read(s.exe(), a.entries.get(i as usize).context("no such entry")?)
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn read_raw(h: u32, i: u32) -> u32 {
+    finish(with(|s| {
+        let a = s.archive(h)?;
+        a.read_raw(a.entries.get(i as usize).context("no such entry")?)
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn verify(h: u32) -> u32 {
+    finish_json(with(|s| {
+        let a = s.archive(h)?;
+        let (bad, notes) = vicerpf_core::verify::archive(s.exe(), &s.names, a, None);
+        Ok(json!({ "ok": bad.is_empty(), "problems": bad, "notes": notes }))
+    }))
+}
+
+fn texture_json(t: &texture::Texture) -> Value {
+    json!({
+        "name": t.name,
+        "width": t.width,
+        "height": t.height,
+        "depth": t.depth,
+        "kind": t.kind,
+        "levels": t.levels,
+        "dxgi": t.format.dxgi,
+        "format": texture::dxgi_name(t.format.dxgi),
+        "tileMode": t.tile_mode,
+        "bytes": t.data.len(),
+    })
+}
+
+fn dictionary_of(s: &mut State, h: u32, i: u32) -> Result<()> {
+    if s.textures.as_ref().is_some_and(|t| t.0 == (h, i)) {
+        return Ok(());
+    }
+    let a = s.archive(h)?;
+    let e = a.entries.get(i as usize).context("no such entry")?;
+    anyhow::ensure!(e.virt > 0, "not a resource");
+    let d = a.read(s.exe(), e)?;
+    let list = texture::dictionary(a.platform, &d, e.virt as usize)?;
+    s.textures = Some(((h, i), list));
+    Ok(())
+}
+
+fn dictionary_texture(s: &mut State, h: u32, i: u32, t: u32) -> Result<&texture::Texture> {
+    dictionary_of(s, h, i)?;
+    s.textures.as_ref().unwrap().1.get(t as usize).context("no such texture")
+}
+
+#[no_mangle]
+pub extern "C" fn texture_list(h: u32, i: u32) -> u32 {
+    finish_json(with(|s| {
+        dictionary_of(s, h, i)?;
+        Ok(Value::Array(s.textures.as_ref().unwrap().1.iter().map(texture_json).collect()))
+    }))
+}
+
+/// Level `level` of slice 0 as 8 bit RGBA: u32 width, u32 height, u32 0, then the pixels. HDR formats come as a
+/// tone mapped PNG of level 0 instead: u32 width, u32 height, u32 1, then the PNG.
+fn rgba(t: &texture::Texture, level: u32) -> Result<Vec<u8>> {
+    let head = |w: u32, h: u32, png: u32| [w.to_le_bytes(), h.to_le_bytes(), png.to_le_bytes()].concat();
+    if texture::is_hdr(t.format.dxgi) {
+        let png = texture::hdr_png(t, &texture::level0(t)?, 0.0)?;
+        return Ok([head(t.width, t.height, 1), png].concat());
+    }
+    let levels = texture::slices(t)?.into_iter().next().context("no slices")?;
+    let level = (level as usize).min(levels.len() - 1);
+    let (w, h) = ((t.width >> level).max(1), (t.height >> level).max(1));
+    let px = rgba8(texture::decode(t.format.dxgi, w, h, &levels[level])?);
+    Ok([head(w, h, 0), px].concat())
+}
+
+fn rgba8(img: texture::Image) -> Vec<u8> {
+    match img.kind {
+        texture::Px::Rgba8 => img.px,
+        texture::Px::Rgba16 => img.px.chunks_exact(2).map(|b| b[1]).collect(),
+        texture::Px::Grey16 => img.px.chunks_exact(2).flat_map(|b| [b[1], b[1], b[1], 255]).collect(),
+    }
+}
+
+fn dds(t: &texture::Texture) -> Result<Vec<u8>> {
+    let slices = texture::slices(t)?;
+    Ok(if slices.len() == 1 { texture::dds(t, &slices[0]) } else { texture::dds_slices(t, &slices) })
+}
+
+#[no_mangle]
+pub extern "C" fn texture_rgba(h: u32, i: u32, t: u32, level: u32) -> u32 {
+    finish(with(|s| rgba(dictionary_texture(s, h, i, t)?, level)))
+}
+
+#[no_mangle]
+pub extern "C" fn texture_dds(h: u32, i: u32, t: u32) -> u32 {
+    finish(with(|s| dds(dictionary_texture(s, h, i, t)?)))
+}
+
+#[no_mangle]
+pub extern "C" fn ttpf_open(file: u32, size: f64) -> u32 {
+    finish_json(with(|s| {
+        let st = ttpf::Store::open(Arc::new(JsFile(file)), size as u64)?;
+        let count = st.textures.len();
+        s.stores.push(Some(st));
+        Ok(json!({ "h": s.stores.len() - 1, "textures": count }))
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn ttpf_close(h: u32) {
+    STATE.with(|s| {
+        if let Some(slot) = s.borrow_mut().stores.get_mut(h as usize) {
+            *slot = None;
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn ttpf_list(h: u32) -> u32 {
+    finish_json(with(|s| {
+        let st = s.store(h)?;
+        let rows: Vec<Value> = st
+            .textures
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                json!({
+                    "i": i,
+                    "hash": format!("{:016x}", t.hash),
+                    "name": s.names.get(t.hash),
+                    "width": t.width,
+                    "height": t.height,
+                    "levels": t.mips,
+                    "dxgi": t.dxgi,
+                    "format": texture::dxgi_name(t.dxgi),
+                    "arraySize": t.array_size,
+                    "tileMode": t.tile_mode,
+                    "cube": t.is_cube(),
+                })
+            })
+            .collect();
+        Ok(Value::Array(rows))
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn ttpf_rgba(h: u32, t: u32, level: u32) -> u32 {
+    finish(with(|s| {
+        let st = s.store(h)?;
+        let tex = st.textures.get(t as usize).context("no such texture")?;
+        if tex.array_size > 1 {
+            let (whole, slices) = st.array_slices(tex)?;
+            let first = slices.into_iter().next().context("no slices")?;
+            let level = (level as usize).min(first.len() - 1);
+            let (w, hh) = ((whole.width >> level).max(1), (whole.height >> level).max(1));
+            let px = rgba8(texture::decode(whole.format.dxgi, w, hh, &first[level])?);
+            return Ok([w.to_le_bytes(), hh.to_le_bytes(), 0u32.to_le_bytes()].concat().into_iter().chain(px).collect());
+        }
+        rgba(&st.texture(tex)?.0, level)
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn ttpf_dds(h: u32, t: u32) -> u32 {
+    finish(with(|s| {
+        let st = s.store(h)?;
+        let tex = st.textures.get(t as usize).context("no such texture")?;
+        if tex.array_size > 1 {
+            let (whole, slices) = st.array_slices(tex)?;
+            return Ok(texture::dds_slices(&whole, &slices));
+        }
+        dds(&st.texture(tex)?.0)
+    }))
+}

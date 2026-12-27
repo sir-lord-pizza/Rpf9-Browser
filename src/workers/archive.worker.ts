@@ -1,0 +1,70 @@
+import { Engine } from '../lib/engine';
+import { Archives } from '../lib/open';
+import { serve } from '../lib/rpc';
+import type { ArchiveRef } from '../lib/types';
+
+let engine: Engine;
+let archives: Archives;
+const files = new Map<number, { size: number; name: string }>();
+const stores = new Map<number, number>();
+
+function rgbaResult(r: { width: number; height: number; png: boolean; data: Uint8Array }) {
+  const data = r.data.slice();
+  return { width: r.width, height: r.height, png: r.png, data: data.buffer };
+}
+
+function store(file: number): number {
+  const known = stores.get(file);
+  if (known !== undefined) return known;
+  const f = files.get(file);
+  if (!f) throw new Error('this file is no longer open');
+  const h = engine.openStore(file, f.size).h;
+  stores.set(file, h);
+  return h;
+}
+
+serve({
+  async init({ wasm }: { wasm: string }) {
+    engine = await Engine.create(wasm);
+    archives = new Archives(engine, files);
+    return true;
+  },
+  loadExe: ({ blob }: { blob: Blob }) => engine.loadExe(blob),
+  importKey: ({ bytes }: { bytes: Uint8Array }) => engine.keyImport(bytes),
+  exportKey: () => (engine.keyInfo() ? engine.keyExport() : null),
+  keyInfo: () => engine.keyInfo(),
+  exportFieldNames: () => engine.fieldNamesExport(),
+  importFieldNames: ({ bytes }: { bytes: Uint8Array }) => engine.fieldNamesImport(bytes),
+  metaXml: ({ ref, entry }: { ref: ArchiveRef; entry: number }) => engine.metaXml(archives.open(ref).h, entry),
+  bytesXml: ({ bytes }: { bytes: Uint8Array }) => engine.bytesXml(bytes),
+  loadNames: ({ text, append }: { text: Uint8Array; append: boolean }) => engine.loadNames(text, append),
+  addFile({ id, blob, name }: { id: number; blob: Blob; name: string }) {
+    engine.setFile(id, blob);
+    files.set(id, { size: blob.size, name });
+    return true;
+  },
+  removeFile({ id }: { id: number }) {
+    archives.closeFile(id);
+    const s = stores.get(id);
+    if (s !== undefined) engine.closeStore(s);
+    stores.delete(id);
+    files.delete(id);
+    engine.removeFile(id);
+    return true;
+  },
+  list({ ref }: { ref: ArchiveRef }) {
+    return engine.list(archives.open(ref).h);
+  },
+  read({ ref, entry, raw }: { ref: ArchiveRef; entry: number; raw?: boolean }) {
+    const h = archives.open(ref).h;
+    return (raw ? engine.readRaw(h, entry) : engine.read(h, entry)).buffer;
+  },
+  verify: ({ ref }: { ref: ArchiveRef }) => engine.verify(archives.open(ref).h),
+  textures: ({ ref, entry }: { ref: ArchiveRef; entry: number }) => engine.textures(archives.open(ref).h, entry),
+  textureRgba: ({ ref, entry, t, level }: { ref: ArchiveRef; entry: number; t: number; level: number }) =>
+    rgbaResult(engine.textureRgba(archives.open(ref).h, entry, t, level)),
+  textureDds: ({ ref, entry, t }: { ref: ArchiveRef; entry: number; t: number }) => engine.textureDds(archives.open(ref).h, entry, t).buffer,
+  storeList: ({ file }: { file: number }) => engine.storeList(store(file)),
+  storeRgba: ({ file, t, level }: { file: number; t: number; level: number }) => rgbaResult(engine.storeRgba(store(file), t, level)),
+  storeDds: ({ file, t }: { file: number; t: number }) => engine.storeDds(store(file), t).buffer,
+});
