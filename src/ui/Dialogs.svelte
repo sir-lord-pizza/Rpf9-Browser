@@ -134,11 +134,12 @@
         </div>
         <div class="sources">
           {#each list as x (x.id)}
-            <label class="source" class:off={!x.on}>
+            <label class="source" class:off={!x.on} class:unconfirmed={x.unconfirmed}>
               <input type="checkbox" checked={x.on} onchange={() => toggle(x)} />
               <div class="src-main">
                 <div class="src-top">
                   <b>{x.label}</b>
+                  {#if x.unconfirmed}<span class="badge amber"><Icon name="alert" size={10} />&nbsp;Not confirmed</span>{/if}
                   {#if x.size}<span class="badge">{x.size}</span>{/if}
                   {#if x.urls.length > 1}<span class="badge">{x.urls.length} files</span>{/if}
                 </div>
@@ -351,6 +352,13 @@
   }
   .source.off {
     opacity: 0.55;
+  }
+  .source.unconfirmed {
+    border-color: rgba(255, 192, 105, 0.45);
+    background: var(--amber-bg);
+  }
+  .source.unconfirmed b {
+    color: var(--amber);
   }
   .source input {
     accent-color: var(--accent);

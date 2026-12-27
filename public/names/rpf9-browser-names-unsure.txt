@@ -1,0 +1,24 @@
+# Names found by the RPF9 Browser project whose hash matches, but whose meaning is not confirmed by the data
+# around them. They can be random matches: a 32-bit hash has only about 4 billion values. Use with care.
+# One name a line. Lines that start with # are notes.
+
+# 0x4C925C7F: an element with no visible content, so nothing shows that it is a position
+interactionposition
+
+# 0x48439BA2: a short name, and the sample file is the weapon shop, so the meaning "kit mod" is not clear
+kitmod
+
+# 0xF07D9E22: appears once, the parent element is unknown and there is no content to check
+tagassociations
+
+# 0x7A424145: holds a 64-bit hash, and shares the value 0xA0A9B726F683A5F4 with lightscene
+faceanim
+
+# 0xCE88B6EB: holds a 64-bit hash, and shares a value with faceanim
+lightscene
+
+# 0x1756C8C0: an element with no visible content, and the short style is weak evidence
+mappos
+
+# 0x0C1E459C: one float (1.226), nothing around it shows a link to a phone
+phonescale

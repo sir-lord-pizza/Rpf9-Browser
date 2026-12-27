@@ -17,6 +17,7 @@ export interface NameSource {
   format: Format;
   size: string;
   custom?: boolean;
+  unconfirmed?: boolean;
 }
 
 const RAW = 'https://raw.githubusercontent.com';
@@ -29,7 +30,17 @@ export const BUILTIN: NameSource[] = [
     homepage: 'https://github.com/sir-lord-pizza/Rpf9-Browser/blob/main/public/names/rpf9-browser-names.txt',
     urls: [new URL('names/rpf9-browser-names.txt', document.baseURI).href],
     format: Format.Auto,
+    size: '10 KB',
+  },
+  {
+    id: 'rpf9-browser-unsure',
+    label: 'RPF9 Browser finds: not confirmed',
+    description: 'Names whose hash matches, but whose meaning the data does not confirm. They may be random matches.',
+    homepage: 'https://github.com/sir-lord-pizza/Rpf9-Browser/blob/main/public/names/rpf9-browser-names-unsure.txt',
+    urls: [new URL('names/rpf9-browser-names-unsure.txt', document.baseURI).href],
+    format: Format.Auto,
     size: '1 KB',
+    unconfirmed: true,
   },
   {
     id: 'vicerpf',
