@@ -63,7 +63,7 @@
           } else folders++;
         });
         out.push({ k: 'Contents', v: `${count(files)} files, ${count(folders)} folders and archives (loaded so far)` }, { k: 'Total size', v: bytes(total) });
-      } else if (n.size) out.push({ k: 'Size', v: bytes(n.size) });
+      } else if (n.size && !r) out.push({ k: 'Size', v: bytes(n.size) });
     }
     const t = n.storeTexture;
     if (t) {
@@ -83,7 +83,7 @@
 <div class="info">
   <table>
     <tbody>
-      {#each rows as r (r.k)}
+      {#each rows as r, i (i)}
         <tr>
           <th title={r.hint}>{r.k}{#if r.hint}<span class="q">?</span>{/if}</th>
           <td class:mono={r.mono}>{r.v}</td>

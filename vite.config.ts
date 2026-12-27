@@ -6,6 +6,7 @@ const csp = [
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
+  "media-src 'self' blob:",
   "worker-src 'self' blob:",
   "connect-src 'self' https:",
   "object-src 'none'",

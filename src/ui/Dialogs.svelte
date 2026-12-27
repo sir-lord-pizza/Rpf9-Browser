@@ -148,7 +148,7 @@
               {#if x.custom}<button class="btn ghost small icon" onclick={(e) => (e.preventDefault(), removeSource(x.id))} aria-label="Remove" title="Remove"><Icon name="trash" size={13} /></button>{/if}
             </label>
           {/each}
-          {#each app.names.custom as c (c)}
+          {#each app.names.custom as c, i (c + i)}
             <div class="source">
               <Icon name="file" size={14} />
               <div class="src-main"><b>{c}</b><span class="muted small">Your own file, kept in this browser</span></div>
