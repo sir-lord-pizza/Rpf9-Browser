@@ -1,6 +1,7 @@
 import wasmUrl from '../wasm/rpfweb.wasm?url';
 import { download } from './format';
 import { Client } from './rpc';
+import type { VideoInfo } from './engine';
 import { detect, fetchSource, sources, type Format } from './namesources';
 import { gunzipIfNeeded, storage } from './storage';
 import { fillArchive, fillStore, isContainer, node, walk, type TreeNode } from './tree';
@@ -467,6 +468,23 @@ class App {
   async textureDds(n: TreeNode, t: number): Promise<Uint8Array> {
     if (n.kind === 'texture') return this.read(n);
     return new Uint8Array(await this.call<ArrayBuffer>('textureDds', { ref: n.ref, entry: n.row![0], t }));
+  }
+
+  async videoOpen(n: TreeNode): Promise<VideoInfo> {
+    if (n.disk) return this.call<VideoInfo>('videoOpen', { bytes: new Uint8Array(await n.disk.arrayBuffer()) });
+    return this.call<VideoInfo>('videoOpen', { ref: n.ref, entry: n.row![0] });
+  }
+
+  videoFrame(id: number, frame: number) {
+    return this.call<RgbaImage>('videoFrame', { id, n: frame });
+  }
+
+  videoAudio(id: number, track: number) {
+    return this.call<ArrayBuffer>('videoAudio', { id, track });
+  }
+
+  videoClose(id: number) {
+    return this.call<void>('videoClose', { id });
   }
 
   async model(n: TreeNode): Promise<ModelResult> {

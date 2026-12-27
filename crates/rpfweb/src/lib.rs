@@ -3,6 +3,7 @@
 mod animdict;
 mod audiosettings;
 mod awc;
+mod bink;
 mod clip;
 mod faceshape;
 mod framefilter;
@@ -82,6 +83,7 @@ struct State {
     names: Names,
     archives: Vec<Option<Archive>>,
     stores: Vec<Option<ttpf::Store>>,
+    videos: Vec<Option<bink::Video>>,
     textures: Option<((u32, u32), Vec<texture::Texture>)>,
     exe_strings: HashMap<u32, String>,
     hash_names: HashMap<u32, String>,
@@ -91,7 +93,7 @@ struct State {
 
 impl Default for State {
     fn default() -> State {
-        State { exe: None, plain: Exe::with_exts(XBOX_EXTS), names: Names::default(), archives: Vec::new(), stores: Vec::new(), textures: None, exe_strings: HashMap::new(), hash_names: HashMap::new(), listed: HashMap::new(), out: Vec::new() }
+        State { exe: None, plain: Exe::with_exts(XBOX_EXTS), names: Names::default(), archives: Vec::new(), stores: Vec::new(), videos: Vec::new(), textures: None, exe_strings: HashMap::new(), hash_names: HashMap::new(), listed: HashMap::new(), out: Vec::new() }
     }
 }
 
@@ -464,6 +466,57 @@ pub extern "C" fn read_entry(h: u32, i: u32) -> u32 {
         let a = s.archive(h)?;
         a.read(s.exe(), a.entries.get(i as usize).context("no such entry")?)
     }))
+}
+
+fn add_video(s: &mut State, bytes: Vec<u8>) -> Result<Value> {
+    let (v, mut info) = bink::Video::open(bytes)?;
+    let slot = s.videos.iter().position(Option::is_none).unwrap_or(s.videos.len());
+    if slot == s.videos.len() {
+        s.videos.push(None);
+    }
+    s.videos[slot] = Some(v);
+    info["id"] = json!(slot);
+    Ok(info)
+}
+
+fn video(s: &mut State, id: u32) -> Result<&mut bink::Video> {
+    s.videos.get_mut(id as usize).and_then(Option::as_mut).context("this video is closed")
+}
+
+#[no_mangle]
+pub extern "C" fn bink_open(h: u32, i: u32) -> u32 {
+    finish_json(with(|s| {
+        let a = s.archive(h)?;
+        let d = a.read(s.exe(), a.entries.get(i as usize).context("no such entry")?)?;
+        add_video(s, d)
+    }))
+}
+
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn bink_open_bytes(p: *const u8, len: u32) -> u32 {
+    let d = slice(p, len).to_vec();
+    finish_json(with(|s| add_video(s, d)))
+}
+
+#[no_mangle]
+pub extern "C" fn bink_frame(id: u32, n: u32) -> u32 {
+    finish(with(|s| video(s, id)?.frame(n as usize)))
+}
+
+#[no_mangle]
+pub extern "C" fn bink_audio(id: u32, track: u32) -> u32 {
+    finish(with(|s| video(s, id)?.audio_wav(track as usize)))
+}
+
+#[no_mangle]
+pub extern "C" fn bink_close(id: u32) {
+    STATE.with(|s| {
+        if let Some(slot) = s.borrow_mut().videos.get_mut(id as usize) {
+            *slot = None;
+        }
+    })
 }
 
 #[no_mangle]

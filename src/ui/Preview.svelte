@@ -14,6 +14,7 @@
   import TextView from './TextView.svelte';
   import ConvertedView from './ConvertedView.svelte';
   import ModelView from './ModelView.svelte';
+  import VideoView from './VideoView.svelte';
   import type { ViewPart } from '../lib/app.svelte';
 
   const AUTO_READ = 512 * 1024 * 1024;
@@ -48,7 +49,7 @@
   let token = 0;
 
   let about = $derived(n ? (describe(n) ?? (parts[0] ? describeContent(parts[0].kind, parts[0].lang) : null)) : null);
-  let hasPreview = $derived(kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'model' || kind === 'archive' || kind === 'view');
+  let hasPreview = $derived(kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'model' || kind === 'video' || kind === 'archive' || kind === 'view');
 
   function baseKind(x: TreeNode): Kind {
     if (x.kind === 'texture') return 'texture';
@@ -123,7 +124,7 @@
   }
 
   function previewable(): boolean {
-    return kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'model' || kind === 'archive' || kind === 'view';
+    return kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'model' || kind === 'video' || kind === 'archive' || kind === 'view';
   }
 
   function chooseTab() {
@@ -221,6 +222,8 @@
         <TextureView node={n} />
       {:else if tab === 'preview' && kind === 'model'}
         {#key n.id}<ModelView node={n} />{/key}
+      {:else if tab === 'preview' && kind === 'video'}
+        {#key n.id}<VideoView node={n} />{/key}
       {:else if tab === 'preview' && kind === 'view'}
         <ConvertedView {parts} node={n} />
       {:else if tab === 'preview' && kind === 'archive'}

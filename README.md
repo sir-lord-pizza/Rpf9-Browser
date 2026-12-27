@@ -20,6 +20,10 @@ Everything happens on your own computer. When you "open" a file, the page reads 
   * Sound containers (`.awc`) get a player for each sound, so you can listen to them right in the page.
   * Height maps and surface masks become images. Flash menus (`.gfx`) can be saved as `.swf`.
 * Show textures (the images the game paints on 3D models) from `.ztd` files and texture stores. You can zoom, look at single color channels, pick smaller versions (mip levels) and save them as PNG or DDS.
+* Show 3D models (`.zdr`, `.zft`, `.zdd`) that you can turn and zoom with the mouse. The page puts the textures on the model when it can find them, in the same file or in texture stores (`.ttpf`) that you opened. You can switch the textures, a wireframe (the lines of the model) and a floor grid on or off, and save the model as a `.glb` file that other 3D programs can open.
+* Play videos (`.bk2`, the Bink 2 format), with their sound. The page decodes them itself, frame by frame, so no plugin is needed. You can pause, step one frame at a time, jump with the slider and save a frame as PNG. Keys: Space plays or pauses, comma and period step one frame back or forward, the left and right arrow keys jump one second back or forward, L switches looping on or off, and M mutes the sound. The volume and mute setting are saved for all videos. Effect videos with a see through layer show over a checkerboard.
+* Go straight to a file or folder: press **Go to** (or Ctrl+G) and paste a path like `levels.rpf/levels/americas/vehicles/vehicles_cars_pickup.rpf/kamacho.zft`. The page opens every archive along the way.
+* Ask what to do when you open a file that is already open: replace it, skip it, or open a copy next to it.
 * Explain every file type in plain words, at the top of the preview.
 * Show every file as hex (the raw bytes, written as numbers), and show its details, such as its size, how it is compressed and whether it is encrypted.
 * Search file names, or search inside the files. You can choose which files and folders to include or leave out, where to start, and whether to look in subfolders and nested archives.
@@ -63,7 +67,8 @@ Files whose name is still not known show as their hash, for example `3f2ac1d97e0
 * "Open folder" works in Chrome, Edge and Firefox. "Save to a folder" only works in Chrome and Edge. Other browsers download a zip file instead, which is kept in memory until it is done. So for very big extractions, use Chrome or Edge.
 * Searching inside the files of a large archive means that every file must be unpacked. This can take from a few seconds to a few minutes. The search uses several background threads to go faster.
 * With all name lists switched on, the page uses about 450 MB of memory for the names. Switch off the big lists if your computer has little memory.
-* 3D models (`.zdr`, `.zft`, `.zdd`) and collision shapes (`.zbn`) have no preview yet. They show their details and hex.
+* Collision shapes (`.zbn`) have no preview yet. They show their details and hex. Vehicle paint is not shown on 3D models yet.
+* A video is read into memory as a whole before it plays. The biggest videos are about 370 MB. Most long videos have few jump points, so jumping back can take a moment, because the page must decode again from the last jump point.
 * Each archive ends with a small block that uses a key that is not in the game executable. Nobody can read it, but it holds no files.
 * The page cannot save changes back into archives.
 
@@ -99,6 +104,8 @@ The published page has a Content Security Policy. This is a rule in the page tha
 
 * [vicerpf](https://github.com/0x000NULL/vicerpf) by 0x000NULL (MIT license): the archive format, decryption, textures, the data readers and the main name list.
 * [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs) (MIT or Apache 2.0 license): decoding of BCPack compressed textures.
+* [bink2-decoder](https://github.com/codingkoala/bink2-decoder) (Apache 2.0 license): decoding of Bink 2 videos and their sound.
+* [three.js](https://threejs.org) (MIT license): the 3D model view.
 * The name lists of [gta6-namehash](https://github.com/tarekmania/gta6-namehash), [SixNG](https://github.com/holdmysocks/SixNG), [rage-tools-vi](https://github.com/lynxnathan/rage-tools-vi) and [gta6-hash-database](https://github.com/NotHGM/gta6-hash-database). They are downloaded from their own projects and fall under their own licenses.
 * [CodeMirror](https://codemirror.net) for the text viewer, and [client-zip](https://github.com/Touffy/client-zip) for zip downloads.
 

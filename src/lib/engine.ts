@@ -36,6 +36,24 @@ interface Exports {
   ttpf_list(h: number): number;
   ttpf_rgba(h: number, t: number, level: number): number;
   ttpf_dds(h: number, t: number): number;
+  bink_open(h: number, i: number): number;
+  bink_open_bytes(p: number, len: number): number;
+  bink_frame(id: number, n: number): number;
+  bink_audio(id: number, track: number): number;
+  bink_close(id: number): void;
+}
+
+export interface VideoInfo {
+  id: number;
+  revision: string;
+  width: number;
+  height: number;
+  fpsNum: number;
+  fpsDen: number;
+  frames: number;
+  keyframes: number;
+  alpha: boolean;
+  audio: { rate: number; channels: number; supported: boolean }[];
 }
 
 export interface Rgba {
@@ -238,6 +256,26 @@ export class Engine {
 
   storeDds(h: number, t: number): Uint8Array {
     return this.buf(this.w.ttpf_dds(h, t));
+  }
+
+  videoOpen(h: number, i: number): VideoInfo {
+    return this.json(this.w.bink_open(h, i));
+  }
+
+  videoOpenBytes(b: Uint8Array): VideoInfo {
+    return this.json(this.w.bink_open_bytes(...this.put(b)));
+  }
+
+  videoFrame(id: number, n: number): Rgba {
+    return toRgba(this.buf(this.w.bink_frame(id, n)));
+  }
+
+  videoAudio(id: number, track: number): Uint8Array {
+    return this.buf(this.w.bink_audio(id, track));
+  }
+
+  videoClose(id: number) {
+    this.w.bink_close(id);
   }
 }
 
