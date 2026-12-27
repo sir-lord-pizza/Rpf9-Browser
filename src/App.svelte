@@ -116,7 +116,7 @@
       </button>
       <button class="pill" class:good={app.names.status === 'ready'} class:bad={app.names.status === 'error'} onclick={() => (app.dialog = 'names')}>
         {#if app.names.status === 'loading'}<Icon name="spinner" size={13} />{:else}<Icon name="tag" size={13} />{/if}
-        {app.names.status === 'ready' ? `${count(app.names.count)} names` : app.names.status === 'loading' ? 'Loading names' : app.names.status === 'off' ? 'Names off' : app.names.status === 'error' ? 'Names failed' : 'Names'}
+        {app.names.status === 'ready' ? `${count(app.names.count)} names` : app.names.status === 'loading' ? `Loading names ${app.names.progress}` : app.names.status === 'off' ? 'Names off' : app.names.status === 'error' ? 'Names failed' : 'Names'}
       </button>
       <button class="btn ghost small icon" onclick={() => (app.dialog = 'about')} aria-label="About" title="About"><Icon name="help" size={16} /></button>
     </div>

@@ -11,10 +11,15 @@ interface Exports {
   field_names_import(p: number, len: number): number;
   meta_xml(h: number, i: number): number;
   bytes_xml(p: number, len: number): number;
+  view_entry(h: number, i: number): number;
+  view_bytes(p: number, len: number, name: number, nameLen: number): number;
   key_export(): number;
   key_import(p: number, len: number): number;
   key_info(): number;
   load_names(p: number, len: number, append: number): number;
+  names_reset(): void;
+  load_name_source(p: number, len: number, format: number): number;
+  names_finish(): number;
   open_archive(file: number, size: number, label: number, labelLen: number): number;
   open_nested(h: number, i: number): number;
   close_archive(h: number): void;
@@ -127,6 +132,16 @@ export class Engine {
     return new TextDecoder().decode(this.buf(this.w.meta_xml(h, i)));
   }
 
+  view(h: number, i: number): Uint8Array {
+    return this.buf(this.w.view_entry(h, i));
+  }
+
+  viewBytes(b: Uint8Array, name: string): Uint8Array {
+    const [p, l] = this.put(b);
+    const [np, nl] = this.put(new TextEncoder().encode(name));
+    return this.buf(this.w.view_bytes(p, l, np, nl));
+  }
+
   bytesXml(b: Uint8Array): string {
     return new TextDecoder().decode(this.buf(this.w.bytes_xml(...this.put(b))));
   }
@@ -145,6 +160,18 @@ export class Engine {
 
   loadNames(text: Uint8Array, append: boolean): number {
     return this.json<{ names: number }>(this.w.load_names(...this.put(text), append ? 1 : 0)).names;
+  }
+
+  namesReset() {
+    this.w.names_reset();
+  }
+
+  loadNameSource(text: Uint8Array, format: number): { files: number; hashes: number } {
+    return this.json(this.w.load_name_source(...this.put(text), format));
+  }
+
+  namesFinish(): { names: number; hashes: number } {
+    return this.json(this.w.names_finish());
   }
 
   openArchive(file: number, size: number, label: string): ArchiveInfo {

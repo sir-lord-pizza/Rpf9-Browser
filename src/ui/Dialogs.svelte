@@ -2,14 +2,44 @@
   import { app } from '../lib/app.svelte';
   import { canPickFolder, extract } from '../lib/extract.svelte';
   import { count } from '../lib/format';
-  import { DEFAULT_NAMES_URL, storage } from '../lib/storage';
+  import { sources, type NameSource } from '../lib/namesources';
   import Icon from './Icon.svelte';
 
   let exeInput = $state<HTMLInputElement>();
   let keyInput = $state<HTMLInputElement>();
   let namesInput = $state<HTMLInputElement>();
-  let namesUrl = $state(storage.namesUrl);
-  let namesOn = $state(storage.namesEnabled);
+  let list = $state<(NameSource & { on: boolean })[]>([]);
+  let newUrl = $state('');
+  let changed = $state(false);
+
+  $effect(() => {
+    if (app.dialog === 'names') {
+      list = sources.all().map((x) => ({ ...x, on: sources.enabled(x.id) }));
+      changed = false;
+    }
+  });
+
+  function toggle(x: NameSource & { on: boolean }) {
+    x.on = !x.on;
+    sources.setEnabled(x.id, x.on);
+    changed = true;
+  }
+
+  function addUrl(e: Event) {
+    e.preventDefault();
+    const url = newUrl.trim();
+    if (!/^https?:\/\//.test(url)) return;
+    sources.addUrl(url);
+    newUrl = '';
+    list = sources.all().map((x) => ({ ...x, on: sources.enabled(x.id) }));
+    changed = true;
+  }
+
+  function removeSource(id: string) {
+    sources.remove(id);
+    list = list.filter((x) => x.id !== id);
+    changed = true;
+  }
   let unpack = $state(true);
 
   function close() {
@@ -33,9 +63,6 @@
   }
 
   async function saveNames() {
-    storage.namesUrl = namesUrl.trim();
-    storage.namesEnabled = namesOn;
-    await storage.clearNamesCache();
     app.dialog = null;
     await app.reloadNames();
   }
@@ -43,16 +70,18 @@
   async function addNames(e: Event) {
     const files = [...((e.target as HTMLInputElement).files ?? [])];
     if (!files.length) return;
-    const list = await storage.getCustomNames();
-    for (const f of files) list.push({ name: f.name, text: new Uint8Array(await f.arrayBuffer()) });
-    await storage.setCustomNames(list);
-    app.dialog = null;
-    await app.reloadNames();
+    const all = await sources.files();
+    for (const f of files) all.push({ name: f.name, text: new Uint8Array(await f.arrayBuffer()) });
+    await sources.setFiles(all);
+    app.names.custom = all.map((c) => c.name);
+    changed = true;
   }
 
   async function removeNames(name: string) {
-    await storage.setCustomNames((await storage.getCustomNames()).filter((c) => c.name !== name));
-    await app.reloadNames();
+    const all = (await sources.files()).filter((c) => c.name !== name);
+    await sources.setFiles(all);
+    app.names.custom = all.map((c) => c.name);
+    changed = true;
   }
 
   function startExtract(target: 'folder' | 'zip') {
@@ -97,27 +126,47 @@
         {/if}
         <p class="muted small">Archives that are not encrypted open without keys.</p>
       {:else if app.dialog === 'names'}
-        <h2><Icon name="tag" size={18} />File names</h2>
-        <p>RPF9 archives do not store file names. They store a hash of each name (a number made from the name). A name list turns those numbers back into names. Files whose name is not in the list show as their hash.</p>
-        <label class="check"><input type="checkbox" bind:checked={namesOn} />Use a name list</label>
-        <label class="field">
-          <span>Name list address</span>
-          <input class="input" bind:value={namesUrl} spellcheck="false" />
-          <span class="muted small">One name a line, plain text or gzip. The default is the public vicerpf list. It is downloaded once and kept in this browser.</span>
-        </label>
-        {#if namesUrl !== DEFAULT_NAMES_URL}<button class="btn ghost small" onclick={() => (namesUrl = DEFAULT_NAMES_URL)}>Use the default list</button>{/if}
-        <div class="row">
-          <span class="muted">{app.names.status === 'ready' ? `${count(app.names.count)} names loaded` : app.names.status === 'error' ? `Error: ${app.names.error}` : app.names.status}</span>
-          <span class="grow"></span>
-          <button class="btn primary" onclick={saveNames}>Save and reload names</button>
+        <h2><Icon name="tag" size={18} />Names</h2>
+        <p>Archives and game data do not store names. They store a hash of each name: a number calculated from the name. The page turns these numbers back into names with lists that other people made. The more lists, the more files and fields get a readable name.</p>
+        <p class="muted small">Each list is downloaded from its project on GitHub, in your browser, and kept for an hour. After that the browser only downloads it again when it changed.</p>
+        <div class="status-line muted small">
+          {#if app.names.status === 'loading'}<Icon name="spinner" size={12} />Loading {app.names.progress}{:else if app.names.status === 'ready'}{count(app.names.count)} file names and {count(app.names.hashes)} hash names loaded{:else if app.names.status === 'off'}No lists are used{:else if app.names.status === 'error'}Error: {app.names.error}{:else}Not loaded yet. Lists load when you open an archive.{/if}
         </div>
-        <h3>Your own name lists</h3>
-        <p class="muted small">Add text files with extra names. They are added to the list above.</p>
-        {#each app.names.custom as c (c)}
-          <div class="custom"><Icon name="file" size={14} /><span>{c}</span><span class="grow"></span><button class="btn ghost small" onclick={() => removeNames(c)}>Remove</button></div>
-        {/each}
-        <button class="btn" onclick={() => namesInput?.click()}><Icon name="plus" size={14} />Add a name list</button>
-        <input type="file" hidden multiple bind:this={namesInput} accept=".txt,.tsv,.gz,.lst,.list" onchange={addNames} />
+        <div class="sources">
+          {#each list as x (x.id)}
+            <label class="source" class:off={!x.on}>
+              <input type="checkbox" checked={x.on} onchange={() => toggle(x)} />
+              <div class="src-main">
+                <div class="src-top">
+                  <b>{x.label}</b>
+                  {#if x.size}<span class="badge">{x.size}</span>{/if}
+                  {#if x.urls.length > 1}<span class="badge">{x.urls.length} files</span>{/if}
+                </div>
+                <span class="muted small">{x.description}</span>
+              </div>
+              <a class="btn ghost small" href={x.homepage} target="_blank" rel="noreferrer" onclick={(e) => e.stopPropagation()}>Source</a>
+              {#if x.custom}<button class="btn ghost small icon" onclick={(e) => (e.preventDefault(), removeSource(x.id))} aria-label="Remove" title="Remove"><Icon name="trash" size={13} /></button>{/if}
+            </label>
+          {/each}
+          {#each app.names.custom as c (c)}
+            <div class="source">
+              <Icon name="file" size={14} />
+              <div class="src-main"><b>{c}</b><span class="muted small">Your own file, kept in this browser</span></div>
+              <button class="btn ghost small icon" onclick={() => removeNames(c)} aria-label="Remove" title="Remove"><Icon name="trash" size={13} /></button>
+            </div>
+          {/each}
+        </div>
+        <form class="add" onsubmit={addUrl}>
+          <input class="input" placeholder="Add a list by address (https://...)" bind:value={newUrl} spellcheck="false" />
+          <button class="btn" type="submit" disabled={!newUrl.trim()}><Icon name="plus" size={14} />Add</button>
+          <button class="btn" type="button" onclick={() => namesInput?.click()}><Icon name="upload" size={14} />Add a file</button>
+        </form>
+        <p class="muted small">A list can be file paths (one a line), names (one a line), a table of hash and name, or JSON of hash to names. The page finds out which one it is. Gzip files are fine too.</p>
+        <input type="file" hidden multiple bind:this={namesInput} accept=".txt,.tsv,.gz,.lst,.list,.json" onchange={addNames} />
+        <div class="row">
+          <span class="grow"></span>
+          <button class="btn primary" onclick={saveNames} disabled={!changed && app.names.status === 'ready'}>Apply and reload names</button>
+        </div>
       {:else if app.dialog === 'extract'}
         <h2><Icon name="download" size={18} />Extract</h2>
         {#if app.extractTarget}<p>Extract every file in <b>{app.extractTarget.name}</b>.</p>{/if}
@@ -278,11 +327,52 @@
     font-size: 12px;
     color: var(--fg-2);
   }
-  .custom {
+  .status-line {
     display: flex;
     align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .sources {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 8px 0 12px;
+  }
+  .source {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 11px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background: var(--bg-1);
+    cursor: pointer;
+  }
+  .source.off {
+    opacity: 0.55;
+  }
+  .source input {
+    accent-color: var(--accent);
+  }
+  .src-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .src-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .add {
+    display: flex;
     gap: 8px;
-    padding: 4px 0;
+  }
+  .add .input {
+    flex: 1;
   }
   .prog {
     margin: 14px 0;

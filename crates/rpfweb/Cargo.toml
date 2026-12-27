@@ -17,4 +17,5 @@ png = "0.18"
 half = "2"
 bcpack-rs = { git = "https://github.com/Ahmet-Dedeler/bcpack-rs", rev = "95da8ca", default-features = false, features = ["ttpf"] }
 roxmltree = "0.21"
+ogg = "0.9"
 block_compression = { version = "0.11", default-features = false, features = ["bc15", "bc6h", "bc7"] }

@@ -1,11 +1,37 @@
 #![allow(dead_code)]
 
+mod animdict;
+mod audiosettings;
+mod awc;
+mod clip;
+mod faceshape;
+mod framefilter;
+mod freespace;
+mod fxdb;
+mod graph;
+mod heightmap;
+mod jointlimit;
+mod matcher;
+mod menu;
 mod meta;
+mod motion;
+mod movenet;
+mod particles;
 mod psin;
 mod pso;
+mod raytrace;
 mod rbf;
+mod rig;
+mod script;
+mod sound;
+mod surfacemask;
+mod tables;
+mod texttable;
 mod texture;
 mod ttpf;
+mod view;
+mod ytd;
+mod zasd;
 
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
@@ -57,13 +83,14 @@ struct State {
     stores: Vec<Option<ttpf::Store>>,
     textures: Option<((u32, u32), Vec<texture::Texture>)>,
     exe_strings: HashMap<u32, String>,
+    hash_names: HashMap<u32, String>,
     listed: HashMap<u32, String>,
     out: Vec<u8>,
 }
 
 impl Default for State {
     fn default() -> State {
-        State { exe: None, plain: Exe::with_exts(XBOX_EXTS), names: Names::default(), archives: Vec::new(), stores: Vec::new(), textures: None, exe_strings: HashMap::new(), listed: HashMap::new(), out: Vec::new() }
+        State { exe: None, plain: Exe::with_exts(XBOX_EXTS), names: Names::default(), archives: Vec::new(), stores: Vec::new(), textures: None, exe_strings: HashMap::new(), hash_names: HashMap::new(), listed: HashMap::new(), out: Vec::new() }
     }
 }
 
@@ -183,9 +210,38 @@ pub extern "C" fn meta_xml(h: u32, i: u32) -> u32 {
         let a = s.archive(h)?;
         let e = a.entries.get(i as usize).context("no such entry")?;
         let d = a.read(s.exe(), e)?;
-        let lookup = |k: u32| s.exe_strings.get(&k).or_else(|| s.listed.get(&k)).cloned();
-        Ok(meta::to_xml(&d, e.virt, &psin::Dict(&lookup))?.into_bytes())
+        let lookup = |k: u32| s.exe_strings.get(&k).or_else(|| s.hash_names.get(&k)).or_else(|| s.listed.get(&k)).cloned();
+        Ok(meta::to_xml_local(&d, e.virt, &psin::Dict(&lookup), &[&a.label, &display_name(s, e)])?.into_bytes())
     }))
+}
+
+fn view_of(s: &State, platform: &'static vicerpf_core::platform::Platform, d: &[u8], name: &str, virt: u64, label: &str) -> Result<Vec<u8>> {
+    let lookup = |k: u32| s.exe_strings.get(&k).or_else(|| s.hash_names.get(&k)).or_else(|| s.listed.get(&k)).cloned();
+    let dict = psin::Dict(&lookup);
+    let names64 = |h: u64| s.names.get(h).map(str::to_string);
+    let all = || s.names.all().map(str::to_string).collect::<Vec<_>>();
+    let c = view::Ctx { platform, dict: &dict, names64: &names64, all_names: &all, context: vec![label.to_string(), name.to_string()] };
+    Ok(view::pack(view::parts(&c, d, name, virt)?))
+}
+
+/// Entry `i` of archive `h` as what it reads as: text (JSON, XML, a script listing), pictures or sounds.
+#[no_mangle]
+pub extern "C" fn view_entry(h: u32, i: u32) -> u32 {
+    finish(with(|s| {
+        let a = s.archive(h)?;
+        let e = a.entries.get(i as usize).context("no such entry")?;
+        let d = a.read(s.exe(), e)?;
+        view_of(s, a.platform, &d, &display_name(s, e), e.virt, &a.label)
+    }))
+}
+
+/// # Safety
+/// `p` must point to `len` readable bytes, `name` to `name_len`.
+#[no_mangle]
+pub unsafe extern "C" fn view_bytes(p: *const u8, len: u32, name: *const u8, name_len: u32) -> u32 {
+    let d = slice(p, len).to_vec();
+    let name = String::from_utf8_lossy(slice(name, name_len)).into_owned();
+    finish(with(|s| view_of(s, s.exe().platform, &d, &name, 0, "")))
 }
 
 /// Raw bytes (a loose file) as XML.
@@ -196,7 +252,7 @@ pub extern "C" fn meta_xml(h: u32, i: u32) -> u32 {
 pub unsafe extern "C" fn bytes_xml(p: *const u8, len: u32) -> u32 {
     let d = slice(p, len).to_vec();
     finish(with(|s| {
-        let lookup = |k: u32| s.exe_strings.get(&k).or_else(|| s.listed.get(&k)).cloned();
+        let lookup = |k: u32| s.exe_strings.get(&k).or_else(|| s.hash_names.get(&k)).or_else(|| s.listed.get(&k)).cloned();
         Ok(meta::to_xml(&d, 0, &psin::Dict(&lookup))?.into_bytes())
     }))
 }
@@ -241,9 +297,51 @@ pub unsafe extern "C" fn load_names(p: *const u8, len: u32, append: u32) -> u32 
                 s.names.add(n);
             }
         }
-        s.listed = meta::listed(&s.names);
         Ok(json!({ "names": s.names.len() }))
     }))
+}
+
+#[no_mangle]
+pub extern "C" fn names_reset() {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.names = Names::default();
+        s.hash_names = HashMap::new();
+        s.listed = HashMap::new();
+    })
+}
+
+/// A name list of `format` (0 paths, 1 words, 2 hash table, 3 hash JSON), added to what is loaded.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn load_name_source(p: *const u8, len: u32, format: u32) -> u32 {
+    let text = String::from_utf8_lossy(slice(p, len)).into_owned();
+    finish_json(with(|s| {
+        let State { names, hash_names, .. } = s;
+        let (files, hashes) = meta::load_source(&text, meta::Format::of(format), names, hash_names)?;
+        Ok(json!({ "files": files, "hashes": hashes }))
+    }))
+}
+
+/// Ends a run of `load_name_source`: the joaat names of the parts of the file names.
+#[no_mangle]
+pub extern "C" fn names_finish() -> u32 {
+    finish_json(with(|s| {
+        s.listed = meta::listed(&s.names);
+        Ok(json!({ "names": s.names.len(), "hashes": s.hash_names.len() + s.listed.len() }))
+    }))
+}
+
+fn learn_chunklist(s: &mut State, h: u32) {
+    let Ok(a) = s.archive(h) else { return };
+    let Some(e) = a.entries.iter().find(|e| s.names.get(e.name).is_some_and(|n| n.ends_with("chunklist.txt"))) else { return };
+    let Ok(d) = a.read(s.exe(), e) else { return };
+    let text = String::from_utf8_lossy(&d).into_owned();
+    meta::chunklist_names(&text, |n| {
+        s.names.add(n);
+    });
 }
 
 fn entry_name(s: &State, e: &Entry) -> (Option<String>, Option<String>) {
@@ -343,6 +441,7 @@ fn codec_name(e: &Entry) -> &'static str {
 #[no_mangle]
 pub extern "C" fn list(h: u32) -> u32 {
     finish_json(with(|s| {
+        learn_chunklist(s, h);
         let a = s.archive(h)?;
         let rows: Vec<Value> = a
             .entries

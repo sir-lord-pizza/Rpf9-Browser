@@ -20,11 +20,11 @@
   import { languageOf } from '../lib/kinds';
   import type { TreeNode } from '../lib/tree';
 
-  let { data, node }: { data: Uint8Array; node: TreeNode } = $props();
+  let { data, node, lang: forced = '' }: { data: Uint8Array; node: TreeNode; lang?: string } = $props();
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
-  let wrap = $state(false);
+  let wrap = $state(localStorage.getItem('wrapLines') === '1');
   let lang = $state('plain');
 
   const style = HighlightStyle.define([
@@ -77,7 +77,7 @@
 
   function build(text: string) {
     view?.destroy();
-    lang = languageOf(node.name, data);
+    lang = forced || languageOf(node.name, data);
     view = new EditorView({
       parent: host,
       state: EditorState.create({
@@ -136,6 +136,7 @@
 
   function toggleWrap() {
     wrap = !wrap;
+    localStorage.setItem('wrapLines', wrap ? '1' : '0');
     build(view?.state.doc.toString() ?? decode());
   }
 </script>

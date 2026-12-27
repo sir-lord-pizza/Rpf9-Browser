@@ -388,6 +388,14 @@ fn f32_to_f16(f: f32) -> u16 {
     s | r as u16
 }
 
+/// Bytes that are readable text followed by only zero bytes, as a fixed size text field stores a name.
+fn padded_text(b: &[u8]) -> Option<String> {
+    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    let (text, rest) = b.split_at(end);
+    let readable = text.len() >= 3 && text.iter().all(|&c| (0x20..0x7F).contains(&c));
+    (readable && rest.iter().all(|&c| c == 0)).then(|| String::from_utf8_lossy(text).into_owned())
+}
+
 fn xml_name(dict: &Dict, h: u32) -> String {
     match (dict.0)(h) {
         Some(n) if n.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && n.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)) => n,
@@ -808,8 +816,15 @@ impl<'a> Doc<'a> {
         }
         if let Some((x, dict)) = &mut out.xml {
             // `show` has the text, also where it is over the limit
-            let text = if ty == 66 && hex { self.d[at..at + len].iter().map(|b| format!("{b:02x}")).collect() } else { self.show(at, ty, len, extra, Some(dict)) };
-            let hex = if hex { " hex=\"1\"" } else { "" };
+            let padded = if hex { padded_text(&self.d[at..at + len]) } else { None };
+            let text = if let Some(t) = padded.clone() {
+                t
+            } else if ty == 66 && hex {
+                self.d[at..at + len].iter().map(|b| format!("{b:02x}")).collect()
+            } else {
+                self.show(at, ty, len, extra, Some(dict))
+            };
+            let hex = if hex && padded.is_none() { " hex=\"1\"" } else { "" };
             let _ = writeln!(x, "{}<{tag}{hex}>{}</{tag}>", "  ".repeat(depth), esc(&text));
         }
         out.leaves.push(Leaf { at, ty, len, extra });

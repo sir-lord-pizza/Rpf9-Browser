@@ -1,0 +1,163 @@
+import { get, set } from 'idb-keyval';
+
+export enum Format {
+  Paths = 0,
+  Words = 1,
+  Table = 2,
+  Json = 3,
+  Auto = 9,
+}
+
+export interface NameSource {
+  id: string;
+  label: string;
+  description: string;
+  homepage: string;
+  urls: string[];
+  format: Format;
+  size: string;
+  custom?: boolean;
+}
+
+const RAW = 'https://raw.githubusercontent.com';
+
+export const BUILTIN: NameSource[] = [
+  {
+    id: 'vicerpf',
+    label: 'vicerpf file names',
+    description: 'The main list of archive file names, found in the game files by the vicerpf project.',
+    homepage: 'https://github.com/0x000NULL/vicerpf',
+    urls: [`${RAW}/0x000NULL/vicerpf/main/names/vicerpf-names.tsv.gz`],
+    format: Format.Paths,
+    size: '4 MB',
+  },
+  {
+    id: 'tarekmania-confirmed',
+    label: 'gta6-namehash: confirmed',
+    description: 'Names that GTA VI projects matched to real hashes of the game.',
+    homepage: 'https://github.com/tarekmania/gta6-namehash',
+    urls: [`${RAW}/tarekmania/gta6-namehash/main/confirmed.json`],
+    format: Format.Json,
+    size: '0.2 MB',
+  },
+  {
+    id: 'tarekmania-exe',
+    label: 'gta6-namehash: game parser',
+    description: 'Field and structure names matched to the parser table of the game executable.',
+    homepage: 'https://github.com/tarekmania/gta6-namehash',
+    urls: [`${RAW}/tarekmania/gta6-namehash/main/exe.json`],
+    format: Format.Json,
+    size: '0.1 MB',
+  },
+  {
+    id: 'tarekmania-dictionary',
+    label: 'gta6-namehash: GTA V candidates',
+    description: 'Names from GTA V lists. Many of them are used in GTA VI too.',
+    homepage: 'https://github.com/tarekmania/gta6-namehash',
+    urls: [`${RAW}/tarekmania/gta6-namehash/main/dictionary.json`],
+    format: Format.Json,
+    size: '16 MB',
+  },
+  {
+    id: 'sixng',
+    label: 'SixNG: meta field names',
+    description: 'Field, structure and enum names of meta data, with their exact upper and lower case.',
+    homepage: 'https://github.com/holdmysocks/SixNG',
+    urls: [`${RAW}/holdmysocks/SixNG/master/crates/sixng-core/src/names_exe.txt`],
+    format: Format.Words,
+    size: '0.05 MB',
+  },
+  {
+    id: 'rage-tools-vi',
+    label: 'rage-tools-vi names',
+    description: 'Hash names collected by the rage-tools-vi project.',
+    homepage: 'https://github.com/lynxnathan/rage-tools-vi',
+    urls: [`${RAW}/lynxnathan/rage-tools-vi/main/handoff/names.tsv`],
+    format: Format.Table,
+    size: '2.5 MB',
+  },
+  {
+    id: 'nothgm',
+    label: 'gta6-hash-database',
+    description: 'A large community database of 1.7 million hashes and their names, from many sources.',
+    homepage: 'https://github.com/NotHGM/gta6-hash-database',
+    urls: [...'0123456789abcdef'].map((x) => `${RAW}/NotHGM/gta6-hash-database/main/data/community/hashes_${x}.tsv`),
+    format: Format.Table,
+    size: '87 MB',
+  },
+];
+
+export interface CustomFile {
+  name: string;
+  text: Uint8Array;
+}
+
+const CACHE_MS = 60 * 60 * 1000;
+
+export const sources = {
+  custom(): NameSource[] {
+    try {
+      return JSON.parse(localStorage.getItem('nameSourcesCustom') ?? '[]') as NameSource[];
+    } catch {
+      return [];
+    }
+  },
+  all(): NameSource[] {
+    return [...BUILTIN, ...this.custom()];
+  },
+  addUrl(url: string) {
+    const list = this.custom();
+    const name = url.split('/').pop() || url;
+    list.push({ id: `url:${url}`, label: name, description: url, homepage: url, urls: [url], format: Format.Auto, size: '', custom: true });
+    localStorage.setItem('nameSourcesCustom', JSON.stringify(list));
+  },
+  remove(id: string) {
+    localStorage.setItem('nameSourcesCustom', JSON.stringify(this.custom().filter((s) => s.id !== id)));
+  },
+  enabled(id: string): boolean {
+    try {
+      return (JSON.parse(localStorage.getItem('nameSourcesOff') ?? '[]') as string[]).indexOf(id) < 0;
+    } catch {
+      return true;
+    }
+  },
+  setEnabled(id: string, on: boolean) {
+    let off: string[] = [];
+    try {
+      off = JSON.parse(localStorage.getItem('nameSourcesOff') ?? '[]');
+    } catch {
+      off = [];
+    }
+    off = off.filter((x) => x !== id);
+    if (!on) off.push(id);
+    localStorage.setItem('nameSourcesOff', JSON.stringify(off));
+  },
+  files: async () => (await get<CustomFile[]>('customNames')) ?? [],
+  setFiles: (list: CustomFile[]) => set('customNames', list),
+};
+
+// within the hour this browser's copy is used, after that the browser asks the server if the file changed
+export async function fetchSource(url: string): Promise<Uint8Array> {
+  const key = `src:${url}`;
+  const cached = await get<{ data: Uint8Array; at: number }>(key).catch(() => undefined);
+  if (cached && Date.now() - cached.at < CACHE_MS) return cached.data;
+  try {
+    const res = await fetch(url, { cache: 'no-cache', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    const data = new Uint8Array(await res.arrayBuffer());
+    await set(key, { data, at: Date.now() }).catch(() => undefined);
+    return data;
+  } catch (e) {
+    if (cached) return cached.data;
+    throw e;
+  }
+}
+
+export function detect(text: Uint8Array): Format[] {
+  const head = new TextDecoder().decode(text.subarray(0, 2048)).trimStart();
+  if (head.startsWith('{')) return [Format.Json];
+  const first = head.split('\n').find((l) => l.trim() && !l.startsWith('#')) ?? '';
+  const second = head.split('\n').filter((l) => l.trim() && !l.startsWith('#'))[1] ?? '';
+  if ([first, second].some((l) => /^(0x)?[0-9a-fA-F]{8}\t/.test(l))) return [Format.Table];
+  return [Format.Paths, Format.Words];
+}

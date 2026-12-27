@@ -68,7 +68,7 @@
       </label>
       <label>
         <span>Files or folders to leave out</span>
-        <input class="input" bind:value={o.exclude} placeholder="*.zbn, (unknown names)" spellcheck="false" />
+        <input class="input" bind:value={o.exclude} placeholder="*.zbn, audio/**" spellcheck="false" />
       </label>
       {#if o.mode === 'contents'}
         <label class="small">

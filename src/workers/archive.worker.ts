@@ -37,7 +37,12 @@ serve({
   importFieldNames: ({ bytes }: { bytes: Uint8Array }) => engine.fieldNamesImport(bytes),
   metaXml: ({ ref, entry }: { ref: ArchiveRef; entry: number }) => engine.metaXml(archives.open(ref).h, entry),
   bytesXml: ({ bytes }: { bytes: Uint8Array }) => engine.bytesXml(bytes),
+  view: ({ ref, entry }: { ref: ArchiveRef; entry: number }) => engine.view(archives.open(ref).h, entry).buffer,
+  viewBytes: ({ bytes, name }: { bytes: Uint8Array; name: string }) => engine.viewBytes(bytes, name).buffer,
   loadNames: ({ text, append }: { text: Uint8Array; append: boolean }) => engine.loadNames(text, append),
+  namesReset: () => engine.namesReset(),
+  loadNameSource: ({ text, format }: { text: Uint8Array; format: number }) => engine.loadNameSource(text, format),
+  namesFinish: () => engine.namesFinish(),
   addFile({ id, blob, name }: { id: number; blob: Blob; name: string }) {
     engine.setFile(id, blob);
     files.set(id, { size: blob.size, name });

@@ -1,43 +1,69 @@
 # RPF9 Browser
 
+**Open it here: [rpf9.devtesting.pizza](https://rpf9.devtesting.pizza)**
+
 A website that opens the game archives of GTA VI right in your browser. Think of it as OpenIV, but on a web page, with nothing to install.
 
 Everything happens on your own computer. When you "open" a file, the page reads it from your disk. Your files are never uploaded anywhere.
 
 ## What can it do?
 
-- Open `.rpf` archives (RPF9, the archive format of GTA VI). An archive is one big file that holds many smaller files, like a zip file.
-- Open archives that sit inside other archives (nested archives). They show up as folders.
-- Show text files (such as `.xml`, `.meta` and `.json`) with syntax colors, so they are easy to read.
-- Show textures (the images the game paints on 3D models) from `.ztd` files and `.ttpf` texture stores. You can zoom, look at single color channels, pick smaller versions (mip levels) and save them as PNG or DDS.
-- Show every file as hex (the raw bytes, written as numbers), and show its details, such as its size, how it is compressed and whether it is encrypted.
-- Search file names, or search inside the files. You can choose which files and folders to include or leave out, where to start, and whether to look in subfolders and nested archives.
-- Extract (save) single files, whole folders or whole archives. In Chrome and Edge it can write straight to a folder on your disk. In other browsers you get a zip file.
-- Check the signature of an archive. A valid signature means the archive is exactly as the game made it.
+* Open `.rpf` archives (RPF9, the archive format of GTA VI). An archive is one big file that holds many smaller files, like a zip file.
+* Open archives that sit inside other archives (nested archives). They show up as folders.
+* Open `.ttpf` texture stores, the big texture files next to the archives.
+* Show text files (such as `.xml`, `.meta` and `.json`) with syntax colors, so they are easy to read.
+* Turn the game's binary data into something you can read:
+  * `.zmt`, `.zmap`, `.ztyp` and other meta data become XML.
+  * `.zldbmt` text tables become a list of the texts you see in the game.
+  * `.zscript` script programs become a listing of their instructions.
+  * Animations, ray tracing data, particle effects, audio settings and more become JSON.
+  * Sound containers (`.awc`) get a player for each sound, so you can listen to them right in the page.
+  * Height maps and surface masks become images. Flash menus (`.gfx`) can be saved as `.swf`.
+* Show textures (the images the game paints on 3D models) from `.ztd` files and texture stores. You can zoom, look at single color channels, pick smaller versions (mip levels) and save them as PNG or DDS.
+* Explain every file type in plain words, at the top of the preview.
+* Show every file as hex (the raw bytes, written as numbers), and show its details, such as its size, how it is compressed and whether it is encrypted.
+* Search file names, or search inside the files. You can choose which files and folders to include or leave out, where to start, and whether to look in subfolders and nested archives.
+* Extract (save) single files, whole folders or whole archives. In Chrome and Edge it can write straight to a folder on your disk. In other browsers you get a zip file.
+* Check the signature of an archive. A valid signature means the archive is exactly as the game made it.
+* Remember your choices: which preview tab you like (Preview, Details or Hex), whether long lines wrap, and the size of the panels. They are still there after you reload the page.
 
 ## How to use it
 
 1. **Load the keys, one time only.** Most archives are encrypted, which means their list of files is scrambled. To unscramble it, the page needs the keys that are inside the game itself. Click **No keys** at the top and pick `game_scarlett_master.exe` from your game folder. The page reads only the small part of the file that holds the keys, and saves a small key file in your browser. You can also export that key file and load it on another computer.
 2. **Open archives.** Click **Open files** and pick one or more `.rpf` or `.ttpf` files. Or click **Open folder** and pick the whole game folder. You can also drag files or folders onto the page.
-3. **Browse.** Folders and archives are on the left. The files in the selected folder are in the middle. The selected file shows on the right.
+3. **Browse.** Folders and archives are on the left. The files in the selected folder are in the middle. Click a file to see it on the right. Press Escape or the X to close the right panel.
 
 Archives that are not encrypted open without keys.
 
-### About file names
+### About names
 
-RPF9 archives do not store the names of the files inside them. They only store a hash of each name. A hash is a number that is calculated from the name, and you cannot turn it back into the name by yourself. So the page uses a list of known names. It calculates the hash of every name in the list and looks for matches.
+The game does not store names. Archives store a hash of each file name, and game data stores a hash of each field name. A hash is a number that is calculated from a name, and you cannot turn it back into the name by itself. So the page uses lists of known names. It calculates the hash of every name in the lists and looks for matches.
 
-The page downloads the public name list of the [vicerpf](https://github.com/0x000NULL/vicerpf) project the first time you open an archive, and keeps it in your browser. Files that are not in the list show as their hash, for example `3f2ac1d97e0b55a1.ztd`, in a folder named "(unknown names)". Click the names button at the top to use another list or to add your own lists.
+Click the names button at the top to see the lists. All of them are switched on by default:
+
+| List | What it holds |
+|---|---|
+| [vicerpf](https://github.com/0x000NULL/vicerpf) file names | The main list of archive file names |
+| [gta6-namehash](https://github.com/tarekmania/gta6-namehash) confirmed, game parser and GTA V candidates | Names matched to GTA VI hashes, field names from the game's parser, and names from GTA V |
+| [SixNG](https://github.com/holdmysocks/SixNG) meta field names | Field, structure and enum names of meta data, with their exact case |
+| [rage-tools-vi](https://github.com/lynxnathan/rage-tools-vi) names | Hash names collected by that project |
+| [gta6-hash-database](https://github.com/NotHGM/gta6-hash-database) | A community database of 1.7 million hashes |
+
+Each list is downloaded straight from its own project on GitHub, in your browser. Nothing is copied into this repository. The page keeps a copy for an hour, so a reload is fast. After that, the browser asks GitHub if the list changed, and only downloads it again when it did. You can switch lists off, add a list by its address, or add a file of your own.
+
+The page also finds names inside the archives themselves. Audio packs have a file `config/chunklist.txt` that lists their audio settings files, so those get their real names.
+
+Files whose name is still not known show as their hash, for example `3f2ac1d97e0b55a1.ztd`. Because the folders of an archive only come from the paths in the names, the page cannot know which folder such a file belongs in. So these files are listed in the top level of their archive, after the named files. Field names that are not known show as their hash too, like `_0xACECE396`.
 
 ## What a browser cannot do
 
-- The page cannot look at your disk by itself. You must always pick the files or the folder.
-- "Open folder" works in Chrome, Edge and Firefox. "Save to a folder" only works in Chrome and Edge. Other browsers download a zip file instead, which is kept in memory until it is done. So for very big extractions, use Chrome or Edge.
-- Searching inside the files of a large archive means that every file must be unpacked. This can take from a few seconds to a few minutes. The search uses several background threads to go faster.
-- About 20% to 60% of the names are unknown, depending on the archive, so those files show as hashes.
-- Each archive ends with a small block that uses a key that is not in the game executable. Nobody can read it, but it holds no files.
-- 3D models, scripts and binary data files show as hex only for now.
-- The page cannot save changes back into archives.
+* The page cannot look at your disk by itself. You must always pick the files or the folder.
+* "Open folder" works in Chrome, Edge and Firefox. "Save to a folder" only works in Chrome and Edge. Other browsers download a zip file instead, which is kept in memory until it is done. So for very big extractions, use Chrome or Edge.
+* Searching inside the files of a large archive means that every file must be unpacked. This can take from a few seconds to a few minutes. The search uses several background threads to go faster.
+* With all name lists switched on, the page uses about 450 MB of memory for the names. Switch off the big lists if your computer has little memory.
+* 3D models (`.zdr`, `.zft`, `.zdd`) and collision shapes (`.zbn`) have no preview yet. They show their details and hex.
+* Each archive ends with a small block that uses a key that is not in the game executable. Nobody can read it, but it holds no files.
+* The page cannot save changes back into archives.
 
 ## Running it on your own computer
 
@@ -54,17 +80,24 @@ Then open the address that is printed, usually http://localhost:5173.
 
 `npm run wasm` builds the part that reads the archives. It is written in Rust and compiled to WebAssembly (a fast kind of code that browsers can run). You only need to run it again when you change the Rust code.
 
+## Putting it on GitHub Pages
+
+The repository has a workflow in `.github/workflows/pages.yml`. It builds the site and publishes it each time something is pushed to the `main` branch. In the repository settings, under **Pages**, the source must be set to **GitHub Actions**. The custom domain is set on that same page.
+
+The published page has a Content Security Policy. This is a rule in the page that tells the browser what the page may load and connect to. Scripts may only come from the site itself. Connections may go to the site itself and to HTTPS addresses, so that name lists can be downloaded from anywhere you choose. The page never sends your files or keys anywhere. You can check this in the code: the only network requests are the downloads of the name lists.
+
 ## How it is built
 
-- `crates/rpfweb` is the Rust part. It gives the web page a small set of functions: load keys, open an archive, list its files, read a file, decode a texture.
-- `vendor/vicerpf-core` is a copy of the core of [vicerpf](https://github.com/0x000NULL/vicerpf), with one addition: saving and loading the key file (`Exe::to_keyfile` and `Exe::from_keyfile` at the end of `src/exe.rs`).
-- `crates/rpfweb/src/texture.rs` and `ttpf.rs` come from vicerpf too. They were changed to read from browser files instead of files on disk.
-- `src` is the web page, built with [Svelte](https://svelte.dev) and [Vite](https://vite.dev). The archive work runs in a Web Worker (a background thread), so the page stays smooth.
+* `crates/rpfweb` is the Rust part. It gives the web page a small set of functions: load keys, open an archive, list its files, read a file, decode a texture, turn data into XML or JSON, and load name lists.
+* `vendor/vicerpf-core` is a copy of the core of [vicerpf](https://github.com/0x000NULL/vicerpf), with one addition: saving and loading the key file (`Exe::to_keyfile` and `Exe::from_keyfile` at the end of `src/exe.rs`).
+* Most other files in `crates/rpfweb/src` come from vicerpf too: the textures, texture stores, meta data, scripts, sounds and the other readers. They were changed only where the browser needs it, for example to read from browser files instead of files on disk.
+* `src` is the web page, built with [Svelte](https://svelte.dev) and [Vite](https://vite.dev). The archive work runs in a Web Worker (a background thread), so the page stays smooth.
 
 ## Credits
 
-- [vicerpf](https://github.com/0x000NULL/vicerpf) by 0x000NULL (MIT license): the archive format, decryption, textures and the name list.
-- [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs) (MIT or Apache 2.0 license): decoding of BCPack compressed textures.
-- [CodeMirror](https://codemirror.net) for the text viewer, and [client-zip](https://github.com/Touffy/client-zip) for zip downloads.
+* [vicerpf](https://github.com/0x000NULL/vicerpf) by 0x000NULL (MIT license): the archive format, decryption, textures, the data readers and the main name list.
+* [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs) (MIT or Apache 2.0 license): decoding of BCPack compressed textures.
+* The name lists of [gta6-namehash](https://github.com/tarekmania/gta6-namehash), [SixNG](https://github.com/holdmysocks/SixNG), [rage-tools-vi](https://github.com/lynxnathan/rage-tools-vi) and [gta6-hash-database](https://github.com/NotHGM/gta6-hash-database). They are downloaded from their own projects and fall under their own licenses.
+* [CodeMirror](https://codemirror.net) for the text viewer, and [client-zip](https://github.com/Touffy/client-zip) for zip downloads.
 
 This project is not made by or connected to Rockstar Games. It contains no game files and no keys.

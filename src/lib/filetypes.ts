@@ -1,5 +1,5 @@
 import { extOf } from './kinds';
-import { UNNAMED, type TreeNode } from './tree';
+import type { TreeNode } from './tree';
 
 export interface FileType {
   title: string;
@@ -127,18 +127,21 @@ const TYPES: Record<string, FileType> = {
   png: { title: 'Image (PNG)', text: 'A normal image file.' },
   jpg: { title: 'Image (JPEG)', text: 'A normal image file.' },
   dat: { title: 'Data file', text: 'A data file. Some are text, some are binary.' },
-  awc: { title: 'Audio container', text: 'A container with sound, such as speech, music or effects. This page does not play audio yet.' },
+  awc: { title: 'Audio container', text: 'A container with one or more sounds, such as speech, music or effects. Most sounds are stored as Opus, a modern audio format that the browser plays directly. Each sound has a hash instead of a name.' },
   bik: { title: 'Video (Bink)', text: 'A video in the Bink format, used for movies and loading screens. This page does not play video.' },
   bk2: { title: 'Video (Bink 2)', text: 'A video in the Bink 2 format, used for movies and loading screens. This page does not play video.' },
 };
 
+export function describeContent(kind: string, lang: string): FileType | null {
+  if (kind === 'audio') return TYPES.awc;
+  if (lang === 'asm') return { title: 'Script program', text: 'A compiled game script. Scripts run the missions, activities and much of the logic of the world. The listing shows its instructions one by one, which is hard to read but shows what the script does.' };
+  if (lang === 'json') return { title: 'Game data', text: 'Binary game data that this page turned into JSON, a readable text format of names and values. Names that are not known show as their hash, like 0x0DBCF62E.' };
+  if (lang === 'xml') return { title: 'Game data', text: 'Binary game data that this page turned into XML. Names that are not known show as their hash.' };
+  return null;
+}
+
 export function describe(n: TreeNode): FileType | null {
   if (n.kind === 'dir') {
-    if (n.name === UNNAMED)
-      return {
-        title: 'Files with unknown names',
-        text: 'Archives do not store file names. They store a hash of each name: a number that is calculated from the name, and that cannot be turned back into it. The page finds names by calculating the hash of every name in the name list. The files in this folder have a hash that is not in the list, so they show as that hash.',
-      };
     return {
       title: 'Folder',
       text: n.row || n.parent?.ref ? 'Archives have no real folders. This folder comes from the paths in the names of the files inside it.' : 'A folder on your disk.',

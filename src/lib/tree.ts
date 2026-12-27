@@ -17,10 +17,8 @@ export interface TreeNode {
   disk?: File;
   loading?: boolean;
   error?: string;
-  virtual?: boolean;
+  unnamed?: boolean;
 }
-
-export const UNNAMED = '(unknown names)';
 
 let nextId = 1;
 
@@ -56,13 +54,13 @@ function sortChildren(n: TreeNode) {
     const ca = isContainer(a) ? 0 : 1;
     const cb = isContainer(b) ? 0 : 1;
     if (ca !== cb) return ca - cb;
-    if (a.virtual !== b.virtual) return a.virtual ? 1 : -1;
+    if (!!a.unnamed !== !!b.unnamed) return a.unnamed ? 1 : -1;
     return a.name.localeCompare(b.name, undefined, { numeric: true });
   });
   for (const c of n.children) if (c.kind === 'dir') sortChildren(c);
 }
 
-function dirIn(parent: TreeNode, dirs: Map<TreeNode, Map<string, TreeNode>>, name: string, virtual = false): TreeNode {
+function dirIn(parent: TreeNode, dirs: Map<TreeNode, Map<string, TreeNode>>, name: string): TreeNode {
   let map = dirs.get(parent);
   if (!map) {
     map = new Map();
@@ -70,7 +68,7 @@ function dirIn(parent: TreeNode, dirs: Map<TreeNode, Map<string, TreeNode>>, nam
   }
   let d = map.get(name);
   if (!d) {
-    d = node({ name, kind: 'dir', parent, children: [], virtual });
+    d = node({ name, kind: 'dir', parent, children: [] });
     parent.children!.push(d);
     map.set(name, d);
   }
@@ -91,8 +89,6 @@ export function fillArchive(archive: TreeNode, rows: EntryRow[], info: ArchiveIn
       const parts = full.split('/').filter(Boolean);
       leaf = parts.pop() ?? full;
       for (const p of parts) parent = dirIn(parent, dirs, p);
-    } else {
-      parent = dirIn(archive, dirs, UNNAMED, true);
     }
     const nested = row[14];
     parent.children!.push(
@@ -102,6 +98,7 @@ export function fillArchive(archive: TreeNode, rows: EntryRow[], info: ArchiveIn
         parent,
         size: row[8],
         row,
+        unnamed: !named,
         ref: nested ? { file: ref.file, chain: [...ref.chain, row[0]] } : ref,
       }),
     );

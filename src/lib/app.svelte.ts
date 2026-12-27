@@ -1,6 +1,7 @@
 import wasmUrl from '../wasm/rpfweb.wasm?url';
 import { download } from './format';
 import { Client } from './rpc';
+import { detect, fetchSource, sources, type Format } from './namesources';
 import { gunzipIfNeeded, storage } from './storage';
 import { fillArchive, fillStore, isContainer, node, walk, type TreeNode } from './tree';
 import type { ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
@@ -18,8 +19,19 @@ export interface Toast {
 export interface NamesState {
   status: 'off' | 'idle' | 'loading' | 'ready' | 'error';
   count: number;
+  hashes: number;
+  progress: string;
+  errors: string[];
   error?: string;
   custom: string[];
+}
+
+export interface ViewPart {
+  label: string;
+  kind: 'text' | 'image' | 'audio' | 'file';
+  lang: string;
+  mime: string;
+  data: Uint8Array;
 }
 
 export interface RgbaImage {
@@ -36,7 +48,7 @@ class App {
   file = $state.raw<TreeNode | null>(null);
   expanded = $state.raw(new Set<number>());
   keys = $state.raw<KeyInfo | null>(null);
-  names = $state<NamesState>({ status: 'idle', count: 0, custom: [] });
+  names = $state<NamesState>({ status: 'idle', count: 0, hashes: 0, progress: '', errors: [], custom: [] });
   toasts = $state<Toast[]>([]);
   ready = $state(false);
   mode = $state<'browse' | 'search'>('browse');
@@ -64,8 +76,8 @@ class App {
     }
     const fields = await storage.getFieldNames().catch(() => undefined);
     if (fields) await this.call('importFieldNames', { bytes: fields }).catch(() => undefined);
-    if (!storage.namesEnabled) this.names.status = 'off';
-    this.names.custom = (await storage.getCustomNames().catch(() => [])).map((c) => c.name);
+    this.names.custom = (await sources.files().catch(() => [])).map((c) => c.name);
+    if (!this.namesWanted()) this.names.status = 'off';
     this.ready = true;
   }
 
@@ -139,45 +151,74 @@ class App {
     this.touch();
   }
 
+  private namesWanted(): boolean {
+    return sources.all().some((x) => sources.enabled(x.id)) || this.names.custom.length > 0;
+  }
+
   ensureNames(): Promise<void> {
     if (this.names.status === 'off') return Promise.resolve();
     this.namesPromise ??= this.loadNames().catch((e) => {
       this.names.status = 'error';
       this.names.error = (e as Error).message;
-      this.toast('error', `The name list could not be loaded, files show as hashes: ${(e as Error).message}`);
+      this.toast('error', `The names could not be loaded, files show as hashes: ${(e as Error).message}`);
     });
     return this.namesPromise;
   }
 
   private async loadNames() {
     this.names.status = 'loading';
-    const url = storage.namesUrl;
-    let data: Uint8Array | undefined;
-    const cached = await storage.getNamesCache().catch(() => undefined);
-    if (cached && cached.url === url) data = cached.data;
-    if (!data) {
-      const res = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
-      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-      data = new Uint8Array(await res.arrayBuffer());
-      await storage.setNamesCache(url, data).catch(() => undefined);
+    this.names.errors = [];
+    const jobs = sources
+      .all()
+      .filter((x) => sources.enabled(x.id))
+      .flatMap((x) => x.urls.map((url) => ({ label: x.label, url, format: x.format })));
+    let fetched = 0;
+    const total = jobs.length;
+    this.names.progress = `0 of ${total}`;
+    const downloads = jobs.map((j) =>
+      fetchSource(j.url).then(
+        (data) => {
+          this.names.progress = `${++fetched} of ${total}`;
+          return data;
+        },
+        (e) => {
+          this.names.progress = `${++fetched} of ${total}`;
+          this.names.errors.push(`${j.label}: ${(e as Error).message}`);
+          return null;
+        },
+      ),
+    );
+    await this.call('namesReset');
+    const add = async (data: Uint8Array, format: Format) => {
+      const text = await gunzipIfNeeded(data);
+      for (const f of format === 9 ? detect(text) : [format]) await this.call('loadNameSource', { text, format: f });
+    };
+    for (let i = 0; i < jobs.length; i++) {
+      const data = await downloads[i];
+      if (data) await add(data, jobs[i].format).catch((e) => this.names.errors.push(`${jobs[i].label}: ${(e as Error).message}`));
     }
-    let count = await this.call<number>('loadNames', { text: await gunzipIfNeeded(data), append: false });
-    for (const c of await storage.getCustomNames()) count = await this.call<number>('loadNames', { text: await gunzipIfNeeded(c.text), append: true });
-    this.names.count = count;
+    for (const c of await sources.files()) await add(c.text, 9).catch((e) => this.names.errors.push(`${c.name}: ${(e as Error).message}`));
+    const r = await this.call<{ names: number; hashes: number }>('namesFinish');
+    this.names.count = r.names;
+    this.names.hashes = r.hashes;
+    this.names.progress = '';
     this.names.status = 'ready';
+    if (this.names.errors.length) this.toast('error', `Some name sources could not be loaded: ${this.names.errors.join(', ')}`);
   }
 
   async reloadNames() {
     this.namesPromise = null;
-    if (!storage.namesEnabled) {
-      await this.call('loadNames', { text: new Uint8Array(), append: false });
+    this.names.custom = (await sources.files()).map((c) => c.name);
+    if (!this.namesWanted()) {
+      await this.call('namesReset');
+      await this.call('namesFinish');
       this.names.status = 'off';
       this.names.count = 0;
+      this.names.hashes = 0;
     } else {
       this.names.status = 'idle';
       await this.ensureNames();
     }
-    this.names.custom = (await storage.getCustomNames()).map((c) => c.name);
     await this.relistAll();
   }
 
@@ -348,6 +389,22 @@ class App {
   async textureDds(n: TreeNode, t: number): Promise<Uint8Array> {
     if (n.kind === 'texture') return this.read(n);
     return new Uint8Array(await this.call<ArrayBuffer>('textureDds', { ref: n.ref, entry: n.row![0], t }));
+  }
+
+  async view(n: TreeNode): Promise<ViewPart[]> {
+    const buf = new Uint8Array(
+      n.disk
+        ? await this.call<ArrayBuffer>('viewBytes', { bytes: new Uint8Array(await n.disk.arrayBuffer()), name: n.name })
+        : await this.call<ArrayBuffer>('view', { ref: n.ref, entry: n.row![0] }),
+    );
+    const headLen = new DataView(buf.buffer).getUint32(0, true);
+    const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + headLen))) as (Omit<ViewPart, 'data'> & { len: number })[];
+    let at = 4 + headLen;
+    return head.map((p) => {
+      const data = buf.subarray(at, at + p.len);
+      at += p.len;
+      return { label: p.label, kind: p.kind, lang: p.lang, mime: p.mime, data };
+    });
   }
 
   async metaXml(n: TreeNode): Promise<string> {

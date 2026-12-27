@@ -7,11 +7,13 @@
   import { isContainer, pathOf, type TreeNode } from '../lib/tree';
   import HexView from './HexView.svelte';
   import Icon from './Icon.svelte';
-  import { describe } from '../lib/filetypes';
+  import { describe, describeContent } from '../lib/filetypes';
   import { iconFor } from './icons';
   import InfoView from './InfoView.svelte';
   import TextureView from './TextureView.svelte';
   import TextView from './TextView.svelte';
+  import ConvertedView from './ConvertedView.svelte';
+  import type { ViewPart } from '../lib/app.svelte';
 
   const AUTO_READ = 512 * 1024 * 1024;
   const SNIFF_LIMIT = 16 * 1024 * 1024;
@@ -19,21 +21,33 @@
   type Kind = ViewKind | 'archive' | 'container' | null;
 
   let n = $derived(app.file);
-  let tab = $state<'preview' | 'hex' | 'info'>('info');
+  type Tab = 'preview' | 'hex' | 'info';
+  const TABS: Tab[] = ['preview', 'info', 'hex'];
+
+  function savedOrder(): Tab[] {
+    try {
+      const list = JSON.parse(localStorage.getItem('previewTabs') ?? '[]') as Tab[];
+      return [...list.filter((t) => TABS.includes(t)), ...TABS.filter((t) => !list.includes(t))];
+    } catch {
+      return TABS;
+    }
+  }
+
+  let order = savedOrder();
+  let tab = $state<Tab>('info');
   let picked = false;
   let data = $state.raw<Uint8Array | null>(null);
   let loading = $state(false);
   let error = $state('');
   let kind = $state<Kind>(null);
   let imageUrl = $state('');
-  let xml = $state.raw<Uint8Array | null>(null);
-  let xmlError = $state('');
-  let xmlLoading = $state(false);
+  let parts = $state.raw<ViewPart[]>([]);
+  let converting = $state(false);
   let explainOpen = $state(localStorage.getItem('explainer') !== '0');
   let token = 0;
 
-  let about = $derived(n ? describe(n) : null);
-  let hasPreview = $derived(kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'archive' || kind === 'meta');
+  let about = $derived(n ? (describe(n) ?? (parts[0] ? describeContent(parts[0].kind, parts[0].lang) : null)) : null);
+  let hasPreview = $derived(kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'archive' || kind === 'view');
 
   function baseKind(x: TreeNode): Kind {
     if (x.kind === 'texture') return 'texture';
@@ -57,16 +71,13 @@
     loading = false;
     if (imageUrl) URL.revokeObjectURL(imageUrl);
     imageUrl = '';
-    xml = null;
-    xmlError = '';
-    xmlLoading = false;
+    parts = [];
+    converting = false;
     if (!x) return;
     kind = baseKind(x);
-    const viewer = kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'archive' || kind === 'meta';
-    tab = viewer ? 'preview' : 'info';
-    if (kind === 'meta') void loadXml(x);
-    else if ((kind === 'text' || kind === 'image') && x.size <= AUTO_READ) void load(x);
-    else if (kind === null && x.size <= SNIFF_LIMIT) void load(x);
+    chooseTab();
+    if ((kind === 'text' || kind === 'image') && x.size <= AUTO_READ) void load(x);
+    else if (kind === null && x.size <= AUTO_READ) void convert(x);
     else if (kind === null) kind = 'hex';
   }
 
@@ -79,7 +90,7 @@
       data = b;
       if (kind === null) {
         kind = looksLikeText(b) ? 'text' : 'hex';
-        if (kind === 'text' && !picked) tab = 'preview';
+        chooseTab();
       }
       if (kind === 'image') imageUrl = URL.createObjectURL(new Blob([b as BlobPart]));
     } catch (e) {
@@ -89,26 +100,42 @@
     }
   }
 
-  async function loadXml(x: TreeNode) {
+  async function convert(x: TreeNode) {
     const my = token;
-    xmlLoading = true;
+    converting = true;
+    let found: ViewPart[] = [];
     try {
-      const text = await app.metaXml(x);
-      if (my === token) xml = new TextEncoder().encode(text);
+      found = await app.view(x);
     } catch (e) {
-      if (my === token) xmlError = (e as Error).message;
-    } finally {
-      if (my === token) xmlLoading = false;
+      if (my === token) error = (e as Error).message;
     }
+    if (my !== token) return;
+    converting = false;
+    if (found.length) {
+      parts = found;
+      kind = 'view';
+      chooseTab();
+    } else if (x.size <= SNIFF_LIMIT) {
+      error = '';
+      await load(x);
+    } else kind = 'hex';
   }
 
-  function saveXml() {
-    if (n && xml) download(`${n.name}.xml`, xml as BlobPart, 'application/xml');
+  function previewable(): boolean {
+    return kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'archive' || kind === 'view';
   }
 
-  function pick(t: typeof tab) {
+  function chooseTab() {
+    if (picked) return;
+    const can = (t: Tab) => (t === 'preview' ? previewable() : t === 'hex' ? kind !== 'container' : true);
+    tab = order.find(can) ?? 'info';
+  }
+
+  function pick(t: Tab) {
     picked = true;
     tab = t;
+    order = [t, ...order.filter((x) => x !== t)];
+    localStorage.setItem('previewTabs', JSON.stringify(order));
   }
 
   $effect(() => {
@@ -161,9 +188,6 @@
           {#if n.row}
             <button class="btn ghost small" onclick={downloadRaw} title="The bytes as stored in the archive, still compressed and encrypted">Raw</button>
           {/if}
-          {#if xml}
-            <button class="btn ghost small" onclick={saveXml} title="Save the data as an XML text file">XML</button>
-          {/if}
           <button class="btn small" onclick={() => n && extract.file(n)}><Icon name="download" size={13} />Download</button>
         {/if}
         <button class="btn ghost small icon" onclick={() => app.select(null)} title="Close (Esc)" aria-label="Close"><Icon name="x" size={15} /></button>
@@ -194,20 +218,16 @@
         <InfoView node={n} />
       {:else if tab === 'preview' && kind === 'texture'}
         <TextureView node={n} />
-      {:else if tab === 'preview' && kind === 'meta'}
-        {#if xmlLoading}
-          <div class="blank muted"><Icon name="spinner" size={20} />Turning the data into XML</div>
-        {:else if xmlError}
-          <div class="blank"><Icon name="alert" size={24} /><p>This file could not be turned into XML: {xmlError}</p><button class="btn small" onclick={() => pick('hex')}>Show the bytes</button></div>
-        {:else if xml && n}
-          <TextView data={xml} node={n} />
-        {/if}
+      {:else if tab === 'preview' && kind === 'view'}
+        <ConvertedView {parts} node={n} />
       {:else if tab === 'preview' && kind === 'archive'}
         <div class="blank">
           <Icon name="archive" size={28} />
           <p>This is a nested archive.</p>
           <button class="btn primary" onclick={() => n && app.navigate(n)}><Icon name="open" size={14} />Open it</button>
         </div>
+      {:else if tab === 'preview' && converting}
+        <div class="blank muted"><Icon name="spinner" size={20} />Reading the data</div>
       {:else if loading}
         <div class="blank muted"><Icon name="spinner" size={20} />Reading {bytes(n.size)}</div>
       {:else if error}

@@ -43,6 +43,7 @@
       const ca = isContainer(a) ? 0 : 1;
       const cb = isContainer(b) ? 0 : 1;
       if (ca !== cb) return ca - cb;
+      if (key === 'name' && !!a.unnamed !== !!b.unnamed) return a.unnamed ? 1 : -1;
       let r = 0;
       if (key === 'name') r = a.name.localeCompare(b.name, undefined, { numeric: true });
       else if (key === 'type') r = typeOf(a).localeCompare(typeOf(b)) || a.name.localeCompare(b.name);
@@ -199,7 +200,7 @@
           >
             <span class="c name">
               <span class="ico {n.kind}"><Icon name={iconFor(n)} size={15} /></span>
-              <span class="nm" class:virtual={n.virtual} class:hash={n.row && !n.row[1]}>{n.name}</span>
+              <span class="nm" class:hash={n.unnamed} title={n.unnamed ? "The name of this file is not known, so it shows as its name hash" : undefined}>{n.name}</span>
             </span>
             <span class="c type muted">{typeOf(n)}</span>
             <span class="c num">{n.kind === 'dir' || n.kind === 'store' ? (n.children ? bytes(n.size) : '') : n.kind === 'texture' ? `${n.storeTexture?.width}×${n.storeTexture?.height}` : bytes(n.size)}</span>
@@ -384,10 +385,6 @@
     font-family: var(--mono);
     font-size: 12px;
     color: var(--fg-1);
-  }
-  .nm.virtual {
-    font-style: italic;
-    color: var(--fg-2);
   }
   .ico {
     color: var(--fg-2);

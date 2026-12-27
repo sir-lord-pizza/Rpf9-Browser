@@ -72,7 +72,7 @@
           <span class="twist"></span>
         {/if}
         <span class="ico {n.kind}"><Icon name={iconFor(n)} size={15} /></span>
-        <span class="name" class:virtual={n.virtual}>{n.name}</span>
+        <span class="name">{n.name}</span>
         {#if loading}
           <span class="state"><Icon name="spinner" size={12} /></span>
         {:else if error}
@@ -161,10 +161,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     flex: 1;
-  }
-  .name.virtual {
-    color: var(--fg-2);
-    font-style: italic;
   }
   .state {
     color: var(--fg-2);

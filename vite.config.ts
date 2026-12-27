@@ -7,7 +7,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "worker-src 'self' blob:",
-  "connect-src 'self' https://raw.githubusercontent.com",
+  "connect-src 'self' https:",
   "object-src 'none'",
   "base-uri 'self'",
 ].join('; ');
