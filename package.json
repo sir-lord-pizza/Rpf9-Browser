@@ -13,6 +13,7 @@
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tsconfig/svelte": "^5.0.9",
+    "@types/three": "^0.188.0",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
     "typescript": "^5.9.3",
@@ -32,6 +33,7 @@
     "@codemirror/view": "^6.44.5",
     "@lezer/highlight": "^1.2.5",
     "client-zip": "^2.6.0",
-    "idb-keyval": "^6.3.0"
+    "idb-keyval": "^6.3.0",
+    "three": "^0.188.0"
   }
 }

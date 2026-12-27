@@ -82,8 +82,13 @@
       e.preventDefault();
       app.mode = 'search';
     }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'g' && app.roots.length) {
+      e.preventDefault();
+      app.dialog = 'goto';
+      return;
+    }
     if (e.key !== 'Escape') return;
-    if (app.dialog) app.dialog = null;
+    if (app.dialog) app.closeDialog();
     else if (app.file && !(e.target as HTMLElement).closest?.('.cm-editor, input, textarea')) app.select(null);
   }
 </script>
@@ -105,6 +110,7 @@
     <div class="actions">
       <button class="btn primary" onclick={() => fileInput?.click()} disabled={!app.ready}><Icon name="filePlus" size={15} />Open files</button>
       <button class="btn" onclick={() => folderInput?.click()} disabled={!app.ready}><Icon name="folderPlus" size={15} />Open folder</button>
+      <button class="btn" onclick={() => (app.dialog = 'goto')} disabled={!app.roots.length} title="Go to a path (Ctrl+G)"><Icon name="open" size={15} />Go to</button>
       <div class="modes">
         <button class:on={app.mode === 'browse'} onclick={() => (app.mode = 'browse')}>Browse</button>
         <button class:on={app.mode === 'search'} onclick={() => (app.mode = 'search')} title="Ctrl+Shift+F"><Icon name="search" size={13} />Search</button>

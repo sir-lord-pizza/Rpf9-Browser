@@ -31,6 +31,7 @@ interface Exports {
   texture_rgba(h: number, i: number, t: number, level: number): number;
   texture_dds(h: number, i: number, t: number): number;
   ttpf_open(file: number, size: number): number;
+  model_glb(h: number, i: number): number;
   ttpf_close(h: number): void;
   ttpf_list(h: number): number;
   ttpf_rgba(h: number, t: number, level: number): number;
@@ -213,6 +214,10 @@ export class Engine {
 
   textureDds(h: number, i: number, t: number): Uint8Array {
     return this.buf(this.w.texture_dds(h, i, t));
+  }
+
+  modelGlb(h: number, i: number): Uint8Array {
+    return this.buf(this.w.model_glb(h, i));
   }
 
   openStore(file: number, size: number): { h: number; textures: number } {

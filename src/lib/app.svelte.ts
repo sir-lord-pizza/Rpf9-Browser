@@ -34,6 +34,28 @@ export interface ViewPart {
   data: Uint8Array;
 }
 
+export type DuplicateAction = 'replace' | 'skip' | 'copy';
+
+export interface DuplicateQuestion {
+  name: string;
+  left: number;
+  resolve: (answer: { action: DuplicateAction; all: boolean }) => void;
+}
+
+export interface ModelTexture {
+  hash: string;
+  name: string | null;
+  found: boolean;
+  inStore: boolean;
+  placeholder: boolean;
+}
+
+export interface ModelResult {
+  textures: ModelTexture[];
+  stores: number;
+  glb: ArrayBuffer;
+}
+
 export interface RgbaImage {
   width: number;
   height: number;
@@ -52,7 +74,8 @@ class App {
   toasts = $state<Toast[]>([]);
   ready = $state(false);
   mode = $state<'browse' | 'search'>('browse');
-  dialog = $state<null | 'keys' | 'names' | 'about' | 'extract'>(null);
+  dialog = $state<null | 'keys' | 'names' | 'about' | 'extract' | 'duplicate' | 'goto'>(null);
+  duplicate = $state.raw<DuplicateQuestion | null>(null);
   extractTarget = $state.raw<TreeNode | null>(null);
   jumpTo = $state.raw<{ node: TreeNode; line: number; column: number; length: number } | null>(null);
 
@@ -253,17 +276,68 @@ class App {
     return id;
   }
 
-  async openFiles(list: File[]) {
+  private askDuplicate(name: string, left: number): Promise<{ action: DuplicateAction; all: boolean }> {
+    return new Promise((resolve) => {
+      this.duplicate = { name, left, resolve };
+      this.dialog = 'duplicate';
+    });
+  }
+
+  answerDuplicate(action: DuplicateAction, all: boolean) {
+    const q = this.duplicate;
+    this.duplicate = null;
+    this.dialog = null;
+    q?.resolve({ action, all });
+  }
+
+  closeDialog() {
+    if (this.dialog === 'duplicate') this.answerDuplicate('skip', false);
+    else this.dialog = null;
+  }
+
+  private copyName(name: string, taken: Set<string>): string {
+    const dot = name.lastIndexOf('.');
+    const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+    for (let i = 2; ; i++) {
+      const candidate = `${stem} (${i})${ext}`;
+      if (!taken.has(candidate)) return candidate;
+    }
+  }
+
+  async openFiles(list: File[], quiet = false) {
     if (!list.length) return;
     const exe = list.find((f) => EXE_NAMES.includes(f.name.toLowerCase()));
     if (exe && !this.keys) await this.loadExe(exe);
+    const relOf = (f: File) => (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+    const items = list.filter((f) => !(f === exe && relOf(f) === f.name));
+    const tops = [...new Set(items.map((f) => relOf(f).split('/').filter(Boolean)[0]))];
+    const duplicates = tops.filter((t) => this.roots.some((r) => r.name === t));
+    const skip = new Set<string>();
+    const rename = new Map<string, string>();
+    const replaced = new Map<string, number>();
+    let remembered: DuplicateAction | null = null;
+    for (const [i, t] of duplicates.entries()) {
+      let action: DuplicateAction | null = remembered;
+      if (!action) {
+        const answer = await this.askDuplicate(t, duplicates.length - i - 1);
+        action = answer.action;
+        if (answer.all) remembered = action;
+      }
+      if (action === 'skip') skip.add(t);
+      else if (action === 'replace') {
+        replaced.set(t, this.roots.findIndex((r) => r.name === t));
+        for (const r of this.roots.filter((r) => r.name === t)) this.closeRoot(r);
+      }
+      else rename.set(t, this.copyName(t, new Set([...this.roots.map((r) => r.name), ...rename.values()])));
+    }
     const folders = new Map<string, TreeNode>();
     const added: TreeNode[] = [];
     const roots = [...this.roots];
-    for (const f of list) {
-      if (f === exe && !(f as File & { webkitRelativePath?: string }).webkitRelativePath) continue;
-      const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
-      const parts = rel.split('/').filter(Boolean);
+    for (const f of items) {
+      const parts = relOf(f).split('/').filter(Boolean);
+      if (skip.has(parts[0])) continue;
+      const renamed = rename.get(parts[0]);
+      if (renamed) parts[0] = renamed;
       const name = parts.pop()!;
       let parent: TreeNode | null = null;
       let path = '';
@@ -292,9 +366,13 @@ class App {
       d.children!.sort((a, b) => Number(isContainer(b)) - Number(isContainer(a)) || a.name.localeCompare(b.name));
       d.size = 0;
     }
+    for (const [name, at] of [...replaced].sort((a, b) => a[1] - b[1])) {
+      const i = roots.findIndex((r) => r.name === name);
+      if (i >= 0 && at >= 0) roots.splice(at, 0, ...roots.splice(i, 1));
+    }
     this.roots = roots;
     const first = added.find((n) => n.kind !== 'file') ?? added[0];
-    if (first) {
+    if (first && !quiet) {
       if (first.kind === 'file') this.select(first);
       else await this.navigate(first);
     }
@@ -391,6 +469,13 @@ class App {
     return new Uint8Array(await this.call<ArrayBuffer>('textureDds', { ref: n.ref, entry: n.row![0], t }));
   }
 
+  async model(n: TreeNode): Promise<ModelResult> {
+    const buf = await this.call<ArrayBuffer>('modelGlb', { ref: n.ref, entry: n.row![0] });
+    const len = new DataView(buf).getUint32(0, true);
+    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))) as Omit<ModelResult, 'glb'>;
+    return { ...head, glb: buf.slice(4 + len) };
+  }
+
   async view(n: TreeNode): Promise<ViewPart[]> {
     const buf = new Uint8Array(
       n.disk
@@ -414,6 +499,34 @@ class App {
 
   verify(n: TreeNode) {
     return this.call<{ ok: boolean; problems: string[]; notes: string[] }>('verify', { ref: n.ref });
+  }
+
+  async goTo(path: string): Promise<string | null> {
+    const parts = path.trim().replace(/\\/g, '/').split('/').filter(Boolean);
+    if (!parts.length) return 'Type or paste a path first.';
+    let list = this.roots;
+    let current: TreeNode | null = null;
+    for (const [i, part] of parts.entries()) {
+      const want = part.toLowerCase();
+      const next: TreeNode | undefined = list.find((n) => n.name === part) ?? list.find((n) => n.name.toLowerCase() === want);
+      if (!next) {
+        const where = current ? current.name : 'the open files';
+        return `"${part}" is not in ${where}.${i === 0 ? ' Open that file or folder first.' : ''}`;
+      }
+      current = next;
+      if (i < parts.length - 1) {
+        if (!isContainer(current)) return `"${current.name}" is a file, so it has no "${parts[i + 1]}" in it.`;
+        if (!current.children) await this.load(current);
+        if (current.error) return `"${current.name}" could not be opened: ${current.error}`;
+        list = current.children ?? [];
+      }
+    }
+    if (!current) return 'Nothing found.';
+    if (isContainer(current)) await this.navigate(current);
+    else await this.openSearchResult(current, 0, 0, 0);
+    this.mode = 'browse';
+    this.touch();
+    return null;
   }
 
   async openSearchResult(n: TreeNode, line: number, column: number, length: number) {

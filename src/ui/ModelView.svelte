@@ -1,0 +1,332 @@
+<script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
+  import { app, type ModelTexture } from '../lib/app.svelte';
+  import { bytes, count, download } from '../lib/format';
+  import type { TreeNode } from '../lib/tree';
+  import Icon from './Icon.svelte';
+
+  let { node }: { node: TreeNode } = $props();
+
+  let host: HTMLDivElement;
+  let loading = $state(true);
+  let error = $state('');
+  let wireframe = $state(false);
+  let grid = $state(true);
+  let textures = $state(localStorage.getItem('modelTextures') !== '0');
+  let wanted = $state.raw<ModelTexture[]>([]);
+  let storeCount = $state(0);
+  let showMissing = $state(false);
+  let storeInput = $state<HTMLInputElement>();
+  let glb: ArrayBuffer | null = null;
+  let info = $state({ meshes: 0, triangles: 0, materials: 0, textured: 0, size: 0, dims: '' });
+  let cleanup: (() => void) | null = null;
+  let api = $state.raw<{ setWireframe(on: boolean): void; setGrid(on: boolean): void; setTextures(on: boolean): void; fit(): void } | null>(null);
+
+  onMount(() => {
+    void start();
+  });
+
+  onDestroy(() => cleanup?.());
+
+  async function start() {
+    try {
+      const [THREE, { GLTFLoader }, { OrbitControls }] = await Promise.all([
+        import('three'),
+        import('three/examples/jsm/loaders/GLTFLoader.js'),
+        import('three/examples/jsm/controls/OrbitControls.js'),
+      ]);
+      const result = await app.model(node);
+      glb = result.glb;
+      wanted = result.textures;
+      storeCount = result.stores;
+      const gltf = await new GLTFLoader().parseAsync(glb.slice(0), '');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x13111a);
+      const model = gltf.scene;
+      scene.add(model);
+
+      let meshes = 0;
+      let triangles = 0;
+      const mats = new Set<InstanceType<typeof THREE.Material>>();
+      model.traverse((o) => {
+        const mesh = o as InstanceType<typeof THREE.Mesh>;
+        if (!mesh.isMesh) return;
+        meshes++;
+        const g = mesh.geometry;
+        triangles += (g.index ? g.index.count : g.attributes.position.count) / 3;
+        for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          m.side = THREE.DoubleSide;
+          mats.add(m);
+        }
+      });
+      const textured = [...mats].filter((m) => (m as InstanceType<typeof THREE.MeshStandardMaterial>).map).length;
+
+      const box = new THREE.Box3().setFromObject(model);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const radius = Math.max(size.length() / 2, 0.01);
+      info = { meshes, triangles: Math.round(triangles), materials: mats.size, textured, size: glb.byteLength, dims: `${size.x.toFixed(2)} × ${size.z.toFixed(2)} × ${size.y.toFixed(2)} m` };
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(window.devicePixelRatio);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      host.appendChild(renderer.domElement);
+
+      const camera = new THREE.PerspectiveCamera(45, 1, radius / 100, radius * 100);
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2536, 1.6));
+      const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+      sun.position.set(1, 2, 1.5).multiplyScalar(radius * 4);
+      scene.add(sun);
+      const fill = new THREE.DirectionalLight(0xb9c8ff, 0.8);
+      fill.position.set(-1.5, 1, -1).multiplyScalar(radius * 4);
+      scene.add(fill);
+
+      const helper = new THREE.GridHelper(radius * 4, 20, 0x3a3349, 0x2a2536);
+      helper.position.set(center.x, box.min.y, center.z);
+      scene.add(helper);
+
+      const fit = () => {
+        controls.target.copy(center);
+        camera.position.copy(center).add(new THREE.Vector3(1, 0.7, 1.2).normalize().multiplyScalar(radius * 2.6));
+        camera.near = radius / 100;
+        camera.far = radius * 100;
+        camera.updateProjectionMatrix();
+        controls.update();
+      };
+      fit();
+
+      const resize = () => {
+        const w = host.clientWidth;
+        const h = host.clientHeight;
+        if (!w || !h) return;
+        renderer.setSize(w, h, false);
+        renderer.domElement.style.width = `${w}px`;
+        renderer.domElement.style.height = `${h}px`;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      };
+      const observer = new ResizeObserver(resize);
+      observer.observe(host);
+      resize();
+
+      let frame = 0;
+      const loop = () => {
+        frame = requestAnimationFrame(loop);
+        controls.update();
+        renderer.render(scene, camera);
+      };
+      loop();
+
+      const maps = new Map<InstanceType<typeof THREE.Material>, unknown>();
+      for (const m of mats) maps.set(m, (m as InstanceType<typeof THREE.MeshStandardMaterial>).map);
+      api = {
+        setTextures(on) {
+          for (const m of mats) {
+            const sm = m as InstanceType<typeof THREE.MeshStandardMaterial>;
+            sm.map = on ? (maps.get(m) as typeof sm.map) : null;
+            sm.needsUpdate = true;
+          }
+        },
+        setWireframe(on) {
+          for (const m of mats) (m as InstanceType<typeof THREE.MeshStandardMaterial>).wireframe = on;
+        },
+        setGrid(on) {
+          helper.visible = on;
+        },
+        fit,
+      };
+      cleanup = () => {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+        controls.dispose();
+        renderer.dispose();
+        scene.traverse((o) => {
+          const mesh = o as InstanceType<typeof THREE.Mesh>;
+          if (mesh.isMesh) mesh.geometry.dispose();
+        });
+        for (const m of mats) {
+          (m as InstanceType<typeof THREE.MeshStandardMaterial>).map?.dispose();
+          m.dispose();
+        }
+        renderer.domElement.remove();
+      };
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      loading = false;
+    }
+  }
+
+  $effect(() => {
+    const on = wireframe;
+    api?.setWireframe(on);
+  });
+  $effect(() => {
+    const on = grid;
+    api?.setGrid(on);
+  });
+  $effect(() => {
+    const on = textures;
+    localStorage.setItem('modelTextures', on ? '1' : '0');
+    api?.setTextures(on);
+  });
+
+  let found = $derived(wanted.filter((t) => t.found).length);
+  let missing = $derived(wanted.filter((t) => !t.found && !t.placeholder));
+  let placeholders = $derived(wanted.filter((t) => t.placeholder).length);
+
+  async function reload() {
+    cleanup?.();
+    cleanup = null;
+    api = null;
+    loading = true;
+    error = '';
+    await start();
+  }
+
+  async function addStores(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const files = [...(input.files ?? [])];
+    input.value = '';
+    if (!files.length) return;
+    await app.openFiles(files, true);
+    await reload();
+  }
+
+  function save() {
+    if (glb) download(`${node.name.replace(/\.[^.]+$/, '')}.glb`, glb, 'model/gltf-binary');
+  }
+</script>
+
+<div class="mv">
+  <div class="bar">
+    {#if !loading && !error}
+      <span class="badge teal">{count(info.meshes)} {info.meshes === 1 ? 'mesh' : 'meshes'}</span>
+      <span class="muted">{count(info.triangles)} triangles</span>
+      <span class="muted">{info.materials} materials, {info.textured} with texture</span>
+      <span class="muted">{info.dims}</span>
+    {/if}
+    <span class="grow"></span>
+    <label class="check"><input type="checkbox" bind:checked={textures} disabled={loading || !!error || !found} />Textures</label>
+    <label class="check"><input type="checkbox" bind:checked={wireframe} disabled={loading || !!error} />Wireframe</label>
+    <label class="check"><input type="checkbox" bind:checked={grid} disabled={loading || !!error} />Grid</label>
+    <button class="btn ghost small icon" onclick={() => api?.fit()} disabled={!api} title="Reset the view" aria-label="Reset the view"><Icon name="fit" size={14} /></button>
+    <button class="btn small" onclick={save} disabled={!glb}><Icon name="download" size={13} />GLB{info.size ? ` (${bytes(info.size)})` : ''}</button>
+  </div>
+  <div class="stage" bind:this={host}>
+    {#if loading}
+      <div class="msg muted"><Icon name="spinner" size={20} />Building the 3D model</div>
+    {:else if error}
+      <div class="msg"><Icon name="alert" size={22} /><p>This model could not be shown: {error}</p></div>
+    {/if}
+  </div>
+  {#if !loading && !error}
+    {#if wanted.length}
+      <div class="tex" class:all={!missing.length}>
+        <Icon name={missing.length ? 'alert' : 'check'} size={14} />
+        <span><b>Textures: {found} of {wanted.length - placeholders} found</b>{#if placeholders}{' '}and {placeholders} {placeholders === 1 ? 'placeholder' : 'placeholders'} (checkerboard){/if}{#if missing.length}{' '}in {storeCount} open texture {storeCount === 1 ? 'store' : 'stores'}{/if}</span>
+        <span class="grow"></span>
+        {#if missing.length}
+          <button class="btn ghost small" onclick={() => (showMissing = !showMissing)}>{showMissing ? 'Hide' : 'Show'} missing</button>
+          <button class="btn small" onclick={() => storeInput?.click()}><Icon name="upload" size={13} />Open texture stores</button>
+        {/if}
+      </div>
+      {#if showMissing && missing.length}
+        <div class="missing mono">
+          {#each missing as t (t.hash)}<div>{t.name ?? t.hash}</div>{/each}
+        </div>
+      {/if}
+      {#if missing.length}
+        <div class="note muted">The game keeps textures in texture stores (.ttpf files) in <code>data/ttdb</code> and <code>pack/*/data/ttdb</code> of the game folder. Open them here, or open the whole game folder, and the model loads again with its textures.</div>
+      {/if}
+    {/if}
+    <div class="note muted">Drag to turn, right drag to move, scroll to zoom.</div>
+  {/if}
+  <input type="file" hidden multiple accept=".ttpf" bind:this={storeInput} onchange={addStores} />
+</div>
+
+<style>
+  .mv {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    flex-wrap: wrap;
+  }
+  .grow {
+    flex: 1;
+  }
+  .stage {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+  }
+  .stage :global(canvas) {
+    display: block;
+    outline: none;
+  }
+  .msg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    text-align: center;
+    padding: 20px;
+  }
+  .msg p {
+    margin: 0;
+    max-width: 380px;
+  }
+  .note {
+    padding: 6px 12px;
+    font-size: 11.5px;
+    border-top: 1px solid var(--line);
+  }
+  .note code {
+    font-family: var(--mono);
+    font-size: 11px;
+    background: var(--bg-3);
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  .tex {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    font-size: 12px;
+    border-top: 1px solid var(--line);
+    background: var(--amber-bg);
+    color: var(--amber);
+  }
+  .tex.all {
+    background: var(--green-bg);
+    color: var(--green);
+  }
+  .tex b {
+    font-weight: 600;
+  }
+  .missing {
+    max-height: 120px;
+    overflow: auto;
+    padding: 6px 12px;
+    font-size: 11.5px;
+    color: var(--fg-1);
+    border-top: 1px solid var(--line);
+  }
+</style>

@@ -14,6 +14,7 @@ mod jointlimit;
 mod matcher;
 mod menu;
 mod meta;
+mod model;
 mod motion;
 mod movenet;
 mod particles;
@@ -559,6 +560,69 @@ pub extern "C" fn texture_rgba(h: u32, i: u32, t: u32, level: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn texture_dds(h: u32, i: u32, t: u32) -> u32 {
     finish(with(|s| dds(dictionary_texture(s, h, i, t)?)))
+}
+
+/// The game's placeholder for a part with no texture of its own: a grey and white checkerboard.
+fn checker_png() -> Option<Vec<u8>> {
+    const SIZE: u32 = 64;
+    let px: Vec<u8> = (0..SIZE * SIZE)
+        .flat_map(|i| {
+            let on = ((i % SIZE) / 8 + (i / SIZE) / 8) % 2 == 0;
+            if on { [235, 235, 235, 255] } else { [120, 120, 120, 255] }
+        })
+        .collect();
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, SIZE, SIZE);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().ok()?.write_image_data(&px).ok()?;
+    Some(out)
+}
+
+/// A drawable, fragment, drawable dictionary or vertex set as glTF binary. Textures come from the open texture stores.
+#[no_mangle]
+pub extern "C" fn model_glb(h: u32, i: u32) -> u32 {
+    finish(with(|s| {
+        let a = s.archive(h)?;
+        let e = a.entries.get(i as usize).context("no such entry")?;
+        anyhow::ensure!(e.virt > 0, "this file is not a resource, so it holds no model");
+        let d = a.read(s.exe(), e)?;
+        let name = display_name(s, e);
+        let mut ds = if name.ends_with(&a.platform.ext("vert")) { model::vertex_sets(&d, e.virt as usize)? } else { model::drawables(&d, e.virt as usize)? };
+        anyhow::ensure!(!ds.is_empty(), "this file holds no model that can be read");
+        for b in ds.iter_mut().flat_map(|d| &mut d.bones).filter(|b| b.name.is_empty()) {
+            b.name = s.exe_strings.get(&b.hash).or_else(|| s.hash_names.get(&b.hash)).cloned().unwrap_or_default();
+        }
+        let stores: Vec<&ttpf::Store> = s.stores.iter().flatten().collect();
+        let checker = vicerpf_core::hash::name64("givemechecker");
+        let mut cache: HashMap<u64, Option<Vec<u8>>> = HashMap::new();
+        let mut tex = |hash: u64| -> Option<Vec<u8>> {
+            cache
+                .entry(hash)
+                .or_insert_with(|| {
+                    stores
+                        .iter()
+                        .find_map(|st| st.textures.iter().find(|t| t.hash == hash).and_then(|t| st.png(t).ok()))
+                        .or_else(|| (hash == checker).then(checker_png).flatten())
+                })
+                .clone()
+        };
+        let glb = model::glb(&name, &ds, &mut tex)?;
+        let mut wanted: Vec<u64> = ds.iter().flat_map(|d| d.diffuse.iter().chain(&d.bump)).flatten().copied().collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        let textures: Vec<Value> = wanted
+            .iter()
+            .map(|h| {
+                let found = cache.get(h).is_some_and(Option::is_some);
+                let in_store = stores.iter().any(|st| st.textures.iter().any(|t| t.hash == *h));
+                let placeholder = *h == checker && !in_store;
+                json!({ "hash": format!("{h:016x}"), "name": s.names.get(*h), "found": found && !placeholder, "inStore": in_store, "placeholder": placeholder })
+            })
+            .collect();
+        let head = serde_json::to_vec(&json!({ "textures": textures, "stores": stores.len() }))?;
+        Ok([(head.len() as u32).to_le_bytes().to_vec(), head, glb].concat())
+    }))
 }
 
 #[no_mangle]

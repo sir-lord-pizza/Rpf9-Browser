@@ -1,4 +1,6 @@
-export type ViewKind = 'text' | 'image' | 'texture' | 'view' | 'hex';
+export type ViewKind = 'text' | 'image' | 'texture' | 'model' | 'view' | 'hex';
+
+const MODEL = new Set(['zdr', 'zft', 'zdd', 'zvert']);
 
 const TEXT = new Set([
   'xml', 'meta', 'json', 'txt', 'ini', 'lua', 'csv', 'tsv', 'cfg', 'conf', 'log', 'html', 'htm', 'js', 'mjs', 'ts', 'css',
@@ -16,6 +18,7 @@ export function extOf(name: string): string {
 export function viewKindByName(name: string): ViewKind | null {
   const ext = extOf(name);
   if (ext === 'ztd') return 'texture';
+  if (MODEL.has(ext)) return 'model';
   if (IMAGE.has(ext)) return 'image';
   if (TEXT.has(ext)) return 'text';
   return null;

@@ -70,6 +70,10 @@ serve({
     rgbaResult(engine.textureRgba(archives.open(ref).h, entry, t, level)),
   textureDds: ({ ref, entry, t }: { ref: ArchiveRef; entry: number; t: number }) => engine.textureDds(archives.open(ref).h, entry, t).buffer,
   storeList: ({ file }: { file: number }) => engine.storeList(store(file)),
+  modelGlb({ ref, entry }: { ref: ArchiveRef; entry: number }) {
+    for (const file of files.keys()) if (files.get(file)!.name.toLowerCase().endsWith('.ttpf')) store(file);
+    return engine.modelGlb(archives.open(ref).h, entry).buffer;
+  },
   storeRgba: ({ file, t, level }: { file: number; t: number; level: number }) => rgbaResult(engine.storeRgba(store(file), t, level)),
   storeDds: ({ file, t }: { file: number; t: number }) => engine.storeDds(store(file), t).buffer,
 });

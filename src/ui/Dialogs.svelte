@@ -42,8 +42,33 @@
   }
   let unpack = $state(true);
 
+  let forAll = $state(false);
+  let gotoPath = $state('');
+  let gotoError = $state('');
+  let gotoBusy = $state(false);
+  let gotoInput = $state<HTMLInputElement>();
+
+  $effect(() => {
+    if (app.dialog === 'goto') {
+      gotoError = '';
+      queueMicrotask(() => gotoInput?.select());
+    }
+  });
+
+  async function goTo(e: Event) {
+    e.preventDefault();
+    gotoBusy = true;
+    gotoError = (await app.goTo(gotoPath)) ?? '';
+    gotoBusy = false;
+    if (!gotoError) app.dialog = null;
+  }
+
+  $effect(() => {
+    if (app.dialog === 'duplicate') forAll = false;
+  });
+
   function close() {
-    if (!extract.running) app.dialog = null;
+    if (!extract.running) app.closeDialog();
   }
 
   async function pickExe(e: Event) {
@@ -196,6 +221,40 @@
             <details><summary>{extract.failed.length} files failed</summary><pre>{extract.failed.slice(0, 50).join('\n')}</pre></details>
           {/if}
         {/if}
+      {:else if app.dialog === 'duplicate' && app.duplicate}
+        <h2><Icon name="copy" size={18} />Already open</h2>
+        <p><b>{app.duplicate.name}</b> is already open. What do you want to do?</p>
+        <div class="choices three">
+          <button class="choice" onclick={() => app.answerDuplicate('replace', forAll)}>
+            <Icon name="open" size={20} />
+            <b>Replace</b>
+            <span class="muted">Close the open one and open this one in its place.</span>
+          </button>
+          <button class="choice" onclick={() => app.answerDuplicate('skip', forAll)}>
+            <Icon name="x" size={20} />
+            <b>Skip</b>
+            <span class="muted">Keep the open one and do not open this one.</span>
+          </button>
+          <button class="choice" onclick={() => app.answerDuplicate('copy', forAll)}>
+            <Icon name="plus" size={20} />
+            <b>Open as copy</b>
+            <span class="muted">Open it next to the other one, with (2) after its name.</span>
+          </button>
+        </div>
+        {#if app.duplicate.left > 0}
+          <label class="check"><input type="checkbox" bind:checked={forAll} />Do this for the other {app.duplicate.left} {app.duplicate.left === 1 ? 'file' : 'files'} that are already open</label>
+        {/if}
+      {:else if app.dialog === 'goto'}
+        <h2><Icon name="search" size={18} />Go to</h2>
+        <p>Paste the path of a file, folder or archive. It must start with something that is open, like the name of an archive or the game folder.</p>
+        <form class="add" onsubmit={goTo}>
+          <input class="input" bind:this={gotoInput} bind:value={gotoPath} placeholder="Notagame/levels.rpf/levels/americas/vehicles/vehicles_cars_pickup.rpf/kamacho.zft" spellcheck="false" />
+          <button class="btn primary" type="submit" disabled={gotoBusy || !gotoPath.trim()}>
+            {#if gotoBusy}<Icon name="spinner" size={14} />{/if}Go
+          </button>
+        </form>
+        {#if gotoError}<div class="goto-error"><Icon name="alert" size={14} />{gotoError}</div>{/if}
+        <p class="muted small">The Copy path button in the preview copies a path in this form. Upper and lower case do not matter.</p>
       {:else if app.dialog === 'about'}
         <h2><Icon name="help" size={18} />About this page</h2>
         <p>RPF9 Browser opens the RPF9 archives and texture stores of GTA VI in your browser. Everything happens on your computer. Your files are never uploaded. The only download is the public name list.</p>
@@ -285,6 +344,9 @@
     background: var(--bg-1);
     transition: border-color 0.12s, background 0.12s;
   }
+  .choices.three {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
   .choice:hover:not(:disabled) {
     border-color: var(--accent-line);
     background: var(--accent-bg);
@@ -327,6 +389,16 @@
   .field span:first-child {
     font-size: 12px;
     color: var(--fg-2);
+  }
+  .goto-error {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 10px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    color: var(--red);
+    background: var(--red-bg);
   }
   .status-line {
     display: flex;

@@ -64,6 +64,14 @@
     if (scroller) scroller.scrollTop = 0;
   });
 
+  $effect(() => {
+    const f = app.file;
+    const i = f ? items.indexOf(f) : -1;
+    if (i < 0 || !scroller) return;
+    const top = i * ROW;
+    if (top < scroller.scrollTop || top + ROW > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top - scroller.clientHeight / 2;
+  });
+
   function sortBy(k: typeof sortKey) {
     if (sortKey === k) sortDir = -sortDir;
     else {
