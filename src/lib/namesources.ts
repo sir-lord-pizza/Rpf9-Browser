@@ -23,6 +23,15 @@ const RAW = 'https://raw.githubusercontent.com';
 
 export const BUILTIN: NameSource[] = [
   {
+    id: 'rpf9-browser',
+    label: 'RPF9 Browser finds',
+    description: 'Names found and checked by this project. Kept in this repository.',
+    homepage: 'https://github.com/sir-lord-pizza/Rpf9-Browser/blob/main/public/names/rpf9-browser-names.txt',
+    urls: [new URL('names/rpf9-browser-names.txt', document.baseURI).href],
+    format: Format.Auto,
+    size: '1 KB',
+  },
+  {
     id: 'vicerpf',
     label: 'vicerpf file names',
     description: 'The main list of archive file names, found in the game files by the vicerpf project.',

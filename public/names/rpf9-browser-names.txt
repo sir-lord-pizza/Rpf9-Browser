@@ -1,0 +1,13 @@
+# Names found by the RPF9 Browser project. Each one was checked: its hash matches a hash in the game files.
+# One name a line. Lines that start with # are notes.
+
+# 0x78BA5FA7, structure type in gameshapes .zmt files (hash with exact case)
+GameShape__DataBlockInfo
+
+# hash values in americasminigame000/arcade_survivor.zmt (0x7C3BD7D5, 0xBA3DEBDD, 0x9E39C80B)
+americasminigame000/arcade_survivor/stream_player_Sea_Cargo_02
+americasminigame000/arcade_survivor/popstream/pop_Sea_Cargo_02
+arcade_survivor/popstream/pop_Sea_Cargo_02
+
+# audio settings file in audio.rpf/core.metadata.rpf (name hash 85428c98e5b4a8a6)
+config/audioconfig_common.dat26.rel

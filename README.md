@@ -43,6 +43,7 @@ Click the names button at the top to see the lists. All of them are switched on 
 
 | List | What it holds |
 |---|---|
+| [RPF9 Browser finds](public/names/rpf9-browser-names.txt) | Names that this project found and checked. Add new finds to this file |
 | [vicerpf](https://github.com/0x000NULL/vicerpf) file names | The main list of archive file names |
 | [gta6-namehash](https://github.com/tarekmania/gta6-namehash) confirmed, game parser and GTA V candidates | Names matched to GTA VI hashes, field names from the game's parser, and names from GTA V |
 | [SixNG](https://github.com/holdmysocks/SixNG) meta field names | Field, structure and enum names of meta data, with their exact case |
