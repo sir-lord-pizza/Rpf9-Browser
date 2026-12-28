@@ -38,7 +38,7 @@ interface Exports {
   ttpf_dds(h: number, t: number): number;
   bink_open(h: number, i: number): number;
   bink_open_bytes(p: number, len: number): number;
-  bink_frame(id: number, n: number): number;
+  bink_frame_yuv(id: number, n: number, limited: number): number;
   bink_audio(id: number, track: number): number;
   bink_close(id: number): void;
 }
@@ -266,8 +266,8 @@ export class Engine {
     return this.json(this.w.bink_open_bytes(...this.put(b)));
   }
 
-  videoFrame(id: number, n: number): Rgba {
-    return toRgba(this.buf(this.w.bink_frame(id, n)));
+  videoFrameYuv(id: number, n: number, limited: boolean): Uint8Array {
+    return this.buf(this.w.bink_frame_yuv(id, n, limited ? 1 : 0));
   }
 
   videoAudio(id: number, track: number): Uint8Array {

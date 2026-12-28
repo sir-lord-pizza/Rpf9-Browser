@@ -475,8 +475,8 @@ class App {
     return this.call<VideoInfo>('videoOpen', { ref: n.ref, entry: n.row![0] });
   }
 
-  videoFrame(id: number, frame: number) {
-    return this.call<RgbaImage>('videoFrame', { id, n: frame });
+  videoFrameYuv(id: number, frame: number, limited = false) {
+    return this.call<ArrayBuffer>('videoFrameYuv', { id, n: frame, limited });
   }
 
   videoAudio(id: number, track: number) {

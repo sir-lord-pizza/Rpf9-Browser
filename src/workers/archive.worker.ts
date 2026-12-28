@@ -77,7 +77,7 @@ serve({
   storeRgba: ({ file, t, level }: { file: number; t: number; level: number }) => rgbaResult(engine.storeRgba(store(file), t, level)),
   videoOpen: ({ ref, entry, bytes }: { ref?: ArchiveRef; entry?: number; bytes?: Uint8Array }) =>
     bytes ? engine.videoOpenBytes(bytes) : engine.videoOpen(archives.open(ref!).h, entry!),
-  videoFrame: ({ id, n }: { id: number; n: number }) => rgbaResult(engine.videoFrame(id, n)),
+  videoFrameYuv: ({ id, n, limited }: { id: number; n: number; limited: boolean }) => engine.videoFrameYuv(id, n, limited).buffer,
   videoAudio: ({ id, track }: { id: number; track: number }) => engine.videoAudio(id, track).slice().buffer,
   videoClose: ({ id }: { id: number }) => engine.videoClose(id),
   storeDds: ({ file, t }: { file: number; t: number }) => engine.storeDds(store(file), t).buffer,

@@ -34,7 +34,7 @@ impl Video {
         Ok((Video { bytes, decoder, last: None }, info))
     }
 
-    pub fn frame(&mut self, n: usize) -> Result<Vec<u8>> {
+    fn decode_to(&mut self, n: usize) -> Result<bink2::VideoFrame> {
         let c = Container::parse(&self.bytes).map_err(|e| anyhow::anyhow!("{e:?}"))?;
         let frames = &c.header.frames;
         if n >= frames.len() {
@@ -59,28 +59,31 @@ impl Video {
                 out = Some(f);
             }
         }
-        let f = out.context("no frame")?;
-        let (w, h) = (f.width, f.height);
-        let cw = f.chroma_width();
-        let mut px = Vec::with_capacity(12 + w * h * 4);
-        px.extend_from_slice(&(w as u32).to_le_bytes());
-        px.extend_from_slice(&(h as u32).to_le_bytes());
-        px.extend_from_slice(&0u32.to_le_bytes());
-        for yy in 0..h {
-            let row = yy * w;
-            let crow = (yy / 2) * cw;
-            for xx in 0..w {
-                let y = f.y[row + xx] as i32;
-                let u = f.u[crow + xx / 2] as i32 - 128;
-                let v = f.v[crow + xx / 2] as i32 - 128;
-                let r = y + ((91881 * v + 32768) >> 16);
-                let g = y - ((22554 * u + 46802 * v + 32768) >> 16);
-                let b = y + ((116130 * u + 32768) >> 16);
-                let a = f.alpha.as_ref().map_or(255, |a| a[row + xx]);
-                px.extend_from_slice(&[r.clamp(0, 255) as u8, g.clamp(0, 255) as u8, b.clamp(0, 255) as u8, a]);
+        out.context("no frame")
+    }
+
+    /// Planes as decoded, so the page can convert colors on the graphics card. `limited` maps
+    /// full range to TV range, which video encoders and players expect.
+    pub fn frame_yuv(&mut self, n: usize, limited: bool) -> Result<Vec<u8>> {
+        let f = self.decode_to(n)?;
+        let mut out = Vec::with_capacity(12 + f.y.len() * 2 + f.u.len() * 2);
+        out.extend_from_slice(&(f.width as u32).to_le_bytes());
+        out.extend_from_slice(&(f.height as u32).to_le_bytes());
+        out.extend_from_slice(&(f.alpha.is_some() as u32).to_le_bytes());
+        if limited {
+            out.extend(f.y.iter().map(|&y| (16 + (y as u32 * 219 + 127) / 255) as u8));
+            for p in [&f.u, &f.v] {
+                out.extend(p.iter().map(|&c| (16 + (c as u32 * 224 + 127) / 255) as u8));
             }
+        } else {
+            out.extend_from_slice(&f.y);
+            out.extend_from_slice(&f.u);
+            out.extend_from_slice(&f.v);
         }
-        Ok(px)
+        if let Some(a) = &f.alpha {
+            out.extend_from_slice(a);
+        }
+        Ok(out)
     }
 
     pub fn audio_wav(&self, track: usize) -> Result<Vec<u8>> {

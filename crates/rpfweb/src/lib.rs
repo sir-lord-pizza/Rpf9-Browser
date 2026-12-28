@@ -501,8 +501,8 @@ pub unsafe extern "C" fn bink_open_bytes(p: *const u8, len: u32) -> u32 {
 }
 
 #[no_mangle]
-pub extern "C" fn bink_frame(id: u32, n: u32) -> u32 {
-    finish(with(|s| video(s, id)?.frame(n as usize)))
+pub extern "C" fn bink_frame_yuv(id: u32, n: u32, limited: u32) -> u32 {
+    finish(with(|s| video(s, id)?.frame_yuv(n as usize, limited != 0)))
 }
 
 #[no_mangle]
