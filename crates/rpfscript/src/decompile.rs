@@ -16,10 +16,11 @@
 
 use crate::script::{Ins, Program, NAMES};
 use anyhow::{bail, Result};
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::rc::Rc;
-use vicerpf_core::hash::joaat;
+use vicerpf_core::hash::{joaat, murmur3_lo};
 
 const BASE: u64 = 0x5000_0000;
 const ENTER: [usize; 3] = [131, 132, 398];
@@ -249,6 +250,52 @@ fn float(bits: u32) -> String {
     }
 }
 
+fn name_code(methods: &mut HashMap<(u32, u32), u32>, at: (u32, u32), name: u32) {
+    let had = methods.entry(at).or_insert(name);
+    if *had != name {
+        *had = 0;
+    }
+}
+
+/// Whether a native's name is only its id (`_0x...`).
+fn is_id(name: &str) -> bool {
+    name.rsplit("::").next().is_some_and(|n| n.starts_with("_0x"))
+}
+
+/// The one-at-a-time hash of a name as it is written: method names have case.
+fn joaat_exact(s: &str) -> u32 {
+    let h = s.bytes().fold(0u32, |h, c| {
+        let h = h.wrapping_add(c as u32);
+        let h = h.wrapping_add(h << 10);
+        h ^ (h >> 6)
+    });
+    let h = h.wrapping_add(h << 3);
+    let h = h ^ (h >> 11);
+    h.wrapping_add(h << 15)
+}
+
+/// A .NET type name as code has it: `System.Collections.Generic.Dictionary`2+Enumerator<int, bool>` is
+/// `Dictionary.Enumerator<int, bool>`.
+fn short_type(name: &str) -> String {
+    let (mut out, mut word) = (String::new(), String::new());
+    for c in name.chars().chain(['\0']) {
+        match c {
+            '.' => word.clear(),
+            c if c.is_alphanumeric() || c == '_' || c == '`' => word.push(c),
+            c => {
+                out.push_str(word.split('`').next().unwrap_or(""));
+                word.clear();
+                match c {
+                    '+' => out.push('.'),
+                    '\0' => {}
+                    c => out.push(c),
+                }
+            }
+        }
+    }
+    out
+}
+
 fn may_be_hash(v: i32) -> bool {
     v.unsigned_abs() >= 0x10000
 }
@@ -307,6 +354,14 @@ fn shown(paths: &[String], hashes: &[u32]) -> Vec<String> {
     }).collect()
 }
 
+/// A virtual method as its type states it: the cells it takes and gives, and the hash of its name.
+#[derive(Clone, Copy)]
+struct Stated {
+    takes: u8,
+    gives: u8,
+    name: u32,
+}
+
 /// Every program of a script archive, with what one needs from the others: function signatures, types, vtables.
 pub struct Package<'a> {
     progs: Vec<Program<'a>>,
@@ -319,11 +374,17 @@ pub struct Package<'a> {
     sig: HashMap<(u32, u32), (u8, u8)>,
     sub: HashMap<(u32, u32), Vec<(u32, u32)>>,
     imp: HashMap<(u32, u32), Vec<(u32, u32, u32)>>,
-    /// (program hash, type, virtual slot) -> (argument cells, result cells), as the type's methods state them
-    stated: HashMap<(u32, u32, u16), (u8, u8)>,
+    /// (program hash, type, virtual slot) -> what the type's methods state of it
+    stated: HashMap<(u32, u32, u16), Stated>,
     solved: HashMap<Key, i32>,
     /// per entry given to `new`: its program, or why it has none
     slots: Vec<std::result::Result<usize, String>>,
+    /// (program hash, code offset) -> the hash of the method's name, 0 where methods of several names share the code
+    methods: HashMap<(u32, u32), u32>,
+    /// (program hash, type) -> its name
+    type_names: HashMap<(u32, u32), String>,
+    /// a method's name by its hash
+    method_names: HashMap<u32, String>,
     natives: HashMap<u32, String>,
     /// the handler addresses the programs call
     called: HashSet<u32>,
@@ -355,16 +416,79 @@ impl<'a> Package<'a> {
         }
         let names = shown(&paths, &progs.iter().map(|p| p.hash).collect::<Vec<_>>());
         let by_hash = progs.iter().enumerate().map(|(i, p)| (p.hash, i)).collect();
-        Package { progs, names, by_hash, funcs: Vec::new(), sig: HashMap::new(), sub: HashMap::new(), imp: HashMap::new(), stated: HashMap::new(), solved: HashMap::new(), slots, natives: HashMap::new(), called: HashSet::new(), consts: Consts::default() }
+        Package { progs, names, by_hash, funcs: Vec::new(), sig: HashMap::new(), sub: HashMap::new(), imp: HashMap::new(), stated: HashMap::new(), solved: HashMap::new(), slots, methods: HashMap::new(), type_names: HashMap::new(), method_names: HashMap::new(), natives: HashMap::new(), called: HashSet::new(), consts: Consts::default() }
     }
 
     /// Names natives by their handler's address. An address means something in one build of the game only: a table
-    /// that lacks more than 1 in 20 of the addresses these programs call is another build's, and is not used.
-    pub fn set_natives(&mut self, natives: HashMap<u32, String>) -> bool {
-        let found = self.called.iter().filter(|a| natives.contains_key(a)).count();
-        let fits = found * 20 >= self.called.len() * 19;
-        self.natives = if fits { natives } else { HashMap::new() };
-        fits
+    /// that lacks more than 1 in 20 of the addresses these programs call is another build's, and is not used. A table
+    /// added later only names what the ones before have no name for.
+    pub fn add_natives(&mut self, table: HashMap<u32, String>) -> bool {
+        let found = self.called.iter().filter(|a| table.contains_key(a)).count();
+        if found * 20 < self.called.len() * 19 {
+            return false;
+        }
+        for (at, name) in table {
+            match self.natives.entry(at) {
+                Entry::Vacant(e) => {
+                    e.insert(name);
+                }
+                Entry::Occupied(mut e) => {
+                    if is_id(e.get()) && !is_id(&name) {
+                        e.insert(name);
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// Names types and methods with one of OpenRage's lists, a hash and a name on each line, and says how many names it
+    /// took: only those that have the hash.
+    pub fn add_names(&mut self, list: &str) -> usize {
+        let (mut types, mut n) = (HashMap::new(), 0);
+        for l in list.lines() {
+            let f: Vec<&str> = l.split('\t').collect();
+            let hash = |k: usize| f.get(k).and_then(|x| x.strip_prefix("0x")).and_then(|x| u64::from_str_radix(x, 16).ok());
+            let Some(h) = hash(0) else { continue };
+            match (f[0].len(), f.get(1), f.get(2)) {
+                (18, _, Some(name)) if murmur3_lo(name.as_bytes()) == h => {
+                    types.insert(h, short_type(name));
+                    n += 1;
+                }
+                (10, Some(name), _) if joaat_exact(name) as u64 == h => {
+                    self.method_names.insert(h as u32, name.trim_start_matches('.').to_string());
+                    n += 1;
+                }
+                _ => {}
+            }
+        }
+        for p in &self.progs {
+            let mut taken: HashMap<&str, u32> = HashMap::new();
+            for k in 0..p.ntypes as u32 {
+                let Some(name) = types.get(&u64_at(p.d, p.types + 0x88 * k as usize + 0x10)) else { continue };
+                // names are shown without their namespace: the second of two alike has its number too
+                let shown = if taken.insert(name, k).is_some() { format!("{name}_T{k}") } else { name.clone() };
+                self.type_names.insert((p.hash, k), shown);
+            }
+        }
+        n
+    }
+
+    /// A function's name in the text: its code offset, and its method's name when that is known.
+    fn function_name(&self, program: u32, at: usize) -> String {
+        match self.methods.get(&(program, at as u32)).and_then(|h| self.method_names.get(h)) {
+            Some(n) => format!("f_{at:x}_{n}"),
+            None => format!("f_{at:x}"),
+        }
+    }
+
+    /// A virtual method in the text: its type, and its name or its slot.
+    fn virtual_name(&self, p: usize, tok: u32, slot: usize) -> String {
+        let ty = self.tokname(p, tok);
+        match self.resolve(p, tok).and_then(|t| self.states(t, slot)).and_then(|s| self.method_names.get(&s.name)) {
+            Some(n) => format!("{ty}.{n}"),
+            None => format!("{ty}_v{slot}"),
+        }
     }
 
     /// How many different natives the programs call.
@@ -490,8 +614,13 @@ impl<'a> Package<'a> {
                 if let Some(ms) = ptr(u64_at(p.d, r + 0x28)) {
                     for m in p.d.get(ms..).unwrap_or(&[]).chunks_exact(0x20).take(u32_at(p.d, r + 0x30) as usize) {
                         let slot = u16::from_le_bytes([m[0x12], m[0x13]]);
+                        let name = u32_at(m, 0);
                         if slot != u16::MAX {
-                            self.stated.insert((p.hash, k as u32, slot), (m[0x15], m[0x14] & 0x7F));
+                            self.stated.insert((p.hash, k as u32, slot), Stated { takes: m[0x15], gives: m[0x14] & 0x7F, name });
+                        }
+                        let at = u32_at(m, 4);
+                        if at != u32::MAX {
+                            name_code(&mut self.methods, (p.hash, at), name);
                         }
                     }
                 }
@@ -503,6 +632,21 @@ impl<'a> Package<'a> {
                     }
                 }
             }
+        }
+        // a method that takes the place of another in a type's vtable has its name
+        let mut over = Vec::new();
+        for p in &self.progs {
+            for k in 0..p.ntypes as u32 {
+                let slots = u32_at(p.d, p.types + 0x88 * k as usize + 0x7E) & 0xFFFF;
+                for slot in 0..slots as usize {
+                    if let (Some(Slot::Code(h, at)), Some(s)) = (self.slot(p.hash, k, slot), self.states((p.hash, k), slot)) {
+                        over.push(((h, at), s.name));
+                    }
+                }
+            }
+        }
+        for (at, name) in over {
+            name_code(&mut self.methods, at, name);
         }
     }
 
@@ -574,7 +718,7 @@ impl<'a> Package<'a> {
     }
 
     /// What the method of a virtual slot takes and gives, as the type or one it comes from states it.
-    fn states(&self, mut ty: (u32, u32), slot: usize) -> Option<(u8, u8)> {
+    fn states(&self, mut ty: (u32, u32), slot: usize) -> Option<Stated> {
         for _ in 0..64 {
             if let Some(s) = self.stated.get(&(ty.0, ty.1, slot as u16)) {
                 return Some(*s);
@@ -595,8 +739,8 @@ impl<'a> Package<'a> {
                 }
             }
         }
-        if let Some((_, gives)) = self.resolve(p, tok).and_then(|t| self.states(t, slot)) {
-            return Some(gives as i32);
+        if let Some(s) = self.resolve(p, tok).and_then(|t| self.states(t, slot)) {
+            return Some(s.gives as i32);
         }
         let ts = self.targets(p, tok, slot)?;
         let mut r = None;
@@ -932,8 +1076,10 @@ impl<'a> Package<'a> {
             return builtin_name((tok & 0x3FFF_FFFF) as usize);
         }
         match self.resolve(p, tok) {
-            Some((h, i)) if h == self.progs[p].hash => format!("T{i}"),
-            Some((h, i)) => format!("{}.T{i}", self.label(h)),
+            Some((h, i)) => {
+                let name = self.type_names.get(&(h, i)).cloned().unwrap_or_else(|| format!("T{i}"));
+                if h == self.progs[p].hash { name } else { format!("{}.{name}", self.label(h)) }
+            }
             None => format!("tok{tok}"),
         }
     }
@@ -1525,7 +1671,8 @@ impl Func<'_, '_> {
     }
 
     fn callname(&self, m: usize, t: usize) -> String {
-        format!("{}f_{t:x}", self.pk.modprefix(self.p, m))
+        let program = self.pk.module_hash(self.p, m).unwrap_or(0);
+        format!("{}{}", self.pk.modprefix(self.p, m), self.pk.function_name(program, t))
     }
 
     /// One instruction on the symbolic stack. Returns a branch's condition (taken when true) or a switch's value.
@@ -1812,7 +1959,7 @@ impl Func<'_, '_> {
             126 => s.push(address(&self.callname(b(0), i.d(1) as usize), None, false, &[]), 1),
             127 => {
                 let o = pop!(1);
-                s.push(address(&format!("{}->{}_v{}", o.at(99), self.pk.tokname(self.p, i.d(0)), b(4)), None, o.fx, &[&o]), 1);
+                s.push(address(&format!("{}->{}", o.at(99), self.pk.virtual_name(self.p, i.d(0), b(4))), None, o.fx, &[&o]), 1);
             }
             128 | 129 => {
                 for _ in 0..if op == 128 { 1 } else { b(0) } {
@@ -1847,7 +1994,7 @@ impl Func<'_, '_> {
                 let e = match virt {
                     Some((tok, slot)) => {
                         let this = args.first().map_or("?".to_string(), |x| x.at(99));
-                        format!("{this}->{}_v{slot}({})", self.pk.tokname(self.p, tok), join(args.get(1..).unwrap_or(&[])))
+                        format!("{this}->{}({})", self.pk.virtual_name(self.p, tok, slot), join(args.get(1..).unwrap_or(&[])))
                     }
                     None => format!("{name}({})", join(&args)),
                 };
@@ -2095,7 +2242,7 @@ impl Package<'_> {
             (_, Some(n)) => format!("var{n}"),
             _ => "var".to_string(),
         };
-        let mut s = format!("{rt} f_{:x}({})  // +0x{:x}\n{{\n", first.at, (0..argc).map(|k| format!("arg{k}")).collect::<Vec<_>>().join(", "), first.at);
+        let mut s = format!("{rt} {}({})  // +0x{:x}\n{{\n", self.function_name(self.progs[p].hash, first.at), (0..argc).map(|k| format!("arg{k}")).collect::<Vec<_>>().join(", "), first.at);
         for l in lines {
             s.push_str(&l);
             s.push('\n');
@@ -2928,7 +3075,7 @@ pub(crate) mod tests {
 
     fn text(progs: &[(String, Vec<u8>)], i: usize) -> String {
         let mut pk = Package::new(progs);
-        pk.set_natives([(0x1234, "NS::SET_THING".to_string())].into());
+        pk.add_natives([(0x1234, "NS::SET_THING".to_string())].into());
         pk.program(i, Some(0)).unwrap()
     }
 
@@ -3091,14 +3238,40 @@ pub(crate) mod tests {
         let twenty = calls(20);
         let mut pk = Package::new(&twenty);
         assert_eq!(pk.called(), 20);
-        assert!(pk.set_natives(table(19)));
+        assert!(pk.add_natives(table(19)));
         let t = pk.program(0, None).unwrap();
         assert!(t.contains("NS::N18();") && t.contains("native_1013();"), "{t}");
-        assert!(!pk.set_natives(table(18)));
-        assert!(!pk.program(0, None).unwrap().contains("NS::"), "nothing is left of the table before");
+        assert!(!pk.add_natives(table(18)));
+        assert!(pk.program(0, None).unwrap().contains("NS::N18();"), "the table before stays");
+        assert!(!Package::new(&twenty).add_natives(table(18)));
         let none = calls(0);
-        assert!(Package::new(&none).set_natives(HashMap::new()), "no natives called: nothing is wrong");
+        assert!(Package::new(&none).add_natives(HashMap::new()), "no natives called: nothing is wrong");
         assert!(crate::script::natives(b"{}").is_err() && crate::script::natives(b"<html>").is_err());
+    }
+
+    #[test]
+    fn a_second_native_table_fills_the_gaps_of_the_first() {
+        use A::*;
+        let one = crate::script::natives(br#"{"natives": {"GOOD": {"rva": "0x1000", "namespace": "A"}, "_0xAB": {"rva": "0x1001", "namespace": "_UNNAMED"}, "_0xCD": {"rva": "0x1002", "namespace": "_UNNAMED"}}}"#).unwrap();
+        let two = crate::script::natives(br#"{"build": "x", "B": {"0x1": {"name": "OTHER", "rva": "0x1000"}, "0xAB": {"name": "_FOUND", "rva": "0x01001"}}, "UNKNOWN": {"0xCD": {"name": "_0xCD", "rva": "0x1002"}}}"#).unwrap();
+        assert!(crate::script::natives(br#"{"build": "x"}"#).is_err());
+        let call = |k: u32| I(139, [&(0x1000 + k).to_le_bytes()[..], &[0, 0]].concat());
+        let progs = [("t.zscript".to_string(), program(1, asm(&[I(131, vec![0]), call(0), call(1), call(2), I(144, vec![])]), &[]))];
+        let mut pk = Package::new(&progs);
+        assert!(pk.add_natives(one) && pk.add_natives(two));
+        let t = pk.program(0, None).unwrap();
+        assert!(t.contains("    A::GOOD();\n    B::_FOUND();\n    _UNNAMED::_0xCD();\n"), "{t}");
+    }
+
+    #[test]
+    fn type_names_are_short() {
+        for (long, short) in [
+            ("TutorialData", "TutorialData"),
+            ("System.Span`1<int>", "Span<int>"),
+            ("System.Collections.Generic.Dictionary`2+KeyCollection+Enumerator<HashString, System.ValueTuple`2<bool, A.B>>", "Dictionary.KeyCollection.Enumerator<HashString, ValueTuple<bool, B>>"),
+        ] {
+            assert_eq!(short_type(long), short);
+        }
     }
 
     #[test]
@@ -3364,6 +3537,20 @@ pub(crate) mod tests {
         }
         let t = text(&[("t.zscript".to_string(), d.clone())], 0);
         assert!(t.ends_with("{\n    t1 = arg0->T1_v0();\n    arg0->T1_v1();\n    return;\n}\n\n") || t.contains("arg0->T1_v0();\n    arg0->T1_v1();\n    return;"), "{t}");
+        // with names: the type's by its hash, the methods' by theirs, and only names that have the hash
+        put(&mut d, types + 0x88 + 0x10, &murmur3_lo(b"Some.Space.Thing`1<int>").to_le_bytes());
+        put(&mut d, types + 0x10, &0x1234u64.to_le_bytes());
+        put(&mut d, methods, &joaat_exact("GetFloat").to_le_bytes());
+        // the second method is this function
+        put(&mut d, methods + 0x20, &joaat_exact(".ctor").to_le_bytes());
+        put(&mut d, methods + 0x24, &0u32.to_le_bytes());
+        let progs = [("t.zscript".to_string(), d.clone())];
+        let mut pk = Package::new(&progs);
+        let types_list = format!("type_hash64\ttype_hash32\tname\tevidence\n0x{:016X}\t0x0\tSome.Space.Thing`1<int>\tx\n0x0000000000001234\t0x0\tWrong\tx\n", murmur3_lo(b"Some.Space.Thing`1<int>"));
+        let methods_list = format!("method_hash32\tname\n0x{:08X}\tGetFloat\t0\n0x{:08X}\t.ctor\t0\n0x00000007\tWrong\t0\n", joaat_exact("GetFloat"), joaat_exact(".ctor"));
+        assert_eq!((pk.add_names(&types_list), pk.add_names(&methods_list), pk.add_names("<html>\n0x\n")), (1, 2, 0));
+        let t = pk.program(0, None).unwrap();
+        assert!(t.contains("void f_0_ctor(arg0)  // +0x0\n") && t.contains("arg0->Thing<int>.GetFloat();") && t.contains("arg0->Thing<int>.ctor();"), "{t}");
         // a count of methods past the end of the file does no harm
         put(&mut d, types + 0x30, &u32::MAX.to_le_bytes());
         text(&[("t.zscript".to_string(), d)], 0);
@@ -3465,8 +3652,8 @@ pub(crate) mod tests {
         let (mut same, mut other, mut silent) = (BTreeMap::<i32, usize>::new(), Vec::new(), 0);
         for (t, slot, v) in solved {
             match pk.states(t, slot as usize) {
-                Some((_, gives)) if gives as i32 == v => *same.entry(v).or_default() += 1,
-                Some(x) => other.push((t, slot, v, x)),
+                Some(x) if x.gives as i32 == v => *same.entry(v).or_default() += 1,
+                Some(x) => other.push((t, slot, v, x.gives)),
                 None => silent += 1,
             }
         }
@@ -3476,7 +3663,7 @@ pub(crate) mod tests {
             for i in pk.body(p, f).iter().flatten().filter(|i| (135..=137).contains(&i.op)) {
                 let (tok, slot) = vtok(i);
                 match pk.resolve(p, tok).and_then(|t| pk.states(t, slot)) {
-                    Some((takes, _)) if takes as usize == i.b(0) => right += 1,
+                    Some(x) if x.takes as usize == i.b(0) => right += 1,
                     Some(_) => wrong += 1,
                     None if pk.virt_ret(p, tok, slot).is_none() => {
                         let base = pk.resolve(p, tok).map(|(h, t)| { let q = &pk.progs[pk.by_hash[&h]]; u32_at(q.d, q.types + 0x88 * t as usize + 0x20) });

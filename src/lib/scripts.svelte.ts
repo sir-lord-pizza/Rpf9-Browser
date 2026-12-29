@@ -1,6 +1,6 @@
 import { app, WASM_URL } from './app.svelte';
-import type { ScriptInfo } from './engine';
-import { fetchSource, sources } from './namesources';
+import type { NativesResult, ScriptInfo } from './engine';
+import { fetchSource, sources, type ScriptNames } from './namesources';
 import { Client, FatalError } from './rpc';
 import { entryName, type TreeNode } from './tree';
 import { refKey, type EntryRow } from './types';
@@ -9,6 +9,13 @@ const SCRIPT = 89;
 
 export function isScript(n: TreeNode): boolean {
   return n.disk ? n.name.toLowerCase().endsWith('.zscript') : n.row?.[4] === SCRIPT && !n.row[14];
+}
+
+interface ScriptList {
+  label: string;
+  kind: ScriptNames;
+  bytes: Uint8Array | null;
+  problem: string;
 }
 
 interface Session {
@@ -104,7 +111,7 @@ export class Scripts {
 
   private async prepare(s: Session, n: TreeNode) {
     this.status = 'Reading the script';
-    const table = this.natives();
+    const lists = this.lists();
     const file = n.disk ? null : { id: n.ref!.file, ...app.files.get(n.ref!.file)! };
     await s.client.call('init', { wasm: WASM_URL, key: await app.exportKeyBytes(), file });
     if (n.disk) {
@@ -122,28 +129,45 @@ export class Scripts {
         });
       }
     }
-    this.say(s, 'Loading the native names');
-    const { bytes, problem } = await table;
     this.say(s, s.places.size > 1 ? 'Connecting the scripts, this takes a moment' : 'Reading the script');
-    const info = await s.client.call<ScriptInfo>('finish', { natives: bytes });
-    const why = {
-      named: '',
-      none: problem,
-      invalid: 'the list of native names could not be read',
-      other: 'the list of native names is made for another version of the game',
-    }[info.natives];
-    if (why && info.called) s.notice = `Natives show as addresses, because ${why}.`;
+    const info = await s.client.call<ScriptInfo>('finish');
+    this.say(s, 'Loading the names for scripts');
+    s.notice = await this.nameAll(s, await lists, info.called > 0);
     s.done = true;
   }
 
-  private async natives(): Promise<{ bytes: Uint8Array | null; problem: string }> {
-    const source = sources.all().find((x) => x.kind === 'natives');
-    if (!source || !sources.enabled(source.id)) return { bytes: null, problem: 'the list of native names is switched off in the Names window' };
-    try {
-      return { bytes: await fetchSource(source.urls[0]), problem: '' };
-    } catch (e) {
-      return { bytes: null, problem: `the list of native names could not be downloaded (${(e as Error).message})` };
+  private lists(): Promise<ScriptList[]> {
+    return Promise.all(
+      sources
+        .all()
+        .filter((x) => x.kind && sources.enabled(x.id))
+        .flatMap((x) => x.urls.map((url) => ({ label: x.label, kind: x.kind!, url })))
+        .map(async ({ label, kind, url }) => {
+          try {
+            return { label, kind, bytes: await fetchSource(url), problem: '' };
+          } catch (e) {
+            return { label, kind, bytes: null, problem: `could not be downloaded (${(e as Error).message})` };
+          }
+        }),
+    );
+  }
+
+  // what went wrong with the names, for above the code
+  private async nameAll(s: Session, lists: ScriptList[], natives: boolean): Promise<string> {
+    const problems = new Set<string>();
+    let used = false;
+    for (const x of lists) {
+      let problem = x.problem;
+      if (x.bytes && x.kind === 'natives') {
+        const result = await s.client.call<NativesResult>('natives', { bytes: x.bytes });
+        if (result === 'used') used = true;
+        problem = { used: '', invalid: 'could not be read', other: 'is made for another version of the game' }[result];
+      } else if (x.bytes && !(await s.client.call<number>('names', { bytes: x.bytes }))) problem = 'could not be read';
+      if (problem && (natives || x.kind !== 'natives')) problems.add(`the list "${x.label}" ${problem}`);
     }
+    if (natives && !lists.some((x) => x.kind === 'natives')) return 'Natives show as addresses, because the lists of native names are switched off in the Names window.';
+    if (!problems.size) return '';
+    return `${natives && !used ? 'Natives show as addresses' : 'Some names are missing'}, because ${[...problems].join(' and ')}.`;
   }
 
   private async write(s: Session, n: TreeNode): Promise<Uint8Array> {

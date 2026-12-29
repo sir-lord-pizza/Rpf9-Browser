@@ -23,7 +23,7 @@
   function toggle(x: NameSource & { on: boolean }) {
     x.on = !x.on;
     sources.setEnabled(x.id, x.on);
-    if (x.kind === 'natives') scripts.stop();
+    if (x.kind) scripts.stop();
     else changed = true;
   }
 

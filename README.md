@@ -73,7 +73,8 @@ Click a `.zscript` file and you see two buttons. **Code** shows the readable cod
 
 | In the code | What it means |
 |---|---|
-| `f_1a2b` | A function, a piece of code with its own job. The game does not store its name, so it is named after its place in the file |
+| `f_1a2b`, `f_1a2b_Start` | A function, a piece of code with its own job. It is named after its place in the file. When its real name is known, that comes after it |
+| `T501`, `TutorialData` | A type, a description of a thing with its values. It has a number, or its name when that is known |
 | `arg0`, `local_3` | A value that is given to a function, and a value that a function keeps for itself |
 | `static_1c`, `global_7f0` | A value that belongs to the whole script, and a value that all scripts share |
 | `PED::SOME_NAME(...)` | A native. That is a function of the game itself, for example to create a character or to play a sound |
@@ -85,7 +86,8 @@ Good to know:
 
 * The first script that you open takes about 10 to 15 seconds. Scripts use parts of each other, so the page must read all scripts of the archive first. After that, other scripts open almost at once. This uses about 450 MB of memory, until you close the archive or open a script from another one.
 * About 1 in 250 functions cannot be turned into code yet. Those show their instructions, with the reason above them.
-* The names of natives come from a list of the ViceHook project. The list belongs to one version of the game. If your game is another version, the page notices this and shows numbers instead of wrong names. You can switch the list off in the names window.
+* The names of natives come from lists of the ViceHook and OpenRage projects. When both have a name, you see the one of ViceHook. The lists belong to one version of the game. If your game is another version, the page notices this and shows numbers instead of wrong names. You can switch each list off in the names window.
+* The game does store hashes of the names of types and some methods. OpenRage found the names for a small part of them.
 * Many native names are found by research and not confirmed, so a name can be wrong.
 * You cannot change a script and put it back.
 
@@ -143,6 +145,7 @@ The published page has a Content Security Policy. This is a rule in the page tha
 
 * [vicerpf](https://github.com/0x000NULL/vicerpf) by 0x000NULL (MIT license): the archive format, decryption, textures, the data readers, the script decompiler and the main name list.
 * [ViceHook](https://github.com/0x000NULL/vicehook) by 0x000NULL: the list of native names. The list is based on the ScriptHook VI NativeDB and falls under the CC BY 4.0 license. The page downloads it from the project itself.
+* [OpenRage](https://github.com/ragetools/openrage) (MIT license): more native names, and the names of types and methods in scripts. The page downloads them from the project itself.
 * [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs) (MIT or Apache 2.0 license): decoding of BCPack compressed textures.
 * [bink2-decoder](https://github.com/codingkoala/bink2-decoder) (Apache 2.0 license): decoding of Bink 2 videos and their sound.
 * [Mediabunny](https://mediabunny.dev) (MPL 2.0 license): writing MP4 files.

@@ -136,13 +136,23 @@ impl<'a> Program<'a> {
 }
 
 /// Native handler address -> name (NAMESPACE::NAME), from ViceHook's native table (JSON:
-/// `natives: { NAME: { rva: "0x...", namespace } }`).
+/// `natives: { NAME: { rva: "0x...", namespace } }`) or OpenRage's (`NAMESPACE: { "0x<id>": { name, rva } }`).
 pub fn natives(json: &[u8]) -> Result<HashMap<u32, String>> {
     let v: serde_json::Value = serde_json::from_slice(json).context("the native table is not JSON")?;
-    let m = v["natives"].as_object().context("the native table has no `natives`")?;
+    let address = |n: &serde_json::Value| u32::from_str_radix(n["rva"].as_str()?.trim_start_matches("0x"), 16).ok();
+    let Some(m) = v["natives"].as_object() else {
+        let spaces = v.as_object().context("the native table is not a JSON object")?;
+        let out: HashMap<u32, String> = spaces
+            .iter()
+            .filter_map(|(ns, m)| Some((ns, m.as_object()?)))
+            .flat_map(|(ns, m)| m.values().filter_map(move |n| Some((address(n)?, format!("{ns}::{}", n["name"].as_str()?)))))
+            .collect();
+        ensure!(!out.is_empty(), "the native table has no natives");
+        return Ok(out);
+    };
     Ok(m.iter()
         .filter_map(|(name, n)| {
-            let rva = u32::from_str_radix(n["rva"].as_str()?.trim_start_matches("0x"), 16).ok()?;
+            let rva = address(n)?;
             Some((rva, n["namespace"].as_str().map_or(name.clone(), |ns| format!("{ns}::{name}"))))
         })
         .collect())

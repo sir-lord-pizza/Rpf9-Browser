@@ -8,6 +8,9 @@ export enum Format {
   Auto = 9,
 }
 
+// lists that only the script decompiler uses
+export type ScriptNames = 'natives' | 'types';
+
 export interface NameSource {
   id: string;
   label: string;
@@ -18,7 +21,7 @@ export interface NameSource {
   size: string;
   custom?: boolean;
   unconfirmed?: boolean;
-  kind?: 'natives';
+  kind?: ScriptNames;
 }
 
 const RAW = 'https://raw.githubusercontent.com';
@@ -115,6 +118,26 @@ export const BUILTIN: NameSource[] = [
     format: Format.Json,
     size: '1.2 MB',
     kind: 'natives',
+  },
+  {
+    id: 'openrage-natives',
+    label: 'OpenRage: native names',
+    description: 'More names of natives, for those that ViceHook has no name for. Most are made up from what the native does, so they are not the names of the game. Only downloaded when you open a script.',
+    homepage: 'https://github.com/ragetools/openrage',
+    urls: [`${RAW}/ragetools/openrage/main/assets/gta6_script_names/natives-gta6-merged.json`],
+    format: Format.Json,
+    size: '3.8 MB',
+    kind: 'natives',
+  },
+  {
+    id: 'openrage-types',
+    label: 'OpenRage: script type and method names',
+    description: 'Names of types and methods inside scripts. Each name has the hash that the script stores. Only downloaded when you open a script.',
+    homepage: 'https://github.com/ragetools/openrage',
+    urls: ['names-types', 'names-methods'].map((x) => `${RAW}/ragetools/openrage/main/assets/gta6_script_names/${x}.tsv`),
+    format: Format.Table,
+    size: '0.2 MB',
+    kind: 'types',
   },
 ];
 

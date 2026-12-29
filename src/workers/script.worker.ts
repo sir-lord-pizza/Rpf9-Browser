@@ -20,7 +20,9 @@ serve({
   },
   add: ({ ref, entry, name }: { ref: ArchiveRef; entry: number; name: string }) => engine.scriptAdd(archives.open(ref).h, entry, name),
   addBytes: ({ bytes, name }: { bytes: Uint8Array; name: string }) => engine.scriptAddBytes(bytes, name),
-  finish: ({ natives }: { natives: Uint8Array | null }) => engine.scriptFinish(natives ?? new Uint8Array()),
+  finish: () => engine.scriptFinish(),
+  natives: ({ bytes }: { bytes: Uint8Array }) => engine.scriptNatives(bytes),
+  names: ({ bytes }: { bytes: Uint8Array }) => engine.scriptNames(bytes),
   constants: ({ i }: { i: number }) => engine.scriptConstants(i),
   text: ({ i, names }: { i: number; names: Record<string, string> }) => engine.scriptText(i, names),
 });

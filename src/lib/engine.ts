@@ -43,7 +43,9 @@ interface Exports {
   bink_close(id: number): void;
   script_add(h: number, i: number, name: number, nameLen: number): number;
   script_add_bytes(p: number, len: number, name: number, nameLen: number): number;
-  script_finish(p: number, len: number): number;
+  script_finish(): number;
+  script_natives(p: number, len: number): number;
+  script_names(p: number, len: number): number;
   script_constants(i: number): number;
   script_text(i: number, names: number, len: number): number;
   hash_names(p: number, len: number): number;
@@ -65,8 +67,9 @@ export interface VideoInfo {
 export interface ScriptInfo {
   programs: number;
   called: number;
-  natives: 'named' | 'none' | 'invalid' | 'other';
 }
+
+export type NativesResult = 'used' | 'invalid' | 'other';
 
 export interface Rgba {
   width: number;
@@ -303,8 +306,16 @@ export class Engine {
     this.json(this.w.script_add_bytes(p, l, ...this.putText(name)));
   }
 
-  scriptFinish(natives: Uint8Array): ScriptInfo {
-    return this.json(this.w.script_finish(...this.put(natives)));
+  scriptFinish(): ScriptInfo {
+    return this.json(this.w.script_finish());
+  }
+
+  scriptNatives(table: Uint8Array): NativesResult {
+    return this.json(this.w.script_natives(...this.put(table)));
+  }
+
+  scriptNames(list: Uint8Array): number {
+    return this.json(this.w.script_names(...this.put(list)));
   }
 
   scriptConstants(i: number): number[] {

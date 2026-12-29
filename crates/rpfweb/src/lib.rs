@@ -807,24 +807,40 @@ pub unsafe extern "C" fn script_add_bytes(p: *const u8, len: u32, name: *const u
     finish_json(add_script(name, Ok(d)))
 }
 
-/// Ends a run of `script_add`: works out what the programs need from each other, and names natives with ViceHook's
-/// table (none when empty). `natives` says how that went: named, none, invalid, or other (another build's table).
+/// Ends a run of `script_add`: works out what the programs need from each other.
+#[no_mangle]
+pub extern "C" fn script_finish() -> u32 {
+    let entries: &'static [(String, Vec<u8>)] = SCRIPTS.with(|s| std::mem::take(&mut s.borrow_mut().entries)).leak();
+    let pk = decompile::Package::new(entries);
+    let info = json!({ "programs": pk.programs(), "called": pk.called() });
+    SCRIPTS.with(|s| s.borrow_mut().package = Some(pk));
+    finish_json(Ok(info))
+}
+
+/// Names natives with a table of ViceHook or OpenRage, where the tables before have no name. Says how that went: used,
+/// invalid, or other (another build's table).
 ///
 /// # Safety
 /// `p` must point to `len` readable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn script_finish(p: *const u8, len: u32) -> u32 {
-    let table = slice(p, len);
-    let entries: &'static [(String, Vec<u8>)] = SCRIPTS.with(|s| std::mem::take(&mut s.borrow_mut().entries)).leak();
-    let mut pk = decompile::Package::new(entries);
-    let natives = match script::natives(table) {
-        _ if table.is_empty() => "none",
-        Err(_) => "invalid",
-        Ok(t) => if pk.set_natives(t) { "named" } else { "other" },
-    };
-    let info = json!({ "programs": pk.programs(), "called": pk.called(), "natives": natives });
-    SCRIPTS.with(|s| s.borrow_mut().package = Some(pk));
-    finish_json(Ok(info))
+pub unsafe extern "C" fn script_natives(p: *const u8, len: u32) -> u32 {
+    let table = script::natives(slice(p, len));
+    finish_json(package(|pk| {
+        Ok(json!(match table {
+            Err(_) => "invalid",
+            Ok(t) => if pk.add_natives(t) { "used" } else { "other" },
+        }))
+    }))
+}
+
+/// Names types and methods with a list of OpenRage, and says how many names it took.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn script_names(p: *const u8, len: u32) -> u32 {
+    let list = String::from_utf8_lossy(slice(p, len));
+    finish_json(package(|pk| Ok(json!(pk.add_names(&list)))))
 }
 
 #[no_mangle]
