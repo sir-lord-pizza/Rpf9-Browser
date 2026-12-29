@@ -76,9 +76,11 @@ export function refKey(r: ArchiveRef): string {
 
 export interface SearchTask {
   id: number;
-  ref: ArchiveRef;
+  ref?: ArchiveRef;
   entry: number;
-  path: string;
+  isScript?: boolean;
+  // a file that is not in an archive
+  file?: File;
 }
 
 export interface SearchQuery {
@@ -94,11 +96,39 @@ export interface SearchMatch {
   preview: string;
   start: number;
   end: number;
+  // a hash, as it is written in the converted file
+  find?: string;
+  // a place in the code of a script
+  code?: CodePlace;
+}
+
+export interface ScriptQuery {
+  hashes: number[];
+  hashes64: string[];
+  // addresses of the natives whose name has the text
+  natives: number[];
+  text: string;
+  exact: boolean;
+  // address, tab and name of every native, one on each line
+  table: string;
+}
+
+export interface ScriptFound {
+  at: number;
+  kind: 'number' | 'native' | 'text';
+  what: string;
+  does: string;
+}
+
+export interface CodePlace {
+  at: number;
+  text: string;
+  // all places with the same text, to know which one in a function this is
+  all: number[];
 }
 
 export interface SearchHit {
   task: number;
-  path: string;
   matches: SearchMatch[];
   more: boolean;
 }

@@ -412,6 +412,7 @@ dependencies = [
  "block_compression",
  "flate2",
  "half",
+ "memchr",
  "ogg",
  "png",
  "roxmltree",

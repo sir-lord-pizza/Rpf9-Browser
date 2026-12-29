@@ -4,6 +4,7 @@
   import { bytes, count, duration } from '../lib/format';
   import { search, type ResultRow } from '../lib/search.svelte';
   import { pathOf } from '../lib/tree';
+  import type { CodePlace } from '../lib/types';
   import Icon from './Icon.svelte';
   import { iconFor } from './icons';
 
@@ -21,8 +22,8 @@
     void search.run();
   }
 
-  function openRow(r: ResultRow, line = 0, column = 0, length = 0) {
-    if (line) void app.openSearchResult(r.node, line, column, length);
+  function openRow(r: ResultRow, line = 0, column = 0, length = 0, hash = '', nth = 0, code?: CodePlace) {
+    if (line) void app.openSearchResult(r.node, line, column, length, hash, nth, code);
     else if (r.node.kind === 'archive' || r.node.kind === 'dir' || r.node.kind === 'store') void app.navigate(r.node);
     else void app.openSearchResult(r.node, 0, 0, 0);
   }
@@ -53,7 +54,7 @@
     </div>
     <div class="query">
       <Icon name="search" size={16} />
-      <input bind:this={input} bind:value={o.text} placeholder={o.mode === 'contents' ? 'Text to find inside files, for example CVehicleModelInfo' : 'Part of a name or path, for example vehicles.meta'} spellcheck="false" />
+      <input bind:this={input} bind:value={o.text} placeholder={o.mode === 'contents' ? 'Text, hash or native to find inside files, for example 0x0EE2DFB2' : 'Part of a name or path, for example vehicles.meta'} spellcheck="false" />
       <label class="check" title="Match upper and lower case exactly"><input type="checkbox" bind:checked={o.matchCase} />Aa</label>
       <label class="check" title="Regular expression"><input type="checkbox" bind:checked={o.regex} />.*</label>
       {#if search.running}
@@ -121,8 +122,8 @@
         </div>
         {#if r.hit && !expanded.has(i)}
           {#each r.hit.matches.slice(0, 20) as m, j (j)}
-            <button class="match" onclick={() => openRow(r, m.line, m.column, m.end - m.start)}>
-              <span class="ln mono">{m.line}</span>
+            <button class="match" onclick={() => openRow(r, m.line, m.column, m.end - m.start, m.find, j, m.code)}>
+              <span class="ln mono">{m.code ? '' : m.line || ''}</span>
               <span class="pv mono">{m.preview.slice(0, m.start)}<mark>{m.preview.slice(m.start, m.end)}</mark>{m.preview.slice(m.end)}</span>
             </button>
           {/each}

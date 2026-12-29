@@ -23,6 +23,19 @@ export class Archives {
     return info;
   }
 
+  // lets go of archives that are not needed to read this one
+  keepOnly(ref: ArchiveRef) {
+    const key = refKey(ref);
+    if (key === this.kept) return;
+    this.kept = key;
+    for (const [k, info] of this.handles) {
+      if (key === k || key.startsWith(`${k}/`) || (k.endsWith(':') && key.startsWith(k))) continue;
+      this.engine.closeArchive(info.h);
+      this.handles.delete(k);
+    }
+  }
+  private kept = '';
+
   closeFile(file: number) {
     for (const [key, info] of this.handles) {
       if (key.startsWith(`${file}:`)) {

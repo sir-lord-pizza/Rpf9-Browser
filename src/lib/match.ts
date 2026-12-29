@@ -5,6 +5,40 @@ export function buildRegex(q: SearchQuery): RegExp {
   return new RegExp(source, q.matchCase ? 'g' : 'gi');
 }
 
+export interface HashQuery {
+  // the same hash with its bytes in both orders, because both are used in the game files
+  bytes: Uint8Array;
+  size: number;
+  forms: string[];
+}
+
+export function hashIn(q: SearchQuery): HashQuery | null {
+  const text = q.text.trim();
+  if (q.regex) return null;
+  let hex = /^_?(?:0x)?([0-9a-f]{8}|[0-9a-f]{16})$/i.exec(text)?.[1];
+  // scripts show a hash as a decimal number
+  const number = /^-?\d{8,10}$/.test(text) ? Number(text) : NaN;
+  if (number >= -(2 ** 31) && number < 2 ** 32 && !hex) hex = (number >>> 0).toString(16).padStart(8, '0');
+  if (!hex) return null;
+  const pairs = hex.match(/../g)!;
+  const back = [...pairs].reverse();
+  return { bytes: Uint8Array.from([...back, ...pairs], (x) => parseInt(x, 16)), size: pairs.length, forms: [hex, back.join('')] };
+}
+
+export function placeOf(data: Uint8Array, h: HashQuery): number {
+  const starts = [0, h.size].map((s) => h.bytes.subarray(s, s + h.size));
+  for (const want of starts) {
+    for (let at = data.indexOf(want[0]); at >= 0; at = data.indexOf(want[0], at + 1)) if (want.every((b, i) => data[at + i] === b)) return at;
+  }
+  return -1;
+}
+
+export function findHash(text: Uint8Array, h: HashQuery, max: number) {
+  const found = findMatches(text, new RegExp(`(?:0x)?(?:${h.forms.join('|')})`, 'gi'), max);
+  for (const m of found.matches) m.find = m.preview.slice(m.start, m.end);
+  return found;
+}
+
 const decoder = new TextDecoder('utf-8');
 
 export function findMatches(bytes: Uint8Array, re: RegExp, max: number): { matches: SearchMatch[]; more: boolean } {

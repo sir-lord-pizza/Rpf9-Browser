@@ -16,7 +16,7 @@
 //! `data/natives-<build>.json`) names them.
 
 use anyhow::{ensure, Context, Result};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
 const BASE: u64 = 0x5000_0000;
@@ -210,6 +210,85 @@ pub fn calls(d: &[u8], rva: u32, natives: &HashMap<u32, String>) -> Result<Vec<(
         out.push((*at, args));
     }
     Ok(out)
+}
+
+/// What to look for in the code of a program.
+#[derive(Default)]
+pub struct Wanted {
+    pub hashes: Vec<u32>,
+    pub hashes64: Vec<u64>,
+    /// handlers of natives
+    pub natives: HashSet<u32>,
+    /// a text in the program's strings, in small letters unless `exact`
+    pub text: String,
+    pub exact: bool,
+}
+
+/// A place in the code that has something of [`Wanted`]: its offset, how the code writes it, and what is done there.
+#[derive(Debug, PartialEq)]
+pub struct Found {
+    pub at: usize,
+    pub kind: &'static str,
+    pub what: String,
+    pub does: String,
+}
+
+/// Every place in the code of `d` that has something of `w`, the first `most` of them, and whether there are more.
+pub fn find(d: &[u8], w: &Wanted, natives: &HashMap<u32, String>, most: usize) -> Result<(Vec<Found>, bool)> {
+    let p = Program::new(d)?;
+    let word = |o: &[u8; 16], k: usize| u32::from_le_bytes([o[k], o[k + 1], o[k + 2], o[k + 3]]);
+    let mut hits: Vec<(usize, &'static str, String)> = Vec::new();
+    let (mut at, mut more) = (0, false);
+    let (mut called, mut unknown) = (HashSet::new(), 0);
+    while at < p.size {
+        let (op, len, o) = p.decode(at)?;
+        if op == NATIVE && called.insert(word(&o, 0)) && !natives.contains_key(&word(&o, 0)) {
+            unknown += 1;
+        }
+        let hit = match op {
+            46 if w.hashes.contains(&word(&o, 0)) => Some(("number", (word(&o, 0) as i32).to_string())),
+            50 => (0..4).map(|k| word(&o, 4 * k)).find(|v| w.hashes.contains(v)).map(|v| ("number", (v as i32).to_string())),
+            48 if w.hashes64.contains(&u64::from_le_bytes(o[..8].try_into()?)) => Some(("number", u64::from_le_bytes(o[..8].try_into()?).to_string())),
+            NATIVE if w.natives.contains(&word(&o, 0)) => Some(("native", natives.get(&word(&o, 0)).cloned().unwrap_or_else(|| format!("native_{:x}", word(&o, 0))))),
+            52 if !w.text.is_empty() => crate::decompile::string_at(&p, word(&o, 0) as usize)
+                .filter(|t| if w.exact { t.contains(&w.text) } else { t.to_lowercase().contains(&w.text) })
+                .map(|t| ("text", t)),
+            _ => None,
+        };
+        if let Some((kind, what)) = hit {
+            if hits.len() == most {
+                more = true;
+                break;
+            }
+            hits.push((at, kind, what));
+        }
+        at += len;
+    }
+    // a table of another version of the game has few of these addresses, and the names it has are wrong
+    if unknown * 2 > called.len() {
+        hits.retain(|h| h.1 != "native");
+    }
+    if hits.is_empty() {
+        return Ok((Vec::new(), false));
+    }
+    let list = p.list()?;
+    let out = hits
+        .into_iter()
+        .map(|(at, kind, what)| {
+            let k = list.partition_point(|x| x.0 < at);
+            // a value is pushed for what comes after it: the next native says the most about it
+            let next = if kind == "native" { Some(k) } else { (k..list.len().min(k + 16)).find(|&n| list[n].1.op == NATIVE) };
+            let does = match next {
+                Some(n) => {
+                    let h = word(&list[n].1.ops.iter().copied().chain([0; 16]).take(16).collect::<Vec<_>>().try_into().unwrap(), 0);
+                    format!("{}({})", natives.get(&h).cloned().unwrap_or_else(|| format!("native_{h:x}")), p.args(&list, n, natives)?.0.join(", "))
+                }
+                None => String::new(),
+            };
+            Ok(Found { at, kind, what, does })
+        })
+        .collect::<Result<_>>()?;
+    Ok((out, more))
 }
 
 impl Program<'_> {
@@ -464,6 +543,32 @@ mod tests {
     }
 
     /// A size or a pointer that leaves the file is an error, also where the sum would wrap in 32 bits.
+    #[test]
+    fn hashes_and_natives_are_found_in_coded_code() {
+        let mut code = Vec::new();
+        for (op, ops) in [(46u16, vec![0xB2, 0xDF, 0xE2, 0x0E]), (139, vec![0x40, 0, 0, 0, 1, 0]), (45, vec![9]), (139, vec![0x50, 0, 0, 0, 1, 0]), (144, vec![])] {
+            code.extend(op.wrapping_mul((0..=u16::MAX).find(|m| m.wrapping_mul(OP_MUL) == 1).unwrap()).to_le_bytes());
+            code.extend(ops.iter().enumerate().map(|(k, b): (usize, &u8)| b.wrapping_mul((0..=255u8).find(|m| m.wrapping_mul(0x6D) == 1).unwrap()) ^ KEYS[k]));
+        }
+        let mut d = vec![0u8; 0x200];
+        d[0x1C..0x24].copy_from_slice(&MAGIC.to_le_bytes());
+        d[0xE8..0xF0].copy_from_slice(&(BASE + 0x180).to_le_bytes());
+        d[0xF0..0xF8].copy_from_slice(&(BASE + 0x1E0).to_le_bytes());
+        d[0xF8..0xFC].copy_from_slice(&(code.len() as u32).to_le_bytes());
+        d[0x111] = 1;
+        d[0x180..0x180 + code.len()].copy_from_slice(&code);
+        let names: HashMap<u32, String> = [(0x40, "NS::SHOW".to_string()), (0x50, "NS::HIDE".to_string())].into();
+        let look = |w: Wanted, most| find(&d, &w, &names, most).unwrap();
+        let hash = || Wanted { hashes: vec![0x0EE2_DFB2], ..Default::default() };
+        assert_eq!(look(hash(), 9), (vec![Found { at: 0, kind: "number", what: "249749426".into(), does: "NS::SHOW(push.i32 249749426)".into() }], false));
+        let both = Wanted { natives: [0x40, 0x50].into(), ..hash() };
+        assert_eq!(look(both, 9).0.iter().map(|f| (f.at, f.what.as_str())).collect::<Vec<_>>(), [(0, "249749426"), (6, "NS::SHOW"), (17, "NS::HIDE")]);
+        assert_eq!(look(Wanted { natives: [0x40, 0x50].into(), ..hash() }, 2).1, true);
+        // names of another version of the game are not used
+        let native = Wanted { natives: [0x40].into(), ..Default::default() };
+        assert!(find(&d, &native, &[(0x99, "NS::OTHER".to_string())].into(), 9).unwrap().0.is_empty());
+    }
+
     #[test]
     fn damaged_sizes_are_refused() {
         let good = empty();

@@ -7,7 +7,7 @@ import type { VideoInfo } from './engine';
 import { detect, fetchSource, sources, type Format } from './namesources';
 import { gunzipIfNeeded, storage } from './storage';
 import { fillArchive, fillStore, isContainer, node, walk, type ExtractTarget, type TreeNode } from './tree';
-import type { ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
+import type { CodePlace, ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
 
 export const WASM_URL = new URL(wasmUrl, import.meta.url).href;
 
@@ -82,7 +82,7 @@ class App {
   extractTarget = $state.raw<ExtractTarget | null>(null);
   // the menu (.gfx) that is open in its own window
   menu = $state.raw<TreeNode | null>(null);
-  jumpTo = $state.raw<{ node: TreeNode; line: number; column: number; length: number } | null>(null);
+  jumpTo = $state.raw<{ node: TreeNode; line: number; column: number; length: number; find?: { texts: string[]; nth: number }; code?: CodePlace } | null>(null);
 
   readonly files = new Map<number, { blob: Blob; name: string }>();
   private client!: Client;
@@ -381,11 +381,12 @@ class App {
     }
     this.roots = roots;
     const first = added.find((n) => n.kind !== 'file') ?? added[0];
+    // before the reading, so that someone who starts a search in the meantime stays there
+    this.mode = 'browse';
     if (first && !quiet) {
       if (first.kind === 'file') this.select(first);
       else await this.navigate(first);
     }
-    this.mode = 'browse';
     this.touch();
   }
 
@@ -579,7 +580,11 @@ class App {
     return null;
   }
 
-  async openSearchResult(n: TreeNode, line: number, column: number, length: number) {
+  // a hash that has a known name shows as that name, and on another line than the search saw it
+  async openSearchResult(n: TreeNode, line: number, column: number, length: number, hash = '', nth = 0, code?: CodePlace) {
+    const hex = /^(?:0x)?([0-9a-f]{8})$/i.exec(hash)?.[1];
+    const value = hex ? parseInt(hex, 16) : code && /^-?\d+$/.test(code.text) ? Number(code.text) >>> 0 : null;
+    const names = value === null ? [] : Object.values(await this.call<Record<string, string>>('hashNames', { list: [value] }));
     if (n.parent) {
       this.dir = n.parent;
       const set = new Set(this.expanded);
@@ -587,7 +592,7 @@ class App {
       this.expanded = set;
     } else this.dir = null;
     this.file = n;
-    this.jumpTo = line > 0 ? { node: n, line, column, length } : null;
+    this.jumpTo = line > 0 ? { node: n, line, column, length, code, find: hash || code ? { texts: [hash || code!.text, ...names], nth } : undefined } : null;
   }
 }
 

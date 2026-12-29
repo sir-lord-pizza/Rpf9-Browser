@@ -6,6 +6,7 @@ mod awc;
 mod bink;
 mod clip;
 mod faceshape;
+mod find;
 mod framefilter;
 mod freespace;
 mod fxdb;
@@ -89,12 +90,14 @@ struct State {
     exe_strings: HashMap<u32, String>,
     hash_names: HashMap<u32, String>,
     listed: HashMap<u32, String>,
+    wanted: script::Wanted,
+    native_names: HashMap<u32, String>,
     out: Vec<u8>,
 }
 
 impl Default for State {
     fn default() -> State {
-        State { exe: None, plain: Exe::with_exts(XBOX_EXTS), names: Names::default(), archives: Vec::new(), stores: Vec::new(), videos: Vec::new(), textures: None, exe_strings: HashMap::new(), hash_names: HashMap::new(), listed: HashMap::new(), out: Vec::new() }
+        State { exe: None, plain: Exe::with_exts(XBOX_EXTS), names: Names::default(), archives: Vec::new(), stores: Vec::new(), videos: Vec::new(), textures: None, exe_strings: HashMap::new(), hash_names: HashMap::new(), listed: HashMap::new(), wanted: Default::default(), native_names: HashMap::new(), out: Vec::new() }
     }
 }
 
@@ -466,6 +469,62 @@ pub extern "C" fn read_entry(h: u32, i: u32) -> u32 {
     finish(with(|s| {
         let a = s.archive(h)?;
         a.read(s.exe(), a.entries.get(i as usize).context("no such entry")?)
+    }))
+}
+
+/// Looks in entry `i` for a text and for hashes of `size` bytes each. The answer is the size of the entry, 1 when the text is
+/// in it and the place of a hash plus 1 (u32 each, or 0), and then the entry itself when the text was found.
+///
+/// # Safety
+/// `text` must point to `text_len` readable bytes, `hashes` to `hashes_len`.
+#[no_mangle]
+pub unsafe extern "C" fn find_in_entry(h: u32, i: u32, text: *const u8, text_len: u32, any_case: u32, hashes: *const u8, hashes_len: u32, size: u32) -> u32 {
+    let (want, hashes) = (slice(text, text_len), slice(hashes, hashes_len));
+    finish(with(|s| {
+        let a = s.archive(h)?;
+        let d = a.read(s.exe(), a.entries.get(i as usize).context("no such entry")?)?;
+        let is_text = find::text(&d, want, any_case != 0);
+        let at = find::hash(&d, hashes, size as usize).map_or(0, |p| p as u32 + 1);
+        let mut out: Vec<u8> = [d.len() as u32, is_text as u32, at].iter().flat_map(|v| v.to_le_bytes()).collect();
+        if is_text {
+            out.extend_from_slice(&d);
+        }
+        Ok(out)
+    }))
+}
+
+/// What `find_in_script` looks for. `query` is JSON: { hashes, hashes64 (as texts), natives, text, exact }, and `table` has a line with
+/// the address (hex), a tab and the name for each native.
+///
+/// # Safety
+/// `query` must point to `query_len` readable bytes, `table` to `table_len`.
+#[no_mangle]
+pub unsafe extern "C" fn script_query(query: *const u8, query_len: u32, table: *const u8, table_len: u32) -> u32 {
+    let (query, table) = (slice(query, query_len), String::from_utf8_lossy(slice(table, table_len)));
+    finish_json(with(|s| {
+        let q: Value = serde_json::from_slice(query)?;
+        let numbers = |k: &str| q[k].as_array().into_iter().flatten().filter_map(|v| v.as_u64().map(|v| v as u32)).collect::<Vec<_>>();
+        s.wanted = script::Wanted {
+            hashes: numbers("hashes"),
+            hashes64: q["hashes64"].as_array().into_iter().flatten().filter_map(|v| v.as_str()?.parse().ok()).collect(),
+            natives: numbers("natives").into_iter().collect(),
+            text: q["text"].as_str().unwrap_or_default().to_string(),
+            exact: q["exact"].as_bool().unwrap_or(false),
+        };
+        s.native_names = table.lines().filter_map(|l| l.split_once('\t')).filter_map(|(a, n)| Some((u32::from_str_radix(a, 16).ok()?, n.to_string()))).collect();
+        Ok(json!(s.native_names.len()))
+    }))
+}
+
+/// Where the script of entry `i` has what `script_query` asked for.
+#[no_mangle]
+pub extern "C" fn find_in_script(h: u32, i: u32, most: u32) -> u32 {
+    finish_json(with(|s| {
+        let a = s.archive(h)?;
+        let d = a.read(s.exe(), a.entries.get(i as usize).context("no such entry")?)?;
+        let (found, more) = script::find(&d, &s.wanted, &s.native_names, most as usize)?;
+        let found: Vec<Value> = found.into_iter().map(|f| json!({ "at": f.at, "kind": f.kind, "what": f.what, "does": f.does })).collect();
+        Ok(json!({ "size": d.len(), "found": found, "more": more }))
     }))
 }
 

@@ -34,6 +34,17 @@ function entryOf(n: TreeNode): number {
   return n.disk ? -1 : n.row![0];
 }
 
+// ViceHook has one list with a namespace in each native, OpenRage has a list for each namespace
+function* nativesIn(text: string): Generator<[number, string]> {
+  type Native = { rva?: string; name?: string; namespace?: string };
+  const all = JSON.parse(text) as Record<string, unknown>;
+  const own = all.natives as Record<string, Native> | undefined;
+  const list: [string, Native][] = own
+    ? Object.entries(own).map(([name, n]) => [n.namespace ? `${n.namespace}::${name}` : name, n])
+    : Object.entries(all).flatMap(([space, m]) => (m && typeof m === 'object' ? Object.values(m as Record<string, Native>).map((n): [string, Native] => [`${space}::${n?.name}`, n]) : []));
+  for (const [name, n] of list) if (n?.rva) yield [parseInt(n.rva, 16), name];
+}
+
 export class Scripts {
   status = $state('');
   version = $state(0);
@@ -134,6 +145,16 @@ export class Scripts {
     this.say(s, 'Loading the names for scripts');
     s.notice = await this.nameAll(s, await lists, info.called > 0);
     s.done = true;
+  }
+
+  // the names of all natives by address. The first list goes first, except where it only has a made up number
+  async natives(): Promise<Map<number, string>> {
+    const out = new Map<number, string>();
+    for (const x of await this.lists()) {
+      if (!x.bytes || x.kind !== 'natives') continue;
+      for (const [at, name] of nativesIn(new TextDecoder().decode(x.bytes))) if (!out.has(at) || out.get(at)!.includes('::_0x')) out.set(at, name);
+    }
+    return out;
   }
 
   private lists(): Promise<ScriptList[]> {

@@ -1,4 +1,4 @@
-import type { ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
+import type { ArchiveInfo, EntryRow, KeyInfo, ScriptFound, ScriptQuery, StoreTexture, TextureInfo } from './types';
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -25,6 +25,9 @@ interface Exports {
   close_archive(h: number): void;
   list(h: number): number;
   read_entry(h: number, i: number): number;
+  script_query(q: number, qLen: number, table: number, tableLen: number): number;
+  find_in_script(h: number, i: number, most: number): number;
+  find_in_entry(h: number, i: number, text: number, textLen: number, anyCase: number, hashes: number, hashesLen: number, size: number): number;
   read_raw(h: number, i: number): number;
   verify(h: number): number;
   texture_list(h: number, i: number): number;
@@ -84,11 +87,13 @@ export class Engine {
   private nextFile = 1_000_000;
   private reader = new FileReaderSync();
 
-  static async create(url: string): Promise<Engine> {
+  // workers can share one compiled module, which saves time and memory
+  static async create(from: string | WebAssembly.Module): Promise<Engine> {
     const e = new Engine();
-    const { instance } = await WebAssembly.instantiateStreaming(fetch(url), {
+    const imports = {
       env: { js_read: (file: number, off: number, len: number, dst: number) => e.jsRead(file, off, len, dst) },
-    });
+    };
+    const instance = typeof from === 'string' ? (await WebAssembly.instantiateStreaming(fetch(from), imports)).instance : await WebAssembly.instantiate(from, imports);
     e.w = instance.exports as unknown as Exports;
     return e;
   }
@@ -227,6 +232,27 @@ export class Engine {
 
   read(h: number, i: number): Uint8Array {
     return this.buf(this.w.read_entry(h, i));
+  }
+
+  // the data only comes along when the text is in it, and at is the place of a hash or -1
+  find(h: number, i: number, text: Uint8Array, anyCase: boolean, hashes: Uint8Array = new Uint8Array(), size = 0): { size: number; data: Uint8Array | null; at: number } {
+    this.call(this.w.find_in_entry(h, i, ...this.put(text), anyCase ? 1 : 0, ...this.put(hashes), size));
+    const b = this.bytes();
+    const v = new DataView(b.buffer);
+    return { size: v.getUint32(0, true), data: v.getUint32(4, true) ? b.subarray(12) : null, at: v.getUint32(8, true) - 1 };
+  }
+
+  scriptQuery(q: ScriptQuery) {
+    const { table, ...rest } = q;
+    this.json(this.w.script_query(...this.putText(JSON.stringify(rest)), ...this.putText(table)));
+  }
+
+  findInScript(h: number, i: number, most: number): { size: number; found: ScriptFound[]; more: boolean } {
+    return this.json(this.w.find_in_script(h, i, most));
+  }
+
+  get memory(): number {
+    return this.w.memory.buffer.byteLength;
   }
 
   readRaw(h: number, i: number): Uint8Array {

@@ -1,8 +1,10 @@
 import { app, WASM_URL } from './app.svelte';
 import { patterns, type Matcher } from './glob';
-import { buildRegex, findMatches } from './match';
+import { joaat } from './hash';
+import { buildRegex, hashIn } from './match';
+import { isScript, scripts } from './scripts.svelte';
 import { isContainer, pathOf, type ExtractTarget, type TreeNode } from './tree';
-import type { SearchHit, SearchQuery, SearchTask } from './types';
+import type { ArchiveRef, ScriptQuery, SearchHit, SearchQuery, SearchTask } from './types';
 
 export interface SearchOptions {
   text: string;
@@ -23,6 +25,12 @@ export interface ResultRow {
 }
 
 const MAX_SHOWN = 20_000;
+const MAX_THREADS = 16;
+const MEMORY = 256 * 1024 * 1024;
+const BATCH = 16 * 1024 * 1024;
+const WORKER_MEMORY = 128 * 1024 * 1024;
+
+let compiled: Promise<WebAssembly.Module> | null = null;
 
 class Search {
   options = $state<SearchOptions>({
@@ -52,7 +60,7 @@ class Search {
 
   private all: ResultRow[] = [];
   private exclude: Matcher = patterns('');
-  private workers: Worker[] = [];
+  private workers = new Set<Worker>();
   private cancelled = false;
   private timer = 0;
 
@@ -99,18 +107,24 @@ class Search {
     }
   }
 
-  private async collect(roots: TreeNode[], o: SearchOptions): Promise<ResultRow[]> {
+  private pathIn(n: TreeNode): string {
+    return pathOf(n, this.start?.parent ?? null);
+  }
+
+  // paths are only made where they are needed: there can be more than a million files
+  private async collect(roots: TreeNode[], o: SearchOptions): Promise<TreeNode[]> {
     const include = patterns(o.include);
     const exclude = patterns(o.exclude);
-    const out: ResultRow[] = [];
+    const out: TreeNode[] = [];
+    const free = include.empty && exclude.empty;
     const maxSize = o.maxSizeMB > 0 ? o.maxSizeMB * 1024 * 1024 : Infinity;
     const visit = async (n: TreeNode, base: TreeNode, depth: number) => {
       if (this.cancelled) return;
       if (n.kind === 'archive' || n.kind === 'store') {
         const top = n === base;
         if (!top && n.row && !o.nested) {
-          const path = pathOf(n, base.parent);
-          if (o.mode === 'names' && (include.empty || include.test(path)) && !exclude.test(path)) out.push({ node: n, path });
+          const path = free ? '' : this.pathIn(n);
+          if (o.mode === 'names' && (free || ((include.empty || include.test(path)) && !exclude.test(path)))) out.push(n);
           return;
         }
         if (!n.children) {
@@ -119,50 +133,87 @@ class Search {
         }
       }
       if (isContainer(n)) {
-        const path = pathOf(n, base.parent);
+        const path = free ? '' : this.pathIn(n);
         if (n !== base && !exclude.empty && exclude.test(path)) return;
-        if (o.mode === 'names' && n !== base && (include.empty || include.test(path))) out.push({ node: n, path });
+        if (o.mode === 'names' && n !== base && (include.empty || include.test(path))) out.push(n);
         if (depth > 0 && !o.recursive) return;
         for (const c of n.children ?? []) await visit(c, base, depth + 1);
         return;
       }
-      const path = pathOf(n, base.parent);
+      const path = free ? '' : this.pathIn(n);
       if (!include.empty && !include.test(path)) return;
       if (!exclude.empty && exclude.test(path)) return;
       if (o.mode === 'contents' && (n.size > maxSize || n.kind === 'texture')) return;
-      out.push({ node: n, path });
+      out.push(n);
     };
     for (const r of roots) await visit(r, r, 0);
     return out;
   }
 
-  private searchNames(files: ResultRow[], query: SearchQuery) {
+  private searchNames(files: TreeNode[], query: SearchQuery) {
     const re = buildRegex(query);
-    this.all = files.filter((f) => {
+    const text = query.text.toLowerCase();
+    for (const node of files) {
       re.lastIndex = 0;
-      return re.test(f.path) || (f.node.row ? f.node.row[2].includes(query.text.toLowerCase()) : false);
-    });
+      const path = this.pathIn(node);
+      if (re.test(path) || node.row?.[2].includes(text)) this.all.push({ node, path });
+    }
     this.total = this.done = files.length;
     this.results = this.all.slice(0, MAX_SHOWN);
     this.found = this.matches = this.all.length;
   }
 
-  private async searchContents(files: ResultRow[], query: SearchQuery) {
+  // the code of scripts is scrambled, and natives are only an address there
+  private async scriptQuery(q: SearchQuery, needed: boolean): Promise<ScriptQuery> {
+    const text = q.text.trim();
+    const hash = hashIn(q);
+    const name = /^(?:joaat\(")?([\w@.:-]{3,63})(?:"\))?$/.exec(text)?.[1];
+    const hashes = hash?.size === 4 ? [parseInt(hash.forms[0], 16)] : name && !hash && !q.regex ? [joaat(name)] : [];
+    const out: ScriptQuery = { hashes, hashes64: hash?.size === 8 ? [BigInt(`0x${hash.forms[0]}`).toString()] : [], natives: [], text: q.regex ? '' : q.matchCase ? text : text.toLowerCase(), exact: q.matchCase, table: '' };
+    if (!needed) return out;
+    this.phase = 'Loading the names of natives';
+    const all = await scripts.natives();
+    const re = buildRegex({ ...q, text });
+    for (const [at, n] of all) {
+      re.lastIndex = 0;
+      if (text.length > 2 && re.test(n)) out.natives.push(at);
+      out.table += `${at.toString(16)}\t${n}\n`;
+    }
+    this.phase = 'Searching';
+    return out;
+  }
+
+  private async searchContents(files: TreeNode[], query: SearchQuery) {
     this.total = files.length;
-    const tasks: SearchTask[] = [];
-    const disk: ResultRow[] = [];
-    files.forEach((f, id) => {
-      if (f.node.disk) disk.push(f);
-      else if (f.node.row && f.node.kind === 'file') tasks.push({ id, ref: f.node.ref!, entry: f.node.row[0], path: f.path });
-      else this.done++;
-    });
+    // files of one archive stay together, in the order they have on the disk
+    const groups = new Map<ArchiveRef | null, TreeNode[]>();
+    for (const n of files) {
+      if (!n.disk && !(n.row && n.kind === 'file')) {
+        this.done++;
+        continue;
+      }
+      const key = n.disk ? null : n.ref!;
+      const list = groups.get(key);
+      if (list) list.push(n);
+      else groups.set(key, [n]);
+    }
+    const tasks: TreeNode[] = [];
+    for (const [ref, list] of groups) {
+      if (ref) list.sort((a, b) => a.row![6] - b.row![6]);
+      for (const n of list) tasks.push(n);
+    }
+    if (!tasks.length || this.cancelled) return;
+
     const found = this.all;
     let pending = false;
     const show = () => {
       this.found = found.length;
       if (this.results.length < MAX_SHOWN) this.results = found.slice(0, MAX_SHOWN);
     };
-    const flush = () => {
+    const add = (node: TreeNode, hit: SearchHit) => {
+      // previews of results that are not shown would only take up memory
+      found.push({ node, path: this.pathIn(node), hit: found.length < MAX_SHOWN ? hit : undefined });
+      this.matches += hit.matches.length;
       if (pending) return;
       pending = true;
       requestAnimationFrame(() => {
@@ -170,75 +221,88 @@ class Search {
         if (this.all === found) show();
       });
     };
-    const add = (row: ResultRow, hit: SearchHit) => {
-      // previews of results that are not shown would only take up memory
-      found.push(found.length < MAX_SHOWN ? { ...row, hit } : row);
-      this.matches += hit.matches.length;
-      flush();
-    };
-    const re = buildRegex(query);
-    for (const f of disk) {
-      if (this.cancelled) return;
-      const b = new Uint8Array(await f.node.disk!.arrayBuffer());
-      this.bytes += b.length;
-      const { matches, more } = findMatches(b, re, query.maxMatchesPerFile);
-      if (matches.length) add(f, { task: -1, path: f.path, matches, more });
-      this.done++;
-    }
-    if (!tasks.length || this.cancelled) return;
+
     this.phase = 'Searching';
-    const key = await app.exportKeyBytes();
-    const used = new Set(tasks.map((t) => t.ref.file));
+    const [key, wasm] = await Promise.all([app.exportKeyBytes(), (compiled ??= WebAssembly.compileStreaming(fetch(WASM_URL)))]);
+    const forScripts = await this.scriptQuery(query, tasks.some(isScript));
+    if (this.cancelled) return;
+    const used = new Set([...groups.keys()].map((r) => r?.file));
     const fileList = [...app.files].filter(([id]) => used.has(id)).map(([id, f]) => ({ id, blob: f.blob, name: f.name }));
-    const n = Math.max(1, Math.min(navigator.hardwareConcurrency ? navigator.hardwareConcurrency - 1 : 4, 8, Math.ceil(tasks.length / 8)));
-    tasks.sort((a, b) => a.ref.file - b.ref.file || a.ref.chain.join('/').localeCompare(b.ref.chain.join('/')) || a.entry - b.entry);
+    const threads = Math.max(1, Math.min((navigator.hardwareConcurrency || 5) - 1, MAX_THREADS, Math.ceil(tasks.length / 4)));
+
     let next = 0;
-    const takeBatch = () => {
+    let busy = 0;
+    // a file has to be unpacked as a whole, so big ones wait until there is room
+    const takeBatch = (): { tasks: SearchTask[]; size: number } | 'wait' | null => {
+      if (this.cancelled || next >= tasks.length) return null;
+      if (busy > 0 && busy + tasks[next].size > MEMORY) return 'wait';
       const batch: SearchTask[] = [];
       let size = 0;
-      while (next < tasks.length && batch.length < 24 && size < 48 << 20) {
-        const t = tasks[next++];
-        batch.push(t);
-        size += files[t.id].node.size;
+      while (next < tasks.length && batch.length < 24 && (!batch.length || size + tasks[next].size < BATCH)) {
+        const n = tasks[next];
+        batch.push(n.disk ? { id: next, entry: 0, file: n.disk } : { id: next, ref: n.ref!, entry: n.row![0], isScript: isScript(n) });
+        size += n.size;
+        next++;
       }
-      return batch;
+      busy += size;
+      return { tasks: batch, size };
     };
+
     await new Promise<void>((resolve) => {
-      let alive = n;
-      const done = () => {
-        if (--alive === 0) resolve();
-      };
-      for (let i = 0; i < n; i++) {
+      this.onCancel = () => resolve();
+      let alive = threads;
+      let waiting: (() => void)[] = [];
+      const start = () => {
         const w = new Worker(new URL('../workers/search.worker.ts', import.meta.url), { type: 'module' });
-        this.workers.push(w);
+        this.workers.add(w);
+        let size = 0;
+        const stop = () => {
+          w.terminate();
+          this.workers.delete(w);
+        };
+        const release = () => {
+          busy -= size;
+          size = 0;
+          const list = waiting;
+          waiting = [];
+          for (const f of list) f();
+        };
         const feed = () => {
-          const batch = this.cancelled ? [] : takeBatch();
-          if (!batch.length) {
-            w.terminate();
-            done();
+          const batch = takeBatch();
+          if (batch === 'wait') return void waiting.push(feed);
+          if (batch) {
+            size = batch.size;
+            w.postMessage({ type: 'batch', tasks: batch.tasks });
             return;
           }
-          w.postMessage({ type: 'batch', tasks: batch });
+          stop();
+          if (--alive === 0) resolve();
         };
         w.onmessage = (e: MessageEvent) => {
           const m = e.data;
           if (m.type === 'ready') feed();
-          else if (m.type === 'hit') add(files[m.hit.task], m.hit);
+          else if (m.type === 'hit') add(tasks[m.hit.task], m.hit);
           else if (m.type === 'batchDone') {
             this.done += m.count;
             this.bytes += m.bytes;
             this.failed += m.failed;
-            feed();
+            release();
+            // WebAssembly never gives memory back, so a thread that had a big file makes place for a new one
+            if (m.memory > WORKER_MEMORY && next < tasks.length) {
+              stop();
+              start();
+            } else feed();
           }
         };
         w.onerror = (e) => {
           this.error = e.message || 'A search worker stopped.';
-          w.terminate();
-          done();
+          stop();
+          release();
+          if (--alive === 0) resolve();
         };
-        w.postMessage({ type: 'init', wasm: WASM_URL, key: key?.buffer ?? null, files: fileList, query });
-      }
-      this.onCancel = () => resolve();
+        w.postMessage({ type: 'init', wasm, key: key?.buffer ?? null, files: fileList, query, scripts: forScripts });
+      };
+      for (let i = 0; i < threads; i++) start();
     });
     show();
   }
@@ -265,14 +329,14 @@ class Search {
     if (!this.running) return;
     this.cancelled = true;
     for (const w of this.workers) w.terminate();
-    this.workers = [];
+    this.workers.clear();
     this.onCancel?.();
     this.onCancel = null;
   }
 
   private finish() {
     for (const w of this.workers) w.terminate();
-    this.workers = [];
+    this.workers.clear();
     this.onCancel = null;
     clearInterval(this.timer);
     this.elapsed = performance.now() - this.started;

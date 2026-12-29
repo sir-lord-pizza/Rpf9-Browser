@@ -27,7 +27,7 @@ Everything happens on your own computer. When you "open" a file, the page reads 
 * Ask what to do when you open a file that is already open: replace it, skip it, or open a copy next to it.
 * Explain every file type in plain words, at the top of the preview.
 * Show every file as hex (the raw bytes, written as numbers), and show its details, such as its size, how it is compressed and whether it is encrypted.
-* Search file names, or search inside the files. You can choose which files and folders to include or leave out, where to start, and whether to look in subfolders and nested archives.
+* Search file names, or search inside the files. You can choose which files and folders to include or leave out, where to start, and whether to look in subfolders and nested archives. You can also search for a hash, for example `0x0EE2DFB2`, and for a native in scripts. See [Searching for hashes and natives](#searching-for-hashes-and-natives).
 * Extract (save) single files, whole folders or whole archives. In Chrome and Edge it can write straight to a folder on your disk. In other browsers you get a zip file.
 * Extract only the files you want. Tick the boxes in the file list, then click **Extract selected**. Hold Ctrl and click to add one file, hold Shift and click to add everything in between, or press Ctrl+A to select the whole list. If you typed something in **Filter this folder** and ticked nothing, the button extracts only the files that the filter shows.
 * Extract everything that a search found, with the **Extract results** button above the results. You can also use the filters alone. Choose **In file names**, keep the search text empty, and fill in which files to include or leave out, for example `*.meta`. A folder or archive that was found is only saved in full when none of the files in it were found by themselves.
@@ -66,6 +66,29 @@ Each list is downloaded straight from its own project on GitHub, in your browser
 The page also finds names inside the archives themselves. Audio packs have a file `config/chunklist.txt` that lists their audio settings files, so those get their real names.
 
 Files whose name is still not known show as their hash, for example `3f2ac1d97e0b55a1.ztd`. Because the folders of an archive only come from the paths in the names, the page cannot know which folder such a file belongs in. So these files are listed in the top level of their archive, after the named files. Field names that are not known show as their hash too, like `_0xACECE396`.
+
+### Searching for hashes and natives
+
+Choose **In file contents** on the search page, and type one of these:
+
+| What you type | What you find |
+|---|---|
+| Any text, for example `Stranger` | Files that hold this text |
+| A hash, for example `0x24E4B541`, or only `24E4B541` | Files and scripts that use this hash. Hashes of 8 and of 16 characters both work |
+| The number that a script shows for a hash, for example `618968385` | The same as the hash itself. So you can copy it from a script to find the text that belongs to it |
+| A full name, for example `kamacho` | Files that hold this name as text, and scripts that use its hash |
+| A part of the name of a native, for example `SET_ENTITY_COORDS` | Every place in the scripts that calls such a native |
+
+Click a result to go to that place. For a script, the page opens the readable code at that spot.
+
+Example: you see a text in the game, and want to know which script shows it. Search for the text, copy the hash in front of it, and search for that hash.
+
+Good to know:
+
+* To search only in scripts, fill in `*.zscript` under **Files to include**. That takes about a second.
+* Scripts hold almost no readable text. The game stores names and texts there as hashes.
+* A result that says "As raw bytes" is a file that the page cannot show as text. In a very large search, a few of those can be a coincidence.
+* Names of functions, types and values in the readable code are made by the page, so the search does not find those.
 
 ### Looking inside menus
 
@@ -159,7 +182,7 @@ Good to know:
 
 * The page cannot look at your disk by itself. You must always pick the files or the folder.
 * "Open folder" works in Chrome, Edge and Firefox. "Save to a folder" only works in Chrome and Edge. Other browsers download a zip file instead, which is kept in memory until it is done. So for very big extractions, use Chrome or Edge.
-* Searching inside the files of a large archive means that every file must be unpacked. This can take from a few seconds to a few minutes. The search uses several background threads to go faster.
+* Searching inside the files of a large archive means that every file must be unpacked. This can take from a few seconds to a few minutes. The search uses up to 16 background threads, and never unpacks many big files at the same time, to save memory.
 * With all name lists switched on, the page uses about 450 MB of memory for the names. Switch off the big lists if your computer has little memory.
 * Collision shapes (`.zbn`) have no preview yet. They show their details and hex. Vehicle paint is not shown on 3D models yet.
 * Very heavy videos, such as the one 4K video in `movies.rpf`, cannot be decoded at full speed in a browser, because the decoder can use only one processor core there. The page then plays them slower, with the sound slowed down to match, and tells you so. The MP4 download of such a video plays at full speed.

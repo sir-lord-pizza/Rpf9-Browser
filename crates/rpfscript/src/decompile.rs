@@ -1121,31 +1121,34 @@ impl<'a> Package<'a> {
         if m == 0 { String::new() } else { self.module_hash(p, m).map_or(format!("m{m}."), |h| format!("{}.", self.label(h))) }
     }
 
-    /// A string literal of the data section, when it reads as one (the object's header is not fully known: the
-    /// text is looked for after it, UTF-16 first).
     fn string(&self, p: usize, off: usize) -> Option<String> {
-        let pr = &self.progs[p];
-        let o = pr.data + off;
-        let raw = pr.d.get(o..(o + 0x200).min(pr.d.len()))?;
-        for h in [0x10, 0x18, 0x20, 0x28, 0x14, 0x1C, 0xC, 8] {
-            let s = raw.get(h..)?;
-            let mut t: Vec<u8> = s.windows(2).position(|w| w == [0, 0]).map_or(s.to_vec(), |k| s[..k].to_vec());
-            if t.len() % 2 == 1 {
-                t.push(0);
-            }
-            let u: Vec<u16> = t.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-            if let Ok(u) = String::from_utf16(&u) {
-                if !u.is_empty() && u.chars().all(|c| (' '..'\x7f').contains(&c)) {
-                    return Some(u);
-                }
-            }
-            let a = &s[..s.iter().position(|&b| b == 0).unwrap_or(s.len())];
-            if a.len() >= 2 && a.iter().all(|&b| (32..0x7f).contains(&b)) {
-                return Some(String::from_utf8_lossy(a).into_owned());
+        string_at(&self.progs[p], off)
+    }
+}
+
+/// A string literal of the data section, when it reads as one (the object's header is not fully known: the
+/// text is looked for after it, UTF-16 first).
+pub(crate) fn string_at(pr: &Program, off: usize) -> Option<String> {
+    let o = pr.data + off;
+    let raw = pr.d.get(o..(o + 0x200).min(pr.d.len()))?;
+    for h in [0x10, 0x18, 0x20, 0x28, 0x14, 0x1C, 0xC, 8] {
+        let s = raw.get(h..)?;
+        let mut t: Vec<u8> = s.windows(2).position(|w| w == [0, 0]).map_or(s.to_vec(), |k| s[..k].to_vec());
+        if t.len() % 2 == 1 {
+            t.push(0);
+        }
+        let u: Vec<u16> = t.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        if let Ok(u) = String::from_utf16(&u) {
+            if !u.is_empty() && u.chars().all(|c| (' '..'\x7f').contains(&c)) {
+                return Some(u);
             }
         }
-        None
+        let a = &s[..s.iter().position(|&b| b == 0).unwrap_or(s.len())];
+        if a.len() >= 2 && a.iter().all(|&b| (32..0x7f).contains(&b)) {
+            return Some(String::from_utf8_lossy(a).into_owned());
+        }
     }
+    None
 }
 
 /// A shape, what the joins of one function say of it, and what its returns say.

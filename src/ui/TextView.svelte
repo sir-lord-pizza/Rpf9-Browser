@@ -118,21 +118,52 @@
   onDestroy(() => view?.destroy());
 
   let built = $state.raw<Uint8Array | null>(null);
+  // for a moment after another file is picked, this still shows the text of the one before
+  let owner = $state.raw<TreeNode | null>(null);
   $effect(() => {
     if (!host) return;
     if (built !== data) {
       built = data;
+      owner = node;
       build(decode());
     }
   });
 
   $effect(() => {
     const j = app.jumpTo;
-    if (!j || j.node !== node || !view || built !== data || j.line < 1) return;
-    const line = view.state.doc.line(Math.min(j.line, view.state.doc.lines));
-    const from = Math.min(line.from + j.column - 1, line.to);
+    if (!j || j.node !== node || owner !== node || !view || built !== data || j.line < 1) return;
+    const { doc } = view.state;
+    let line = doc.line(Math.min(j.line, doc.lines));
+    let from = Math.min(line.from + j.column - 1, line.to);
+    let { length } = j;
+    if (j.find) {
+      let text = doc.toString().toLowerCase();
+      let skip = j.find.nth;
+      let start = 0;
+      if (j.code) {
+        // the instructions have their place at the start of the line, the code has the place of each function
+        const own = new RegExp(`^ +${j.code.at.toString(16)}  `, 'm').exec(text);
+        const heads = own ? [] : [...text.matchAll(/^.*(?:\/\/ \+0x|^\/\/ f_)([0-9a-f]+)\b.*$/gm)];
+        const k = heads.reduce((k, h, i) => (parseInt(h[1], 16) <= j.code!.at ? i : k), -1);
+        const first = parseInt(heads[k]?.[1] ?? '0', 16);
+        start = own?.index ?? heads[k]?.index ?? 0;
+        text = text.slice(start, own ? text.indexOf('\n', start) : heads[k + 1]?.index);
+        skip = own ? 0 : j.code.all.filter((a) => a >= first && a < j.code!.at).length;
+        line = doc.lineAt(start);
+        from = line.from;
+        length = 0;
+      }
+      const word = j.find.texts.map((x) => x.toLowerCase()).find((x) => text.includes(x));
+      if (word) {
+        let at = text.indexOf(word);
+        for (let i = 0, next = at; i < skip && next >= 0; i++) if ((next = text.indexOf(word, next + 1)) >= 0) at = next;
+        from = start + at;
+        line = doc.lineAt(from);
+        ({ length } = word);
+      }
+    }
     view.dispatch({
-      selection: EditorSelection.range(from, Math.min(from + j.length, line.to)),
+      selection: EditorSelection.range(from, Math.min(from + length, line.to)),
       effects: EditorView.scrollIntoView(from, { y: 'center' }),
     });
     app.jumpTo = null;
