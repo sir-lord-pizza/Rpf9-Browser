@@ -217,7 +217,7 @@
             <div style="height:{rows.length * ROW}px; position:relative">
               {#each rows.slice(start, start + Math.ceil(height / ROW) + 16) as r, i (r.key)}
                 <button class={['row', { on: r.key === current }]} style="top:{(start + i) * ROW}px; padding-left:{10 + r.level * 14}px" onclick={() => clickRow(r)} title={r.label}>
-                  {#if r.folder}<span class={['chev', { open: !!session.filter || session.open.has(r.key) }]}><Icon name="chevron" size={11} /></span>{/if}
+                  <span class={['chev', { open: r.folder && (!!session.filter || session.open.has(r.key)) }]}>{#if r.folder}<Icon name="chevron" size={11} />{/if}</span>
                   <Icon name={r.icon} size={14} /><span class="name">{r.label}</span>{#if r.note}<span class="note">{r.note}</span>{/if}
                 </button>
               {/each}
@@ -415,6 +415,8 @@
     color: var(--fg-3);
   }
   .chev {
+    width: 11px;
+    flex: none;
     display: flex;
     color: var(--fg-3);
   }
