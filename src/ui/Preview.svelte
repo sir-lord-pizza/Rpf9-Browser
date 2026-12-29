@@ -84,14 +84,15 @@
     else if (kind === null) kind = 'hex';
   }
 
+  // the hex tab can read a file while it is still being converted, so neither may cancel the other
   async function load(x: TreeNode) {
-    const my = ++token;
+    const my = token;
     loading = true;
     try {
       const b = await app.read(x);
       if (my !== token) return;
       data = b;
-      if (kind === null) {
+      if (kind === null && !converting) {
         kind = looksLikeText(b) ? 'text' : 'hex';
         chooseTab();
       }
@@ -142,6 +143,7 @@
   }
 
   $effect(() => {
+    void n;
     if (tab === 'hex') untrack(() => n && !data && !loading && n.size <= AUTO_READ && void load(n));
   });
 

@@ -386,9 +386,19 @@ class App {
     this.touch();
   }
 
-  async load(n: TreeNode) {
-    if (n.children || n.loading || n.error) return;
-    if (n.kind !== 'archive' && n.kind !== 'store') return;
+  private reading = new Map<TreeNode, Promise<void>>();
+
+  load(n: TreeNode): Promise<void> {
+    if (n.children || n.error || (n.kind !== 'archive' && n.kind !== 'store')) return Promise.resolve();
+    let job = this.reading.get(n);
+    if (!job) {
+      job = this.readContainer(n).finally(() => this.reading.delete(n));
+      this.reading.set(n, job);
+    }
+    return job;
+  }
+
+  private async readContainer(n: TreeNode) {
     n.loading = true;
     this.touch();
     try {

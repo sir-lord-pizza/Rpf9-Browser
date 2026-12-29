@@ -21,9 +21,8 @@ function openArchive(path: string): TreeNode | null {
 }
 
 async function childrenOf(n: TreeNode): Promise<TreeNode[]> {
-  while (n.loading) await new Promise((r) => setTimeout(r, 50));
   await app.load(n);
-  if (!n.children) throw new Error(`${n.name} could not be opened: ${n.error ?? 'it is still being opened, try again in a moment'}`);
+  if (!n.children) throw new Error(`${n.name} could not be opened: ${n.error}`);
   return n.children;
 }
 
