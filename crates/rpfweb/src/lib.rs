@@ -578,15 +578,15 @@ pub extern "C" fn texture_list(h: u32, i: u32) -> u32 {
     }))
 }
 
-/// Level `level` of slice 0 as 8 bit RGBA: u32 width, u32 height, u32 0, then the pixels. HDR formats come as a
+/// Level `level` of slice `slice` as 8 bit RGBA: u32 width, u32 height, u32 0, then the pixels. HDR formats come as a
 /// tone mapped PNG of level 0 instead: u32 width, u32 height, u32 1, then the PNG.
-fn rgba(t: &texture::Texture, level: u32) -> Result<Vec<u8>> {
+fn rgba(t: &texture::Texture, slices: &[Vec<Vec<u8>>], slice: u32, level: u32) -> Result<Vec<u8>> {
     let head = |w: u32, h: u32, png: u32| [w.to_le_bytes(), h.to_le_bytes(), png.to_le_bytes()].concat();
+    let levels = slices.get(slice as usize).context("no such layer")?;
     if texture::is_hdr(t.format.dxgi) {
-        let png = texture::hdr_png(t, &texture::level0(t)?, 0.0)?;
+        let png = texture::hdr_png(t, &levels[0], 0.0)?;
         return Ok([head(t.width, t.height, 1), png].concat());
     }
-    let levels = texture::slices(t)?.into_iter().next().context("no slices")?;
     let level = (level as usize).min(levels.len() - 1);
     let (w, h) = ((t.width >> level).max(1), (t.height >> level).max(1));
     let px = rgba8(texture::decode(t.format.dxgi, w, h, &levels[level])?);
@@ -607,8 +607,11 @@ fn dds(t: &texture::Texture) -> Result<Vec<u8>> {
 }
 
 #[no_mangle]
-pub extern "C" fn texture_rgba(h: u32, i: u32, t: u32, level: u32) -> u32 {
-    finish(with(|s| rgba(dictionary_texture(s, h, i, t)?, level)))
+pub extern "C" fn texture_rgba(h: u32, i: u32, t: u32, slice: u32, level: u32) -> u32 {
+    finish(with(|s| {
+        let tex = dictionary_texture(s, h, i, t)?;
+        rgba(tex, &texture::slices(tex)?, slice, level)
+    }))
 }
 
 #[no_mangle]
@@ -719,6 +722,7 @@ pub extern "C" fn ttpf_list(h: u32) -> u32 {
                     "arraySize": t.array_size,
                     "tileMode": t.tile_mode,
                     "cube": t.is_cube(),
+                    "volume": ttpf::is_volume(t),
                 })
             })
             .collect();
@@ -727,19 +731,16 @@ pub extern "C" fn ttpf_list(h: u32) -> u32 {
 }
 
 #[no_mangle]
-pub extern "C" fn ttpf_rgba(h: u32, t: u32, level: u32) -> u32 {
+pub extern "C" fn ttpf_rgba(h: u32, t: u32, slice: u32, level: u32) -> u32 {
     finish(with(|s| {
         let st = s.store(h)?;
         let tex = st.textures.get(t as usize).context("no such texture")?;
         if tex.array_size > 1 {
             let (whole, slices) = st.array_slices(tex)?;
-            let first = slices.into_iter().next().context("no slices")?;
-            let level = (level as usize).min(first.len() - 1);
-            let (w, hh) = ((whole.width >> level).max(1), (whole.height >> level).max(1));
-            let px = rgba8(texture::decode(whole.format.dxgi, w, hh, &first[level])?);
-            return Ok([w.to_le_bytes(), hh.to_le_bytes(), 0u32.to_le_bytes()].concat().into_iter().chain(px).collect());
+            return rgba(&whole, &slices, slice, level);
         }
-        rgba(&st.texture(tex)?.0, level)
+        let one = st.texture(tex)?.0;
+        rgba(&one, &texture::slices(&one)?, slice, level)
     }))
 }
 

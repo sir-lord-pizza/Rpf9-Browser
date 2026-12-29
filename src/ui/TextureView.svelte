@@ -9,6 +9,7 @@
 
   let list = $state.raw<TextureInfo[]>([]);
   let index = $state(0);
+  let slice = $state(0);
   let level = $state(0);
   let zoom = $state(0);
   let channels = $state({ r: true, g: true, b: true, a: true });
@@ -25,6 +26,7 @@
   $effect(() => {
     const n = node;
     index = 0;
+    slice = 0;
     level = 0;
     zoom = 0;
     error = '';
@@ -39,7 +41,7 @@
       let l: TextureInfo[];
       if (n.kind === 'texture') {
         const t = n.storeTexture!;
-        l = [{ name: t.name ?? t.hash, width: t.width, height: t.height, depth: t.arraySize, kind: t.cube ? 2 : 1, levels: t.levels, dxgi: t.dxgi, format: t.format, tileMode: t.tileMode, bytes: 0 }];
+        l = [{ name: t.name ?? t.hash, width: t.width, height: t.height, depth: t.arraySize, kind: t.volume ? 3 : t.cube ? 2 : 1, levels: t.levels, dxgi: t.dxgi, format: t.format, tileMode: t.tileMode, bytes: 0 }];
       } else l = await app.textures(n);
       if (my !== token) return;
       list = l;
@@ -57,15 +59,15 @@
 
   $effect(() => {
     if (!tex) return;
-    void loadImage(node, index, level);
+    void loadImage(node, index, slice, level);
   });
 
-  async function loadImage(n: TreeNode, t: number, lv: number) {
+  async function loadImage(n: TreeNode, t: number, s: number, lv: number) {
     const my = ++token;
     loading = true;
     error = '';
     try {
-      const r = await app.textureRgba(n, t, lv);
+      const r = await app.textureRgba(n, t, s, lv);
       if (my !== token) return;
       image = { ...r, data: new Uint8Array(r.data) };
     } catch (e) {
@@ -81,12 +83,12 @@
   $effect(() => {
     const img = image;
     const c = channels;
-    if (pngUrl) URL.revokeObjectURL(pngUrl);
     pngUrl = '';
     if (!img) return;
     if (img.png) {
-      pngUrl = URL.createObjectURL(new Blob([img.data as BlobPart], { type: 'image/png' }));
-      return;
+      const url = URL.createObjectURL(new Blob([img.data as BlobPart], { type: 'image/png' }));
+      pngUrl = url;
+      return () => URL.revokeObjectURL(url);
     }
     if (!canvas) return;
     canvas.width = img.width;
@@ -132,8 +134,9 @@
 
   function savePng() {
     if (!image) return;
-    if (image.png) return download(`${baseName()}.png`, image.data as BlobPart, 'image/png');
-    canvas?.toBlob((b) => b && download(`${baseName()}${level ? `_mip${level}` : ''}.png`, b, 'image/png'), 'image/png');
+    const layer = slice ? `_layer${slice}` : '';
+    if (image.png) return download(`${baseName()}${layer}.png`, image.data as BlobPart, 'image/png');
+    canvas?.toBlob((b) => b && download(`${baseName()}${layer}${level ? `_mip${level}` : ''}.png`, b, 'image/png'), 'image/png');
   }
 
   async function saveDds() {
@@ -149,7 +152,7 @@
   {#if list.length > 1}
     <div class="strip">
       {#each list as t, i (i)}
-        <button class:on={i === index} onclick={() => ((index = i), (level = 0), (zoom = 0))} title={t.name}>
+        <button class:on={i === index} onclick={() => ((index = i), (slice = 0), (level = 0), (zoom = 0))} title={t.name}>
           <span class="tn">{t.name}</span>
           <span class="muted">{t.width}×{t.height}</span>
         </button>
@@ -160,9 +163,18 @@
     <div class="bar">
       <span class="badge teal">{tex.format}</span>
       <span class="muted">{tex.width}×{tex.height}</span>
-      {#if tex.depth > 1}<span class="muted">{tex.kind === 2 ? 'cube' : 'array'} of {tex.depth}</span>{/if}
+      {#if tex.depth > 1}<span class="muted">{tex.kind === 3 ? 'volume' : tex.kind === 2 ? 'cube' : 'array'} of {tex.depth}</span>{/if}
       {#if tex.bytes}<span class="muted">{bytes(tex.bytes)}</span>{/if}
       <span class="grow"></span>
+      {#if tex.depth > 1}
+        <label class="muted">{tex.kind === 2 ? 'Face' : 'Layer'}
+          <select class="input sel" bind:value={slice}>
+            {#each Array.from({ length: tex.depth }, (_, i) => i) as s (s)}
+              <option value={s}>{s}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
       {#if tex.levels > 1 && !image?.png}
         <label class="muted">Mip
           <select class="input sel" bind:value={level} onchange={() => (zoom = 0)}>

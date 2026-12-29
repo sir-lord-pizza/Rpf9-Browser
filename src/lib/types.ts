@@ -62,6 +62,7 @@ export interface StoreTexture {
   arraySize: number;
   tileMode: number;
   cube: boolean;
+  volume: boolean;
 }
 
 export interface ArchiveRef {

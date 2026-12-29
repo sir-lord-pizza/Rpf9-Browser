@@ -67,15 +67,15 @@ serve({
   },
   verify: ({ ref }: { ref: ArchiveRef }) => engine.verify(archives.open(ref).h),
   textures: ({ ref, entry }: { ref: ArchiveRef; entry: number }) => engine.textures(archives.open(ref).h, entry),
-  textureRgba: ({ ref, entry, t, level }: { ref: ArchiveRef; entry: number; t: number; level: number }) =>
-    rgbaResult(engine.textureRgba(archives.open(ref).h, entry, t, level)),
+  textureRgba: ({ ref, entry, t, slice, level }: { ref: ArchiveRef; entry: number; t: number; slice: number; level: number }) =>
+    rgbaResult(engine.textureRgba(archives.open(ref).h, entry, t, slice, level)),
   textureDds: ({ ref, entry, t }: { ref: ArchiveRef; entry: number; t: number }) => engine.textureDds(archives.open(ref).h, entry, t).buffer,
   storeList: ({ file }: { file: number }) => engine.storeList(store(file)),
   modelGlb({ ref, entry }: { ref: ArchiveRef; entry: number }) {
     for (const file of files.keys()) if (files.get(file)!.name.toLowerCase().endsWith('.ttpf')) store(file);
     return engine.modelGlb(archives.open(ref).h, entry).buffer;
   },
-  storeRgba: ({ file, t, level }: { file: number; t: number; level: number }) => rgbaResult(engine.storeRgba(store(file), t, level)),
+  storeRgba: ({ file, t, slice, level }: { file: number; t: number; slice: number; level: number }) => rgbaResult(engine.storeRgba(store(file), t, slice, level)),
   videoOpen: ({ ref, entry, bytes }: { ref?: ArchiveRef; entry?: number; bytes?: Uint8Array }) =>
     bytes ? engine.videoOpenBytes(bytes) : engine.videoOpen(archives.open(ref!).h, entry!),
   videoFrameYuv: ({ id, n, limited }: { id: number; n: number; limited: boolean }) => engine.videoFrameYuv(id, n, limited).buffer,

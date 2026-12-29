@@ -28,13 +28,13 @@ interface Exports {
   read_raw(h: number, i: number): number;
   verify(h: number): number;
   texture_list(h: number, i: number): number;
-  texture_rgba(h: number, i: number, t: number, level: number): number;
+  texture_rgba(h: number, i: number, t: number, slice: number, level: number): number;
   texture_dds(h: number, i: number, t: number): number;
   ttpf_open(file: number, size: number): number;
   model_glb(h: number, i: number): number;
   ttpf_close(h: number): void;
   ttpf_list(h: number): number;
-  ttpf_rgba(h: number, t: number, level: number): number;
+  ttpf_rgba(h: number, t: number, slice: number, level: number): number;
   ttpf_dds(h: number, t: number): number;
   bink_open(h: number, i: number): number;
   bink_open_bytes(p: number, len: number): number;
@@ -241,8 +241,8 @@ export class Engine {
     return this.json(this.w.texture_list(h, i));
   }
 
-  textureRgba(h: number, i: number, t: number, level: number): Rgba {
-    return toRgba(this.buf(this.w.texture_rgba(h, i, t, level)));
+  textureRgba(h: number, i: number, t: number, slice: number, level: number): Rgba {
+    return toRgba(this.buf(this.w.texture_rgba(h, i, t, slice, level)));
   }
 
   textureDds(h: number, i: number, t: number): Uint8Array {
@@ -265,8 +265,8 @@ export class Engine {
     return this.json(this.w.ttpf_list(h));
   }
 
-  storeRgba(h: number, t: number, level: number): Rgba {
-    return toRgba(this.buf(this.w.ttpf_rgba(h, t, level)));
+  storeRgba(h: number, t: number, slice: number, level: number): Rgba {
+    return toRgba(this.buf(this.w.ttpf_rgba(h, t, slice, level)));
   }
 
   storeDds(h: number, t: number): Uint8Array {

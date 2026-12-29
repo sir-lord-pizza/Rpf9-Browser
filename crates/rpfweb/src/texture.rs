@@ -159,12 +159,11 @@ pub fn slices(t: &Texture) -> Result<Vec<Vec<Vec<u8>>>> {
         return Ok(vec![levels(t)?]);
     }
     if t.kind == 3 {
-        // shortcut: volumes of one level and 8-byte pixels only (112 of the game's 120); the others' tiles did not
-        // show one pattern (`volume_tile_pattern`): find theirs when a mod needs one
-        if t.levels == 1 && t.format.bytes == Some(8) && !t.format.block {
+        // shortcut: volumes of one level and 2- or 8-byte pixels only: find the others' tiles when a mod needs one
+        if t.levels == 1 && !t.format.block && t.format.bytes.is_some_and(|b| volume_tile(b).is_some()) {
             return volume(t);
         }
-        return Err(anyhow::Error::new(NotRead("volume textures")).context(format!("volumes ({} slices, {} levels, DXGI {}) are not read, but for ones of one level and 8-byte pixels", t.depth, t.levels, t.format.dxgi)));
+        return Err(anyhow::Error::new(NotRead("volume textures")).context(format!("volumes ({} slices, {} levels, DXGI {}) are not read, but for ones of one level and 2- or 8-byte pixels", t.depth, t.levels, t.format.dxgi)));
     }
     let n = t.depth as usize;
     ensure!(t.data.len() % n == 0, "{} bytes for {n} slices", t.data.len());
@@ -179,21 +178,57 @@ pub fn slices(t: &Texture) -> Result<Vec<Vec<Vec<u8>>>> {
 /// is smoothest read this way (`volume_tile_pattern`); the tiles go in x, then y, then z.
 const VOLUME_8: &str = "xzyxzyxzy";
 
-/// A volume of one level and 8-byte pixels as its depth slices, each a level of `width` x `height` row-major.
+/// The 4 KiB tile of a volume of 2-byte pixels: 8 x 16 x 16 of them. The smoothest of 36,960 orders for the one
+/// such volume of the stores (fd954c597b21d41c of ttdb_graphics).
+const VOLUME_2: &str = "xzyzyxzyxzy";
+
+fn volume_tile(bytes: usize) -> Option<&'static str> {
+    match bytes {
+        8 => Some(VOLUME_8),
+        2 => Some(VOLUME_2),
+        _ => None,
+    }
+}
+
+/// The width, height and depth of a volume's tile.
+fn volume_tile_dims(pat: &str) -> [usize; 3] {
+    [b'x', b'y', b'z'].map(|k| 1 << pat.bytes().filter(|&b| b == k).count())
+}
+
+/// The stored bytes of a volume of one level, None for pixels whose tile is not known.
+pub fn volume_len(w: u32, h: u32, d: u32, bytes: usize) -> Option<u64> {
+    let [tw, th, td] = volume_tile_dims(volume_tile(bytes)?).map(|n| n as u32);
+    Some(w.div_ceil(tw) as u64 * h.div_ceil(th) as u64 * d.div_ceil(td) as u64 * 4096)
+}
+
+/// A volume of one level as its depth slices, each a level of `width` x `height` row-major.
 fn volume(t: &Texture) -> Result<Vec<Vec<Vec<u8>>>> {
+    let elem = t.format.bytes.context("a volume of a format that is not supported")?;
+    let pat = volume_tile(elem).with_context(|| format!("no volume tile for pixels of {elem} bytes"))?;
+    let [tw, th, td] = volume_tile_dims(pat);
     let (w, h, d) = (t.width as usize, t.height as usize, t.depth as usize);
-    let (nx, ny, nz) = (w.div_ceil(8), h.div_ceil(8), d.div_ceil(8));
-    ensure!(t.data.len() == nx * ny * nz * 4096, "{} bytes for a volume of {w} x {h} x {d} in 4 KiB tiles of 8 x 8 x 8", t.data.len());
+    let (nx, ny) = (w.div_ceil(tw), h.div_ceil(th));
+    ensure!(volume_len(t.width, t.height, t.depth, elem) == Some(t.data.len() as u64), "{} bytes for a volume of {w} x {h} x {d} in 4 KiB tiles of {tw} x {th} x {td}", t.data.len());
     let at = |x: usize, y: usize, z: usize| {
-        let tile = ((z / 8) * ny + y / 8) * nx + x / 8;
-        let (mut c, mut o) = ([x % 8, z % 8, y % 8], 0);
-        for (i, k) in VOLUME_8.bytes().map(|b| match b { b'x' => 0, b'z' => 1, _ => 2 }).enumerate() {
+        let tile = ((z / td) * ny + y / th) * nx + x / tw;
+        let (mut c, mut o) = ([x % tw, z % td, y % th], 0);
+        for (i, k) in pat.bytes().map(|b| match b { b'x' => 0, b'z' => 1, _ => 2 }).enumerate() {
             o |= (c[k] & 1) << i;
             c[k] >>= 1;
         }
-        tile * 4096 + o * 8
+        tile * 4096 + o * elem
     };
-    Ok((0..d).map(|z| vec![(0..h).flat_map(|y| (0..w).flat_map(move |x| t.data[at(x, y, z)..at(x, y, z) + 8].to_vec())).collect()]).collect())
+    let slice = |z: usize| {
+        let mut out = Vec::with_capacity(w * h * elem);
+        for y in 0..h {
+            for x in 0..w {
+                let o = at(x, y, z);
+                out.extend_from_slice(&t.data[o..o + elem]);
+            }
+        }
+        out
+    };
+    Ok((0..d).map(|z| vec![slice(z)]).collect())
 }
 
 /// Level 0 of `t`, detiled: its elements row-major.

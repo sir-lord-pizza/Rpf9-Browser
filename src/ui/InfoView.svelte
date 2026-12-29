@@ -72,7 +72,7 @@
         { k: 'Format', v: `${t.format} (DXGI ${t.dxgi})` },
         { k: 'Size', v: `${t.width}×${t.height}` },
         { k: 'Mip levels', v: String(t.levels) },
-        { k: 'Slices', v: t.cube ? `${t.arraySize} (cube faces)` : String(t.arraySize) },
+        { k: 'Slices', v: t.cube ? `${t.arraySize} (cube faces)` : t.volume ? `${t.arraySize} (volume depth)` : String(t.arraySize) },
         { k: 'Tile mode', v: String(t.tileMode) },
       );
     }

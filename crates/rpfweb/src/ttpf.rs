@@ -186,7 +186,7 @@ impl Store {
         starts.sort_unstable();
         let next = |v: u64| starts[starts.partition_point(|&s| s <= v)..].first().copied().unwrap_or(size);
         cuts.extend(st.textures.iter().filter(|t| !t.is_cube()).filter_map(|t| {
-            let end = t.vstart + st.form(&bcpack::ttpf::Texture { array_size: 1, ..t.clone() }).ok()?.1 * t.array_size as u64;
+            let end = t.vstart + if is_volume(t) { st.volume_form(t).ok()?.1 } else { st.form(&bcpack::ttpf::Texture { array_size: 1, ..t.clone() }).ok()?.1 * t.array_size as u64 };
             (end <= next(t.vstart)).then_some(end)
         }));
         cuts.retain(|&v| v >= 16 + 24 * count as u64 && v <= size);
@@ -204,8 +204,7 @@ impl Store {
     }
 
     /// Whether a PS5 store holds only zeros from `len` bytes after `t`'s start up to the next texture, as it does
-    /// after the levels of the textures vicerpf reads. Bytes there mean slices laid out otherwise (an R16 array of
-    /// ttdb_graphics fills twice the room its tiles give, as on Xbox). True for an Xbox store.
+    /// after the levels of the textures vicerpf reads. Bytes there mean slices laid out otherwise. True for an Xbox store.
     fn zeros_after(&self, t: &bcpack::ttpf::Texture, len: u64) -> bool {
         if !self.plain {
             return true;
@@ -417,9 +416,31 @@ impl Store {
             let faces = (0..t.array_size as u64).map(|f| texture::levels(&texture::Texture { data: data[(base + f * total) as usize..(base + (f + 1) * total) as usize].to_vec(), name: String::new(), ..tex })).collect::<Result<Vec<_>>>()?;
             return Ok((texture::Texture { depth: t.array_size, kind: 2, ..tex }, faces));
         }
+        if is_volume(t) {
+            let tex = self.volume_texture(t)?;
+            let slices = texture::slices(&tex)?;
+            return Ok((tex, slices));
+        }
         let (tex, places, total, data) = self.array_bytes(t)?;
         let slices = (0..t.array_size as u64).map(|s| texture::levels(&texture::Texture { data: level_major(&data, &places, total, t.array_size as u64, s), name: String::new(), ..tex })).collect::<Result<Vec<_>>>()?;
         Ok((texture::Texture { depth: t.array_size, ..tex }, slices))
+    }
+
+    /// A volume `t` for texture.rs (without its bytes), and its size.
+    fn volume_form(&self, t: &bcpack::ttpf::Texture) -> Result<(texture::Texture, u64)> {
+        ensure!((1..=3).contains(&t.tile_mode) && t.mips == 1, "volumes of {} levels in tile mode {} are not read", t.mips, t.tile_mode);
+        let (tex, _) = self.form(&bcpack::ttpf::Texture { array_size: 1, ..t.clone() })?;
+        let elem = tex.format.bytes.filter(|_| !tex.format.block).with_context(|| format!("volumes of DXGI format {} are not read", t.dxgi))?;
+        let total = texture::volume_len(t.width, t.height, t.array_size, elem).with_context(|| format!("volumes of DXGI format {} are not read", t.dxgi))?;
+        Ok((texture::Texture { depth: t.array_size, kind: 3, ..tex }, total))
+    }
+
+    /// A volume `t` as a dictionary texture holding its bytes.
+    fn volume_texture(&self, t: &bcpack::ttpf::Texture) -> Result<texture::Texture> {
+        let (tex, total) = self.volume_form(t)?;
+        let k0 = self.word_at(t.vstart).context("the volume does not start a chunk")?;
+        let k1 = self.word_at(t.vstart + total).filter(|_| self.fits(t, total) && self.zeros_after(t, total)).context("the volume does not end a chunk")?;
+        Ok(texture::Texture { data: self.read(k0..k1, None)?, ..tex })
     }
 
     /// For `array_slices`: one slice's layout, its levels' places and size, and the array's decoded bytes.
@@ -431,8 +452,7 @@ impl Store {
         let pat = (tiling.pattern)(elem, tex.format.block).context("pattern")?;
         let (places, total) = (tiling.mips)(pat, elem as u64, if tex.format.block { 4 } else { 1 }, t.width, t.height, t.mips).context("unsupported mip layout")?;
         let k0 = self.word_at(t.vstart).context("the array does not start a chunk")?;
-        // an array whose slices take more room than the tile pattern gives (an R16 one of 1.0.2.1: twice) is laid out
-        // some way vicerpf does not know: not read, as volumes are, rather than a failure
+        // an array whose slices take more room than the tile pattern gives is laid out some way vicerpf does not know: not read, as volumes are, rather than a failure
         let Some(k1) = self.word_at(t.vstart + total * t.array_size as u64).filter(|_| self.fits(t, total * t.array_size as u64) && self.zeros_after(t, total * t.array_size as u64)) else {
             return Err(anyhow::Error::new(crate::texture::NotRead("store arrays laid out otherwise")).context(format!("{} slices of DXGI {}: they take more room than their tiles give, a layout vicerpf does not know", t.array_size, t.dxgi)));
         };
@@ -454,6 +474,11 @@ impl Store {
         let refs: Vec<&[&[u8]]> = chains.iter().map(Vec::as_slice).collect();
         Ok(bcpack::ttpf::dds_subresources(&refs, t.width, t.height, t.dxgi, t.is_cube())?)
     }
+}
+
+/// Whether `t` is a volume: its slices are its depth, stored in tiles of three dimensions.
+pub fn is_volume(t: &bcpack::ttpf::Texture) -> bool {
+    t.dimension == 3 && t.array_size > 1
 }
 
 /// Slice `s` of `n` of an array whose levels each hold every slice in turn, as one texture's bytes.

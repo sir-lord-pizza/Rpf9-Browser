@@ -468,9 +468,9 @@ class App {
     return this.call<TextureInfo[]>('textures', { ref: n.ref, entry: n.row![0] });
   }
 
-  textureRgba(n: TreeNode, t: number, level: number) {
-    if (n.kind === 'texture') return this.call<RgbaImage>('storeRgba', { file: n.fileId, t: n.storeTexture!.i, level });
-    return this.call<RgbaImage>('textureRgba', { ref: n.ref, entry: n.row![0], t, level });
+  textureRgba(n: TreeNode, t: number, slice: number, level: number) {
+    if (n.kind === 'texture') return this.call<RgbaImage>('storeRgba', { file: n.fileId, t: n.storeTexture!.i, slice, level });
+    return this.call<RgbaImage>('textureRgba', { ref: n.ref, entry: n.row![0], t, slice, level });
   }
 
   async textureDds(n: TreeNode, t: number): Promise<Uint8Array> {
