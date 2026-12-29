@@ -44,6 +44,8 @@ The user found many listings, mostly in `script.rpf`. Causes and fixes:
 
 Listings in the story package went from 7,712 to 2,134.
 
+Later, an element size that is still open after solving is guessed: it is the size that every array write and every known element in the function agree on. This went from 2,134 to 994 listings, and no other function changed. For each size, the stack balance of its function gives the same one. Test: `an_element_of_unknown_size_is_as_big_as_the_others_in_its_function`.
+
 ## Risk
 
 None open.
@@ -54,5 +56,5 @@ None of the ten findings.
 
 ## Known limits, not bugs
 
-* An element of an array of structs (`ldelem.n`) does not say its size. Where nothing around it says so either, the function is a listing.
+* An element of an array of structs (`ldelem.n`) does not say its size. Where nothing around it says so either, and the function has no other array elements of one single size, the function is a listing.
 * When a function takes the address of a local, everything after that local counts as changeable, because its size is not known. This can give a temporary that is not needed.

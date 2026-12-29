@@ -957,6 +957,20 @@ impl<'a> Package<'a> {
         out
     }
 
+    /// The open element sizes of function `f`, when every array element it writes and every one with a known size agree.
+    /// This is a guess, so it is only for what solving leaves open.
+    fn guesses(&self, p: usize, f: usize, known: &HashMap<Key, i32>) -> Vec<(Key, i32)> {
+        let body = self.body(p, f);
+        let elems: Vec<Key> = body.iter().flatten().filter(|i| i.op == 387).filter_map(|i| Some(self.key(p, i)?.0)).collect();
+        // the array and the index come off
+        let written: BTreeSet<i32> = body.iter().flatten().filter(|i| i.op == 392).map(|i| i.b(0) as i32 - 2).collect();
+        let read: BTreeSet<i32> = elems.iter().filter_map(|k| known.get(k).copied()).collect();
+        if written.len() != 1 || read != written {
+            return Vec::new();
+        }
+        elems.into_iter().filter(|k| !known.contains_key(k)).flat_map(|k| written.iter().map(move |&n| (k, n))).collect()
+    }
+
     /// vicerpf walks every function each round. Only one with an open shape can say something, and it says the same
     /// until one of its shapes is solved, so only those are walked: a browser has one thread for this.
     fn solve(&mut self) {
@@ -971,24 +985,41 @@ impl<'a> Package<'a> {
                 }
             }
         }
-        for _ in 0..ROUNDS {
-            let new = settle(open.iter().filter_map(|o| o.3.as_ref()), &mut known);
-            if new.is_empty() {
+        let mut guessed = false;
+        loop {
+            for _ in 0..ROUNDS {
+                let new = settle(open.iter().filter_map(|o| o.3.as_ref()), &mut known);
+                if new.is_empty() {
+                    break;
+                }
+                self.walk_again(&mut open, &new, &known);
+            }
+            if guessed {
                 break;
             }
-            for (p, f, keys, found) in &mut open {
-                if keys.iter().any(|k| new.contains(k)) {
-                    *found = self.constraints(*p, &self.body(*p, *f), &known);
-                }
-            }
+            guessed = true;
+            let new: HashMap<Key, i32> = open.iter().flat_map(|o| self.guesses(o.0, o.1, &known)).collect();
+            known.extend(&new);
+            self.walk_again(&mut open, &new.into_keys().collect(), &known);
         }
         self.solved = known;
+    }
+
+    fn walk_again(&self, open: &mut [(usize, usize, Vec<Key>, Option<Found>)], new: &HashSet<Key>, known: &HashMap<Key, i32>) {
+        for (p, f, keys, found) in open {
+            if keys.iter().any(|k| new.contains(k)) {
+                *found = self.constraints(*p, &self.body(*p, *f), known);
+            }
+        }
     }
 
     /// The way vicerpf solves: every function in every round.
     #[cfg(test)]
     fn solve_all(&self) -> HashMap<Key, i32> {
-        self.solve_all_from(self.hints())
+        let mut known = self.solve_all_from(self.hints());
+        let new: Vec<_> = self.every().iter().flat_map(|&(p, f)| self.guesses(p, f, &known)).collect();
+        known.extend(new);
+        self.solve_all_from(known)
     }
 
     #[cfg(test)]
@@ -3083,6 +3114,10 @@ pub(crate) mod tests {
         text(&[("t.zscript".to_string(), program(1, asm(items), &[]))], 0)
     }
 
+    fn join<const N: usize>(parts: [Vec<A>; N]) -> Vec<A> {
+        parts.into_iter().flatten().collect()
+    }
+
     const THREADS: usize = 4;
     const ENTER1: [u8; 1] = [0x10];
 
@@ -3573,6 +3608,24 @@ pub(crate) mod tests {
         assert!(!pk.solved.contains_key(&Key::Builtin(3, 200)));
     }
 
+    #[test]
+    fn an_element_of_unknown_size_is_as_big_as_the_others_in_its_function() {
+        use A::*;
+        let elem = |index: u16| vec![I(2, vec![]), I(index, vec![]), I(387, vec![])];
+        // says the size of one element: arg0[arg1] = arg0[arg2]
+        let copy = |cells: u8| join([vec![I(2, vec![]), I(3, vec![])], elem(4), vec![I(392, vec![cells])]]);
+        let run = |code: Vec<A>| one(&join([vec![I(131, vec![0x32])], code, vec![I(144, vec![])]]));
+        let two = |cells: u8| join([elem(3), elem(4), vec![native(cells, 0)]]);
+        let listed = |t: &str| t.contains("its listing");
+        assert!(listed(&run(two(4))));
+        let t = run(join([copy(2), two(4)]));
+        assert!(!listed(&t) && t.contains("arg0[arg1] = arg0[arg2];") && t.contains("NS::SET_THING(arg0[arg1]"), "{t}");
+        assert!(listed(&run(join([copy(2), copy(3), two(4)]))));
+        // what the stack says goes before the guess
+        let t = run(join([copy(2), elem(3), vec![native(3, 0)]]));
+        assert!(!listed(&t) && t.contains("NS::SET_THING(arg0[arg1]"), "{t}");
+    }
+
     /// With VICERPF_GAME_DIR: every function of the story package decompiles or is a listing for a stack effect not
     /// known (the counts only go down), and a known function reads as it was checked against its listing: a binary
     /// search of 015c2a29d83811da (f_29ee), a static comparer made on first use.
@@ -3615,7 +3668,7 @@ pub(crate) mod tests {
         }
         println!("solved by kind: {kinds:?}");
         assert!(n >= 569_893, "{n} functions");
-        assert!(n - done <= 7_800, "{} listings", n - done);
+        assert!(n - done <= 1_000, "{} listings", n - done);
     }
 
     /// Where solving finds an element's size without the instruction after it, that instruction says the same.

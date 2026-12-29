@@ -120,7 +120,7 @@ Click a `.zscript` file and you see two buttons. **Code** shows the readable cod
 Good to know:
 
 * The first script that you open takes about 10 to 15 seconds. Scripts use parts of each other, so the page must read all scripts of the archive first. After that, other scripts open almost at once. This uses about 450 MB of memory, until you close the archive or open a script from another one.
-* About 1 in 250 functions cannot be turned into code yet. Those show their instructions, with the reason above them.
+* About 1 in 575 functions cannot be turned into code yet. Those show their instructions, with the reason above them.
 * The names of natives come from lists of the ViceHook and OpenRage projects. When both have a name, you see the one of ViceHook. The lists belong to one version of the game. If your game is another version, the page notices this and shows numbers instead of wrong names. You can switch each list off in the names window.
 * The game does store hashes of the names of types and some methods. OpenRage found the names for a small part of them.
 * Many native names are found by research and not confirmed, so a name can be wrong.
