@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
+  import { extract } from '../lib/extract.svelte';
   import { bytes, count, duration } from '../lib/format';
   import { search, type ResultRow } from '../lib/search.svelte';
   import { pathOf } from '../lib/tree';
@@ -95,9 +96,12 @@
       {#if search.bytes}<span class="muted">{bytes(search.bytes)} read</span>{/if}
       <span class="muted">{duration(search.elapsed)}</span>
       <span class="grow"></span>
-      <span><b>{count(search.results.length)}</b> {o.mode === 'contents' ? 'files' : 'results'}{#if o.mode === 'contents'}, <b>{count(search.matches)}</b> matches{/if}</span>
+      <span><b>{count(search.found)}</b> {o.mode === 'contents' ? 'files' : 'results'}{#if o.mode === 'contents'}, <b>{count(search.matches)}</b> matches{/if}</span>
       {#if search.failed}<span class="badge red" title="These files could not be read">{search.failed} unreadable</span>{/if}
-      {#if search.truncated}<span class="badge amber">Stopped at 20,000 results</span>{/if}
+      {#if search.found > search.results.length}<span class="badge amber" title="Extract saves all of them">The list shows the first {count(search.results.length)}</span>{/if}
+      {#if !search.running && search.found}
+        <button class="btn small" onclick={() => extract.ask(search.target())} title="Save everything that was found"><Icon name="download" size={13} />Extract results</button>
+      {/if}
     </div>
     {#if search.running && search.total}
       <div class="progress"><div style="width:{progress}%"></div></div>
@@ -131,6 +135,7 @@
       {:else if !search.running && !search.phase}
         <div class="none muted">
           <p>Search the names or the contents of every file in the open archives, nested archives included.</p>
+          <p>To list files by the include and leave out patterns alone, choose <b>In file names</b> and keep the search text empty. Everything that is found can be extracted at once.</p>
           <p>Patterns: <kbd>*</kbd> is any text within one folder, <kbd>**</kbd> is any number of folders, <kbd>?</kbd> is one character. A pattern without <kbd>/</kbd> checks only the file name.</p>
         </div>
       {/if}

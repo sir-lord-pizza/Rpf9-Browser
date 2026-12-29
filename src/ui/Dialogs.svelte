@@ -198,7 +198,7 @@
         </div>
       {:else if app.dialog === 'extract'}
         <h2><Icon name="download" size={18} />Extract</h2>
-        {#if app.extractTarget}<p>Extract files from <b>{app.extractTarget.name}</b>.</p>{/if}
+        {#if app.extractTarget}<p>Extract files from <b>{app.extractTarget.label}</b>.</p>{/if}
         <div class="what">
           <label class="check"><input type="radio" bind:group={what} value="all" disabled={extract.running} />Every file</label>
           <label class="check"><input type="radio" bind:group={what} value="sounds" disabled={extract.running} />Only sound files, as they are (<code>.awc</code>)</label>

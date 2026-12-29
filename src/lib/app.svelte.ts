@@ -5,7 +5,7 @@ import { scripts } from './scripts.svelte';
 import type { VideoInfo } from './engine';
 import { detect, fetchSource, sources, type Format } from './namesources';
 import { gunzipIfNeeded, storage } from './storage';
-import { fillArchive, fillStore, isContainer, node, walk, type TreeNode } from './tree';
+import { fillArchive, fillStore, isContainer, node, walk, type ExtractTarget, type TreeNode } from './tree';
 import type { ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
 
 export const WASM_URL = new URL(wasmUrl, import.meta.url).href;
@@ -78,7 +78,7 @@ class App {
   mode = $state<'browse' | 'search'>('browse');
   dialog = $state<null | 'keys' | 'names' | 'about' | 'extract' | 'duplicate' | 'goto'>(null);
   duplicate = $state.raw<DuplicateQuestion | null>(null);
-  extractTarget = $state.raw<TreeNode | null>(null);
+  extractTarget = $state.raw<ExtractTarget | null>(null);
   jumpTo = $state.raw<{ node: TreeNode; line: number; column: number; length: number } | null>(null);
 
   readonly files = new Map<number, { blob: Blob; name: string }>();

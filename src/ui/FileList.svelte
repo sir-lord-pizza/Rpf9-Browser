@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
+  import { extract } from '../lib/extract.svelte';
   import { bytes, count } from '../lib/format';
   import { extOf } from '../lib/kinds';
   import { search } from '../lib/search.svelte';
@@ -15,6 +16,8 @@
   let filter = $state('');
   let sortKey = $state<'name' | 'type' | 'size' | 'stored'>('name');
   let sortDir = $state(1);
+  let picked = $state.raw(new Set<number>());
+  let anchor = 0;
   let verifying = $state(false);
   let verified = $state<{ id: number; ok: boolean; text: string } | null>(null);
 
@@ -55,7 +58,15 @@
     return filtered;
   });
 
-  const FIXED = 110 + 90 + 90 + 150 + 16;
+  let picks = $derived.by(() => {
+    void app.version;
+    return picked.size ? (dir?.children ?? []).filter((n) => picked.has(n.id)) : [];
+  });
+  let shownPicks = $derived(picks.length ? items.filter((n) => picked.has(n.id)).length : 0);
+  let allPicked = $derived(items.length > 0 && shownPicks === items.length);
+  let filtering = $derived(!!filter.trim());
+
+  const FIXED = 28 + 110 + 90 + 90 + 150 + 16;
   let measure: CanvasRenderingContext2D | null = null;
   let nameWidth = $derived.by(() => {
     measure ??= document.createElement('canvas').getContext('2d');
@@ -80,6 +91,8 @@
   $effect(() => {
     void dir;
     filter = '';
+    picked = new Set();
+    anchor = 0;
     verified = null;
     if (scroller) scroller.scrollTop = 0;
   });
@@ -105,8 +118,52 @@
     else app.select(n);
   }
 
+  function setPicked(list: TreeNode[], on: boolean) {
+    const s = new Set(picked);
+    for (const n of list) if (on) s.add(n.id);
+    else s.delete(n.id);
+    picked = s;
+  }
+
+  function pickRange(n: TreeNode, on: boolean) {
+    const to = items.indexOf(n);
+    const from = items.findIndex((x) => x.id === anchor);
+    setPicked(from < 0 ? [n] : items.slice(Math.min(from, to), Math.max(from, to) + 1), on);
+  }
+
+  function clickBox(e: MouseEvent, n: TreeNode) {
+    e.stopPropagation();
+    const on = !picked.has(n.id);
+    if (e.shiftKey) pickRange(n, on);
+    else setPicked([n], on);
+    anchor = n.id;
+  }
+
+  function clickRow(e: MouseEvent, n: TreeNode) {
+    if (e.shiftKey) return pickRange(n, true);
+    if (e.ctrlKey || e.metaKey) {
+      const current = app.file;
+      const first = !picks.length && current && current !== n && items.includes(current) ? [current] : [];
+      setPicked([...first, n], !picked.has(n.id));
+    } else app.select(n);
+    anchor = n.id;
+  }
+
   function keydown(e: KeyboardEvent) {
-    if ((e.target as HTMLElement).tagName === 'INPUT') return;
+    const target = e.target as HTMLElement;
+    const inList = !!scroller?.contains(target);
+    if (target.tagName === 'INPUT' && !(inList && e.key !== ' ')) return;
+    if (!app.dialog && (inList || target === document.body)) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        return setPicked(items, true);
+      }
+      if (inList && e.key === ' ' && app.file && items.includes(app.file)) {
+        e.preventDefault();
+        anchor = app.file.id;
+        return setPicked([app.file], !picked.has(app.file.id));
+      }
+    }
     const i = app.file ? items.indexOf(app.file) : -1;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -142,8 +199,11 @@
   }
 
   function extractHere() {
-    app.extractTarget = dir;
-    app.dialog = 'extract';
+    if (!dir) return;
+    const list = picks.length ? picks : filtering ? items : null;
+    if (!list) return extract.askNode(dir);
+    const what = list.length === 1 ? list[0].name : `${count(list.length)} ${picks.length ? 'selected' : 'filtered'} items of ${dir.name}`;
+    extract.ask({ name: dir.name, label: what, items: list.map((n) => ({ node: n, path: n.name })) });
   }
 
   let needsKey = $derived(/key|encrypt|IV/i.test(st.error));
@@ -165,7 +225,9 @@
     <div class="tools">
       <input class="input small" placeholder="Filter this folder" bind:value={filter} />
       <button class="btn small" onclick={searchHere} title="Search inside this folder"><Icon name="search" size={13} />Search here</button>
-      <button class="btn small" onclick={extractHere} disabled={!st.filled}><Icon name="download" size={13} />Extract</button>
+      <button class="btn small" class:primary={picks.length > 0} onclick={extractHere} disabled={!st.filled || (!picks.length && !items.length)}>
+        <Icon name="download" size={13} />{picks.length ? `Extract ${count(picks.length)} selected` : filtering ? `Extract ${count(items.length)} shown` : 'Extract'}
+      </button>
     </div>
   </div>
 
@@ -209,6 +271,7 @@
     <div class="body" bind:this={scroller} bind:clientHeight={height} onscroll={() => (scrollTop = scroller!.scrollTop)} role="grid" tabindex="0">
       <div class="table" style="min-width:{tableWidth}px">
       <div class="head" role="row">
+      <span class="pick"><input type="checkbox" checked={allPicked} indeterminate={shownPicks > 0 && !allPicked} onchange={() => setPicked(items, !allPicked)} title="Select everything in the list (Ctrl+A)" aria-label="Select everything in the list" /></span>
       <button class="c name" onclick={() => sortBy('name')}>Name {sortKey === 'name' ? (sortDir > 0 ? '↑' : '↓') : ''}</button>
       <button class="c type" onclick={() => sortBy('type')}>Type {sortKey === 'type' ? (sortDir > 0 ? '↑' : '↓') : ''}</button>
       <button class="c num" onclick={() => sortBy('size')}>Size {sortKey === 'size' ? (sortDir > 0 ? '↑' : '↓') : ''}</button>
@@ -220,13 +283,17 @@
           <div
             class="r"
             class:sel={app.file === n}
+            class:picked={picked.has(n.id)}
             style="top:{(start + k) * ROW}px"
             role="row"
             tabindex="-1"
-            onclick={() => app.select(n)}
-            ondblclick={() => open(n)}
+            aria-selected={picked.has(n.id)}
+            onmousedown={(e) => e.shiftKey && e.preventDefault()}
+            onclick={(e) => clickRow(e, n)}
+            ondblclick={(e) => e.ctrlKey || e.metaKey || e.shiftKey || open(n)}
             onkeydown={() => {}}
           >
+            <span class="pick" role="presentation" ondblclick={(e) => e.stopPropagation()}><input type="checkbox" checked={picked.has(n.id)} onclick={(e) => clickBox(e, n)} tabindex="-1" aria-label="Select {n.name}" /></span>
             <span class="c name">
               <span class="ico {n.kind}"><Icon name={iconFor(n)} size={15} /></span>
               <span class="nm" class:hash={n.unnamed} title={n.unnamed ? "The name of this file is not known, so it shows as its name hash" : undefined}>{n.name}</span>
@@ -249,7 +316,13 @@
         <div class="empty muted">{filter ? 'Nothing matches this filter.' : 'This folder is empty.'}</div>
       {/if}
     </div>
-    <div class="foot muted">{count(items.length)} items{filter ? ` match "${filter}"` : ''}</div>
+    <div class="foot muted">
+      <span>{count(items.length)} items{filter ? ` match "${filter}"` : ''}</span>
+      {#if picks.length}
+        <span class="chosen">{count(picks.length)} selected{picks.length > shownPicks ? `, ${count(picks.length - shownPicks)} hidden by the filter` : ''}</span>
+        <button class="btn ghost small" onclick={() => (picked = new Set())}>Clear selection</button>
+      {/if}
+    </div>
   {/if}
 </div>
 
@@ -378,8 +451,25 @@
   .r:hover {
     background: var(--hover);
   }
+  .r.picked {
+    background: var(--accent-bg);
+  }
   .r.sel {
     background: var(--sel);
+  }
+  .pick {
+    width: 28px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding-left: 6px;
+  }
+  .pick input {
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  .chosen {
+    color: var(--fg-1);
   }
   .c {
     padding: 0 6px;
@@ -441,6 +531,7 @@
     height: 26px;
     display: flex;
     align-items: center;
+    gap: 12px;
     padding: 0 14px;
     border-top: 1px solid var(--line);
     font-size: 11.5px;

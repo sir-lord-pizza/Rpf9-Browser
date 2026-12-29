@@ -1,7 +1,7 @@
 import { app, WASM_URL } from './app.svelte';
-import { patterns } from './glob';
+import { patterns, type Matcher } from './glob';
 import { buildRegex, findMatches } from './match';
-import { isContainer, pathOf, type TreeNode } from './tree';
+import { isContainer, pathOf, type ExtractTarget, type TreeNode } from './tree';
 import type { SearchHit, SearchQuery, SearchTask } from './types';
 
 export interface SearchOptions {
@@ -22,7 +22,7 @@ export interface ResultRow {
   hit?: SearchHit;
 }
 
-const MAX_RESULTS = 20_000;
+const MAX_SHOWN = 20_000;
 
 class Search {
   options = $state<SearchOptions>({
@@ -40,6 +40,7 @@ class Search {
   running = $state(false);
   phase = $state('');
   results = $state.raw<ResultRow[]>([]);
+  found = $state(0);
   total = $state(0);
   done = $state(0);
   bytes = $state(0);
@@ -47,9 +48,10 @@ class Search {
   matches = $state(0);
   started = $state(0);
   elapsed = $state(0);
-  truncated = $state(false);
   error = $state('');
 
+  private all: ResultRow[] = [];
+  private exclude: Matcher = patterns('');
   private workers: Worker[] = [];
   private cancelled = false;
   private timer = 0;
@@ -59,8 +61,9 @@ class Search {
     this.cancelled = false;
     this.error = '';
     const o = $state.snapshot(this.options);
-    if (!o.text) {
-      this.error = 'Type something to search for.';
+    const filtered = !patterns(o.include).empty || !patterns(o.exclude).empty;
+    if (!o.text && !(o.mode === 'names' && filtered)) {
+      this.error = filtered ? 'Type something to search for, or choose "In file names" to list every file that your filters let through.' : 'Type something to search for.';
       return;
     }
     let query: SearchQuery;
@@ -78,8 +81,9 @@ class Search {
     }
     this.running = true;
     this.results = [];
-    this.total = this.done = this.bytes = this.failed = this.matches = 0;
-    this.truncated = false;
+    this.all = [];
+    this.exclude = patterns(o.exclude);
+    this.found = this.total = this.done = this.bytes = this.failed = this.matches = 0;
     this.started = performance.now();
     this.timer = window.setInterval(() => (this.elapsed = performance.now() - this.started), 250);
     try {
@@ -105,7 +109,8 @@ class Search {
       if (n.kind === 'archive' || n.kind === 'store') {
         const top = n === base;
         if (!top && n.row && !o.nested) {
-          if (o.mode === 'names') out.push({ node: n, path: pathOf(n, base.parent) });
+          const path = pathOf(n, base.parent);
+          if (o.mode === 'names' && (include.empty || include.test(path)) && !exclude.test(path)) out.push({ node: n, path });
           return;
         }
         if (!n.children) {
@@ -133,19 +138,13 @@ class Search {
 
   private searchNames(files: ResultRow[], query: SearchQuery) {
     const re = buildRegex(query);
-    const found: ResultRow[] = [];
-    for (const f of files) {
+    this.all = files.filter((f) => {
       re.lastIndex = 0;
-      const hit = re.test(f.path) || (f.node.row ? f.node.row[2].includes(query.text.toLowerCase()) : false);
-      if (hit) found.push(f);
-      if (found.length >= MAX_RESULTS) {
-        this.truncated = true;
-        break;
-      }
-    }
+      return re.test(f.path) || (f.node.row ? f.node.row[2].includes(query.text.toLowerCase()) : false);
+    });
     this.total = this.done = files.length;
-    this.results = found;
-    this.matches = found.length;
+    this.results = this.all.slice(0, MAX_SHOWN);
+    this.found = this.matches = this.all.length;
   }
 
   private async searchContents(files: ResultRow[], query: SearchQuery) {
@@ -157,22 +156,23 @@ class Search {
       else if (f.node.row && f.node.kind === 'file') tasks.push({ id, ref: f.node.ref!, entry: f.node.row[0], path: f.path });
       else this.done++;
     });
-    const found: ResultRow[] = [];
+    const found = this.all;
     let pending = false;
+    const show = () => {
+      this.found = found.length;
+      if (this.results.length < MAX_SHOWN) this.results = found.slice(0, MAX_SHOWN);
+    };
     const flush = () => {
       if (pending) return;
       pending = true;
       requestAnimationFrame(() => {
         pending = false;
-        this.results = found.slice();
+        if (this.all === found) show();
       });
     };
     const add = (row: ResultRow, hit: SearchHit) => {
-      if (found.length >= MAX_RESULTS) {
-        this.truncated = true;
-        return;
-      }
-      found.push({ ...row, hit });
+      // previews of results that are not shown would only take up memory
+      found.push(found.length < MAX_SHOWN ? { ...row, hit } : row);
       this.matches += hit.matches.length;
       flush();
     };
@@ -240,7 +240,23 @@ class Search {
       }
       this.onCancel = () => resolve();
     });
-    this.results = found.slice();
+    show();
+  }
+
+  // a found folder or archive with found files in it stands for those files, not for everything in it
+  target(): ExtractTarget {
+    const partly = new Set<TreeNode>();
+    for (const r of this.all) {
+      if (isContainer(r.node)) continue;
+      for (let c = r.node.parent; c && !partly.has(c); c = c.parent) partly.add(c);
+    }
+    const { exclude } = this;
+    return {
+      name: 'search_results',
+      label: 'the search results',
+      items: this.all.filter((r) => !partly.has(r.node)).map((r) => ({ node: r.node, path: r.path })),
+      skip: exclude.empty ? undefined : (path) => exclude.test(path),
+    };
   }
 
   private onCancel: (() => void) | null = null;

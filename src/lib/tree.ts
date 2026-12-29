@@ -20,6 +20,18 @@ export interface TreeNode {
   unnamed?: boolean;
 }
 
+export interface ExtractItem {
+  node: TreeNode;
+  path: string;
+}
+
+export interface ExtractTarget {
+  name: string;
+  label: string;
+  items: ExtractItem[];
+  skip?: (path: string) => boolean;
+}
+
 let nextId = 1;
 
 export function node(partial: Omit<TreeNode, 'id' | 'children' | 'size'> & Partial<Pick<TreeNode, 'children' | 'size'>>): TreeNode {
