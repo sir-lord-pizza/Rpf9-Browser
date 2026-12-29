@@ -82,7 +82,7 @@ Double click a `.gfx` file, or click it and press **Open the menu**. A big windo
 | Morphs | Shapes that change slowly into another shape. Move the slider to see it happen |
 | Text fields, Fonts | Places for text, and the letters that the game uses |
 
-Clips and morphs can also be saved as a moving picture. Press **GIF or MP4**, then choose the size and the background. A GIF can have a see through background, but no soft edges. An MP4 has the best quality, but always has a background color.
+Clips and morphs can also be saved as a moving picture. Press **GIF or MP4**, then choose the size and the background. A GIF can have a see through background, but no soft edges. An MP4 has the best quality, but always has a background color. Pick green, blue or red if you want to remove the background later in a video program. This is called chroma key, or green screen. Choose a color that is not in the clip itself.
 
 The up and down arrow keys move through the list, the right and left arrow keys open and close a folder, and the space bar plays or pauses. You can drag the edge of the list to make it wider. Scroll to zoom in, and drag to move around. **Search scripts** looks through all the code of the menu at once. **Everything** saves the scripts, pictures, shapes and one picture of each clip in one zip file.
 

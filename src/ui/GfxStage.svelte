@@ -99,7 +99,9 @@
   let exporting = $state(false);
   let format = $state<'gif' | 'mp4'>('gif');
   let factor = $state(1);
-  let behind = $state<'none' | 'black' | 'white'>('none');
+  // the last three are for video programs that can remove one color
+  const COLORS = { Black: '#000000', White: '#ffffff', Green: '#00ff00', Blue: '#0000ff', Red: '#ff0000' };
+  let behind = $state<'none' | keyof typeof COLORS>('none');
   let job = $state<{ done: number; stop: boolean } | null>(null);
   let sizes = $derived(
     exporting && bounds
@@ -118,7 +120,7 @@
   async function saveMoving() {
     const chosen = sizes.find((x) => x.k === factor) ?? sizes.find((x) => x.k === 1)!;
     const [what, frames, one, moving, morphs, file] = [id, total, own, inner, isMorph, `${session.stem}_${id ?? 'screen'}.${format}`];
-    const color = behind === 'none' ? (format === 'mp4' ? '#000' : '') : behind;
+    const color = behind === 'none' ? (format === 'mp4' ? COLORS.Black : '') : COLORS[behind];
     job = { done: 0, stop: false };
     const mine = job;
     playing = false;
@@ -215,9 +217,9 @@
         <progress max={total} value={job.done}></progress>
         <button class="btn small" onclick={stop}>Stop</button>
       {:else}
-        <label>Format <select class="input" bind:value={format}><option value="gif">GIF</option><option value="mp4">MP4</option></select></label>
+        <label>Format <select class="input" bind:value={format} onchange={() => format === 'mp4' && behind === 'Black' && (behind = 'none')}><option value="gif">GIF</option><option value="mp4">MP4</option></select></label>
         <label>Size <select class="input" bind:value={factor}>{#each sizes as s (s.k)}<option value={s.k}>{s.k * 100}%: {s.w}×{s.h}</option>{/each}</select></label>
-        <label>Background <select class="input" bind:value={behind}><option value="none">{format === 'gif' ? 'See through' : 'Black'}</option>{#if format === 'gif'}<option value="black">Black</option>{/if}<option value="white">White</option></select></label>
+        <label>Background <select class="input" bind:value={behind}><option value="none">{format === 'gif' ? 'See through' : 'Black'}</option>{#each Object.keys(COLORS) as c (c)}{#if c !== 'Black' || format === 'gif'}<option value={c}>{c}</option>{/if}{/each}</select></label>
         <span class="muted">{(total / Math.max(1, session.movie.rate || 30)).toFixed(1)} seconds</span>
         <span class="grow"></span>
         <button class="btn small primary" onclick={saveMoving}><Icon name="download" size={13} />Save</button>
