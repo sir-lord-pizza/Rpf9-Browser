@@ -78,12 +78,13 @@ Click a `.zscript` file and you see two buttons. **Code** shows the readable cod
 | `static_1c`, `global_7f0` | A value that belongs to the whole script, and a value that all scripts share |
 | `PED::SOME_NAME(...)` | A native. That is a function of the game itself, for example to create a character or to play a sound |
 | `other_script.f_1a2b(...)` | A call to a function in another script |
+| `String.Concat(...)`, `new Random(...)` | A built-in function of the script system. Most of them have the same names as in .NET, the system behind the language C# |
 | `joaat("picador")` | A hash (a number calculated from a name) whose name is known. A few of these can be random matches |
 
 Good to know:
 
 * The first script that you open takes about 10 to 15 seconds. Scripts use parts of each other, so the page must read all scripts of the archive first. After that, other scripts open almost at once. This uses about 450 MB of memory, until you close the archive or open a script from another one.
-* About 1 in 75 functions cannot be turned into code yet. Those show their instructions, with the reason above them.
+* About 1 in 250 functions cannot be turned into code yet. Those show their instructions, with the reason above them.
 * The names of natives come from a list of the ViceHook project. The list belongs to one version of the game. If your game is another version, the page notices this and shows numbers instead of wrong names. You can switch the list off in the names window.
 * Many native names are found by research and not confirmed, so a name can be wrong.
 * You cannot change a script and put it back.

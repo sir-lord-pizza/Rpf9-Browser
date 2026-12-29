@@ -159,6 +159,13 @@ fn formulas() -> &'static Vec<Option<Vec<(i32, Term)>>> {
 }
 
 fn formula(i: &I) -> Option<i32> {
+    // a global stored from the stack: at least one cell
+    if i.op == 459 {
+        return Some(-cells(i.w(5)).max(1));
+    }
+    if i.op == 138 {
+        return builtin_method(i).map(|m| m.2 as i32 - m.1 as i32);
+    }
     let f = formulas()[i.op].as_ref()?;
     Some(f.iter().map(|(c, t)| c * match *t {
         Term::One => 1,
@@ -169,11 +176,30 @@ fn formula(i: &I) -> Option<i32> {
     }).sum())
 }
 
+/// A method of a built-in type: its name, the cells it takes and gives, and whether it is static.
+type Method = (&'static str, u8, u8, bool);
+
+/// The engine's built-in types by their number. The executable registers them when it starts, with hashes of the names:
+/// joaat for a method, MurmurHash3 for a type. The names are .NET's that have those hashes.
+const BUILTINS: &[(usize, &str, &[Method])] = include!("builtins.in");
+
+fn builtin(ty: usize) -> Option<&'static (usize, &'static str, &'static [Method])> {
+    BUILTINS.binary_search_by_key(&ty, |b| b.0).ok().map(|k| &BUILTINS[k])
+}
+fn builtin_name(ty: usize) -> String {
+    builtin(ty).map_or(format!("builtin{ty}"), |b| b.1.to_string())
+}
+fn method_name(i: &I) -> String {
+    format!("{}.{}", builtin_name(i.b(1)), builtin_method(i).map_or(format!("m{}", i.b(0)), |m| m.0.trim_start_matches('.').to_string()))
+}
+fn builtin_method(i: &I) -> Option<&'static Method> {
+    builtin(i.b(1))?.2.get(i.b(0))
+}
+
 /// Type-sized opcodes: the change for a type of `c` cells.
 fn typed(op: usize, c: i32) -> Option<i32> {
     Some(match op {
         375 => -(1 + c), // a struct stored through an address
-        374 => c - 1,    // a struct loaded through an address
         379 => 0,
         150 => 1 - c, // box
         371 => c - 1, // unbox.any
@@ -293,6 +319,8 @@ pub struct Package<'a> {
     sig: HashMap<(u32, u32), (u8, u8)>,
     sub: HashMap<(u32, u32), Vec<(u32, u32)>>,
     imp: HashMap<(u32, u32), Vec<(u32, u32, u32)>>,
+    /// (program hash, type, virtual slot) -> (argument cells, result cells), as the type's methods state them
+    stated: HashMap<(u32, u32, u16), (u8, u8)>,
     solved: HashMap<Key, i32>,
     /// per entry given to `new`: its program, or why it has none
     slots: Vec<std::result::Result<usize, String>>,
@@ -327,7 +355,7 @@ impl<'a> Package<'a> {
         }
         let names = shown(&paths, &progs.iter().map(|p| p.hash).collect::<Vec<_>>());
         let by_hash = progs.iter().enumerate().map(|(i, p)| (p.hash, i)).collect();
-        Package { progs, names, by_hash, funcs: Vec::new(), sig: HashMap::new(), sub: HashMap::new(), imp: HashMap::new(), solved: HashMap::new(), slots, natives: HashMap::new(), called: HashSet::new(), consts: Consts::default() }
+        Package { progs, names, by_hash, funcs: Vec::new(), sig: HashMap::new(), sub: HashMap::new(), imp: HashMap::new(), stated: HashMap::new(), solved: HashMap::new(), slots, natives: HashMap::new(), called: HashSet::new(), consts: Consts::default() }
     }
 
     /// Names natives by their handler's address. An address means something in one build of the game only: a table
@@ -458,6 +486,15 @@ impl<'a> Package<'a> {
                 if let Some(b) = self.resolve(pi, u32_at(p.d, r + 0x20)) {
                     self.sub.entry(b).or_default().push((p.hash, k as u32));
                 }
+                // its methods: 32 bytes each, +0x12 the virtual slot, +0x14 the result cells, +0x15 the argument cells
+                if let Some(ms) = ptr(u64_at(p.d, r + 0x28)) {
+                    for m in p.d.get(ms..).unwrap_or(&[]).chunks_exact(0x20).take(u32_at(p.d, r + 0x30) as usize) {
+                        let slot = u16::from_le_bytes([m[0x12], m[0x13]]);
+                        if slot != u16::MAX {
+                            self.stated.insert((p.hash, k as u32, slot), (m[0x15], m[0x14] & 0x7F));
+                        }
+                    }
+                }
                 let (im, n) = (u64_at(p.d, r + 0x60), u32_at(p.d, r + 0x80) & 0xFFFF);
                 let Some(im) = ptr(im) else { continue };
                 for j in 0..n as usize {
@@ -536,6 +573,19 @@ impl<'a> Package<'a> {
         (!out.is_empty()).then_some(out)
     }
 
+    /// What the method of a virtual slot takes and gives, as the type or one it comes from states it.
+    fn states(&self, mut ty: (u32, u32), slot: usize) -> Option<(u8, u8)> {
+        for _ in 0..64 {
+            if let Some(s) = self.stated.get(&(ty.0, ty.1, slot as u16)) {
+                return Some(*s);
+            }
+            let q = *self.by_hash.get(&ty.0)?;
+            let p = &self.progs[q];
+            ty = self.resolve(q, u32_at(p.d, p.types + 0x88 * ty.1 as usize + 0x20))?;
+        }
+        None
+    }
+
     /// The result cells every method a virtual call can reach agrees on.
     fn virt_ret(&self, p: usize, tok: u32, slot: usize) -> Option<i32> {
         if let Some((h, i)) = self.resolve(p, tok) {
@@ -544,6 +594,9 @@ impl<'a> Package<'a> {
                     return Some(s.1 as i32);
                 }
             }
+        }
+        if let Some((_, gives)) = self.resolve(p, tok).and_then(|t| self.states(t, slot)) {
+            return Some(gives as i32);
         }
         let ts = self.targets(p, tok, slot)?;
         let mut r = None;
@@ -571,7 +624,7 @@ impl<'a> Package<'a> {
                 (k, -(i.b(0) as i32))
             }
             138 => (Key::Builtin(i.o[0], i.o[1]), 0),
-            367 | 369 | 98 | 459 | 376 => {
+            367 | 369 | 98 | 376 => {
                 let n = (i.len - 2).min(8);
                 let mut b = [0u8; 8];
                 b[..n].copy_from_slice(&i.o[..n]);
@@ -590,7 +643,8 @@ impl<'a> Package<'a> {
                 let (a, r) = *self.sig.get(&(self.module_hash(p, i.b(0))?, t))?;
                 return Some(r as i32 - a as i32);
             }
-            374 | 375 | 379 | 150 | 371 => return typed(i.op, self.type_cells(p, i.d(0))?),
+            374 => return Some(0), // boxed where it is
+            375 | 379 | 150 | 371 => return typed(i.op, self.type_cells(p, i.d(0))?),
             _ => {}
         }
         if let Some(v) = formula(i) {
@@ -692,6 +746,28 @@ impl<'a> Package<'a> {
         Some((open?, hard, votes))
     }
 
+    /// The cells of the value that instruction `i` takes off the stack as one: what comes right before it gave that.
+    fn takes_whole(&self, p: usize, i: &I) -> Option<i32> {
+        Some(match i.op {
+            9 | 23..=30 | 396 | 121..=124 | 159..=164 => 1,
+            10 | 31 => i.b(1) as i32,
+            397 => i.w(2) as i32,
+            491 | 493 => 2,
+            73..=79 | 503 => i.b(0) as i32,
+            415 | 417 => i.w(0) as i32,
+            125 => cells(i.b(2)),
+            // stores through an object, a pointer or an array: the value is on top
+            99..=103 | 107 | 109..=111 | 113..=117 | 148 | 388..=391 => 1,
+            104 | 112 | 118 => cells(i.b(1)),
+            105 | 106 | 119 | 120 => i.b(1) as i32,
+            392 => i.b(0) as i32,
+            439 | 445 => cells(i.w(2)),
+            375 => self.type_cells(p, i.d(0))?,
+            150 => self.type_cells(p, i.d(0))?,
+            _ => return None,
+        })
+    }
+
     fn cases(&self, p: usize, i: &I) -> Option<Vec<usize>> {
         let pr = &self.progs[p];
         let ins = Ins { op: i.op, len: i.len, ops: i.o[..i.len - 2].to_vec() };
@@ -717,10 +793,30 @@ impl<'a> Package<'a> {
         out
     }
 
+    /// The size of an array's element as the instruction after it takes it. Not for calls: one that gives nothing may
+    /// have the same instruction after it, which then takes an older value.
+    fn hints(&self) -> HashMap<Key, i32> {
+        let mut out = first_known();
+        for p in 0..self.progs.len() {
+            for f in 0..self.funcs[p].len() {
+                for w in self.body(p, f).windows(2) {
+                    let (Some(a), Some(b)) = (&w[0], &w[1]) else { continue };
+                    if a.op != 387 {
+                        continue;
+                    }
+                    let (Some(n), Some((k, _))) = (self.takes_whole(p, b), self.key(p, a)) else { continue };
+                    // the array and the index come off
+                    out.insert(k, n - 2);
+                }
+            }
+        }
+        out
+    }
+
     /// vicerpf walks every function each round. Only one with an open shape can say something, and it says the same
     /// until one of its shapes is solved, so only those are walked: a browser has one thread for this.
     fn solve(&mut self) {
-        let mut known = first_known();
+        let mut known = self.hints();
         let mut open = Vec::new();
         for p in 0..self.progs.len() {
             for f in 0..self.funcs[p].len() {
@@ -748,7 +844,11 @@ impl<'a> Package<'a> {
     /// The way vicerpf solves: every function in every round.
     #[cfg(test)]
     fn solve_all(&self) -> HashMap<Key, i32> {
-        let mut known = first_known();
+        self.solve_all_from(self.hints())
+    }
+
+    #[cfg(test)]
+    fn solve_all_from(&self, mut known: HashMap<Key, i32>) -> HashMap<Key, i32> {
         for _ in 0..ROUNDS {
             let found: Vec<_> = self.every().iter().filter_map(|&(p, f)| self.constraints(p, &self.body(p, f), &known)).collect();
             if settle(found.iter(), &mut known).is_empty() {
@@ -829,7 +929,7 @@ impl<'a> Package<'a> {
 
     fn tokname(&self, p: usize, tok: u32) -> String {
         if tok & 0x8000_0000 != 0 {
-            return format!("builtin{}", tok & 0x3FFF_FFFF);
+            return builtin_name((tok & 0x3FFF_FFFF) as usize);
         }
         match self.resolve(p, tok) {
             Some((h, i)) if h == self.progs[p].hash => format!("T{i}"),
@@ -1274,6 +1374,9 @@ fn value_op(op: usize) -> Option<(&'static str, &'static [usize], usize)> {
         480 => ("lerp", &[2, 2, 2], 2),
         334 => ("clamp", &[1, 1, 1], 1),
         335 => ("clamp_un", &[1, 1, 1], 1),
+        477 => ("min", &[2, 2], 2),
+        478 => ("max", &[2, 2], 2),
+        479 => ("clamp", &[2, 2, 2], 2),
         484 => ("vec484", &[2], 2),
         483 => ("dot4", &[2, 2], 1),
         486 => ("dot", &[2, 2], 1),
@@ -1513,7 +1616,7 @@ impl Func<'_, '_> {
                 if ne < 0 {
                     bail!("+0x{:x} {m}: takes {}", i.at, -ne);
                 }
-                s.push(atom(format!("default(builtin{})", b(0))), ne as usize);
+                s.push(atom(format!("default({})", builtin_name(b(0)))), ne as usize);
             }
             53 if s.st.last().is_some_and(|x| x.e.home.is_some()) => {
                 let c = copy(&alone(&s.st[s.st.len() - 1]));
@@ -1550,10 +1653,14 @@ impl Func<'_, '_> {
                 }
             }
             // the pointer b0 cells down becomes what it points at
-            249 | 373 => {
-                let k = s.down(b(if op == 249 { 0 } else { 1 }), &mut tmp)?;
+            249 | 373 | 374 => {
+                let k = s.down(b(match op { 249 => 0, 373 => 1, _ => 4 }), &mut tmp)?;
                 let v = deref(&alone(&s.st[k]), C);
-                let e = if op == 249 { v } else { ex(format!("box<builtin{}>({})", b(0), v.t), 99, v.fx, &[&v]) };
+                let e = match op {
+                    249 => v,
+                    373 => ex(format!("box<{}>({})", builtin_name(b(0)), v.t), 99, v.fx, &[&v]),
+                    _ => ex(format!("box<{}>({})", self.pk.tokname(self.p, i.d(0)), v.t), 99, v.fx, &[&v]),
+                };
                 s.st[k] = Cell { e, k: 0, w: 1 };
             }
             // the address of the top b0 cells: they get a name
@@ -1591,24 +1698,28 @@ impl Func<'_, '_> {
                 let (r, l, n) = (pop!(1), pop!(1), i.w(0));
                 s.push(Rc::new(make(format!("memcmp({}, {}, {n}) == 0", l.t, r.t), 7, l.fx || r.fx, &[&l, &r], &[l.through(0, n), r.through(0, n)])), 1);
             }
-            501 => s.push(load(self.statics(b(0), i.d(1) as usize, false), (Place::Static(b(0), false, i.d(1) as usize), 16)), 2),
+            501 | 504 => {
+                let off = i.d(1) as usize;
+                s.push(load(self.statics(b(0), off, op == 504), (Place::Static(b(0), op == 504, off), 16)), 2);
+            }
             502 => {
                 let v = pop!(2);
                 let off = i.d(1) as usize;
                 store!(format!("{} = {};", self.statics(b(0), off, false), v.t), (Place::Static(b(0), false, off), 16), v);
             }
             459 => {
-                if ne >= 0 {
-                    bail!("+0x{:x} {m}: gives {ne}", i.at);
-                }
                 let v = pop!(-ne as usize);
                 let off = i.d(1) as usize;
                 store!(format!("{} = {};", self.statics(b(0), off, true), v.t), (Place::Static(b(0), true, off), C * -ne as usize), v);
             }
-            473..=475 => {
+            473..=476 => {
                 let r = pop!(2);
                 let l = pop!(2);
-                s.push(binop(&l, ["+", "-", "*"][op - 473], &r), 2);
+                s.push(binop(&l, ["+", "-", "*", "/"][op - 473], &r), 2);
+            }
+            482 => {
+                let (c, b, a) = (pop!(2), pop!(2), pop!(2));
+                s.push(binop(&a, "+", &binop(&b, "*", &c)), 2);
             }
             489 => {
                 let f: Vec<String> = (0..3).map(|k| float(i.d(4 * k))).collect();
@@ -1697,6 +1808,7 @@ impl Func<'_, '_> {
                 let v = pop!(w);
                 store!(format!("{} = {};", self.statics(b(0), off, false), v.t), (Place::Static(b(0), false, off), C * w), v);
             }
+            401 => s.push(address(&method_name(i), None, false, &[]), 1),
             126 => s.push(address(&self.callname(b(0), i.d(1) as usize), None, false, &[]), 1),
             127 => {
                 let o = pop!(1);
@@ -1819,7 +1931,7 @@ impl Func<'_, '_> {
                 let w = cells(i.w(0)) as usize;
                 s.push(deref(&a, C * w), w);
             }
-            374 | 375 | 150 | 371 | 376 => {
+            375 | 150 | 371 | 376 => {
                 let tok = i.d(0);
                 let c = if op == 376 { -ne - 1 } else { self.pk.type_cells(self.p, tok).unwrap_or(1) };
                 if c < 0 {
@@ -1831,10 +1943,6 @@ impl Func<'_, '_> {
                         let v = pop!(c);
                         let a = pop!(1);
                         store!(format!("{} = {};", target_text(&a), v.t), a.through(0, C * c), a, v);
-                    }
-                    374 => {
-                        let a = pop!(1);
-                        s.push(deref(&a, C * c), c);
                     }
                     150 => {
                         let v = pop!(c);
@@ -1922,13 +2030,34 @@ impl Func<'_, '_> {
                 let a = pop!(1);
                 s.stmt(format!("ldstr_idx({}, {});", a.t, ix.t), Effect { call: true, store: None }, &mut tmp);
             }
+            138 if builtin_method(i).is_some() => {
+                let &(name, takes, gives, is_static) = builtin_method(i).unwrap();
+                let args = s.popvals(takes as usize, &mut tmp)?;
+                let t = match args.split_first() {
+                    // on an object, or through the address of a value
+                    Some((this, rest)) if !is_static && name != ".ctor" => {
+                        let this = if this.t.starts_with('&') { ex(target_text(this), 99, false, &[]).at(99) } else { this.at(99) };
+                        format!("{this}.{name}({})", join(rest))
+                    }
+                    _ => format!("{}({})", method_name(i), join(&args)),
+                };
+                self.called(s, t, &args, gives as usize, &mut tmp);
+            }
+            // a new object, or a new value (as many cells as solving finds) from a constructor
+            367 | 369 if builtin_method(i).is_some_and(|m| m.0 == ".ctor" && m.1 > 0) => {
+                let takes = builtin_method(i).unwrap().1 as usize - 1;
+                let gives = usize::try_from(ne + takes as i32).ok().filter(|g| *g > 0);
+                let Some(gives) = gives else { bail!("+0x{:x} {m}: gives {}", i.at, ne + takes as i32) };
+                let args = s.popvals(takes, &mut tmp)?;
+                self.called(s, format!("new {}({})", builtin_name(b(1)), join(&args)), &args, gives, &mut tmp);
+            }
             138 | 367 | 369 => {
                 // a builtin method: what it returns is not in the instruction. Nothing left after it: it returns
                 // nothing. Else one value, unless taking that many cells would split a value of several (an
                 // entity compared with null takes 2 + 2 cells and returns 1).
                 let (pops, pushes) = builtin_shape(&s.st, ne);
                 let args = s.popvals(pops, &mut tmp)?;
-                let name = if op == 138 { format!("builtin{}_m{}", b(1), b(0)) } else { format!("{}_{:02x}{:02x}", m.replace('.', "_"), b(0), b(1)) };
+                let name = if op == 138 { method_name(i) } else { format!("{}_{:02x}{:02x}", m.replace('.', "_"), b(0), b(1)) };
                 self.called(s, format!("{name}({})", join(&args)), &args, pushes, &mut tmp);
             }
             _ => bail!("+0x{:x} {m}: not known what it does", i.at),
@@ -2935,17 +3064,17 @@ pub(crate) mod tests {
         use A::*;
         // two 2-cell values compared by a builtin (4 cells in, 1 out): its value is returned, the values stay whole
         let t = one(&[I(131, vec![0x04]), I(20, vec![0, 2]), I(20, vec![2, 2]), I(138, vec![4, 21]), I(145, vec![])]);
-        assert_eq!(t, "var f_0()  // +0x0\n{\n    return builtin21_m4(local_0, local_2);\n}\n\n");
+        assert_eq!(t, "var f_0()  // +0x0\n{\n    return Guid.op_Equality(local_0, local_2);\n}\n\n");
         // a builtin that leaves the stack empty returns nothing: a statement
-        let t = one(&[I(131, ENTER1.to_vec()), I(2, vec![]), I(138, vec![5, 6]), I(144, vec![])]);
-        assert_eq!(t, "void f_0(arg0)  // +0x0\n{\n    builtin6_m5(arg0);\n    return;\n}\n\n");
+        let t = one(&[I(131, ENTER1.to_vec()), I(2, vec![]), I(138, vec![5, 200]), I(144, vec![])]);
+        assert_eq!(t, "void f_0(arg0)  // +0x0\n{\n    builtin200.m5(arg0);\n    return;\n}\n\n");
     }
 
     #[test]
     fn a_function_with_an_unknown_effect_is_its_listing() {
         use A::*;
         // two builtin method calls: one function cannot tell both effects (one alone it solves from the return)
-        let t = one(&[I(131, ENTER1.to_vec()), I(2, vec![]), I(138, vec![3, 4]), I(138, vec![5, 6]), I(145, vec![])]);
+        let t = one(&[I(131, ENTER1.to_vec()), I(2, vec![]), I(138, vec![3, 200]), I(138, vec![5, 200]), I(145, vec![])]);
         assert!(t.starts_with("// f_0: +0x5 callbuiltin: no known stack effect; its listing:\n//         0  enter"), "{t}");
     }
 
@@ -3167,6 +3296,79 @@ pub(crate) mod tests {
         assert!(t.starts_with("// f_0: ") && t.contains("no known stack effect"), "{t}");
     }
 
+    #[test]
+    fn globals_and_vectors_read_as_the_interpreter_runs_them() {
+        use A::*;
+        let e = || I(131, vec![0x60]);
+        let g = |op: u16, more: &[u8]| I(op, [&[0, 0x34, 0x12, 0, 0][..], more].concat());
+        assert_eq!(body(&[e(), g(504, &[]), I(146, vec![2])]), "return global_1234;\n");
+        assert_eq!(body(&[e(), I(490, vec![0]), g(459, &[16, 0]), I(144, vec![])]), "global_1234 = arg0;\nreturn;\n");
+        assert_eq!(body(&[e(), I(2, vec![]), g(459, &[0, 0]), I(144, vec![])]), "global_1234 = arg0;\nreturn;\n");
+        let v = || [I(490, vec![0]), I(490, vec![2]), I(490, vec![4])];
+        let three = |op: u16| body(&std::iter::once(e()).chain(v()).chain([I(op, vec![]), I(146, vec![2])]).collect::<Vec<_>>());
+        assert_eq!(three(482), "return arg0 + arg2 * arg4;\n");
+        assert_eq!(three(479), "return clamp(arg0, arg2, arg4);\n");
+        let two = |op: u16| body(&[e(), I(490, vec![0]), I(490, vec![2]), I(op, vec![]), I(146, vec![2])]);
+        assert_eq!((two(476), two(477), two(478)), ("return arg0 / arg2;\n".into(), "return min(arg0, arg2);\n".into(), "return max(arg0, arg2);\n".into()));
+        assert_eq!(body(&[e(), I(401, vec![4, 21]), I(145, vec![])]), "return &Guid.op_Equality;\n");
+    }
+
+    #[test]
+    fn built_in_methods_have_their_names_and_counts() {
+        use A::*;
+        let n = |ty: &str, m: &str, takes: u8| { let b = BUILTINS.iter().find(|b| b.1 == ty).unwrap(); (b.2.iter().position(|x| x.0 == m && x.1 == takes).unwrap() as u8, b.0 as u8) };
+        let call = |ty: &str, m: &str, takes: u8| { let (m, t) = n(ty, m, takes); I(138, vec![m, t]) };
+        let e = || I(131, vec![0x32]);
+        assert_eq!(body(&[e(), I(2, vec![]), I(3, vec![]), call("String", "Concat", 2), I(145, vec![])]), "return String.Concat(arg0, arg1);\n");
+        assert_eq!(body(&[e(), I(2, vec![]), I(3, vec![]), call("Object", "Finalize", 1), I(145, vec![])]), "arg1.Finalize();\nreturn arg0;\n");
+        // through the address of a local, and a local by itself
+        assert_eq!(body(&[e(), I(22, vec![0]), call("Int32", "ToString", 1), I(145, vec![])]), "return local_0.ToString();\n");
+        let (m, t) = n("Random", ".ctor", 2);
+        assert_eq!(body(&[e(), I(2, vec![]), I(367, vec![m, t]), I(145, vec![])]), "return new Random(arg0);\n");
+        assert!(BUILTINS.windows(2).all(|w| w[0].0 < w[1].0), "they are looked up by number");
+    }
+
+    /// `op374` boxes what a pointer down the stack points at, and leaves the rest.
+    #[test]
+    fn a_value_is_boxed_where_it_is() {
+        use A::*;
+        let t = body(&[I(131, vec![0x30]), I(2, vec![]), I(3, vec![]), I(4, vec![]), I(374, vec![0, 0, 0, 0x80, 2]), native(3, 0), I(144, vec![])]);
+        assert_eq!(t, "NS::SET_THING(arg0, box<Object>(*arg1), arg2);\nreturn;\n");
+    }
+
+    /// A type states what its methods take and give, also for one no code is there for (the engine has it).
+    #[test]
+    fn a_virtual_call_takes_its_counts_from_the_types_methods() {
+        use A::*;
+        // two calls of unknown results in one function: nothing could be solved from it
+        let call = |slot: u8| I(136, vec![1, 1, 0, slot]);
+        let code = asm(&[I(131, vec![0x10]), I(2, vec![]), call(0), I(2, vec![]), call(1), I(144, vec![])]);
+        let mut d = program(1, code, &[]);
+        let types = d.len();
+        d.resize(types + 0x88 * 2 + 0x20 * 2, 0);
+        let put = |d: &mut Vec<u8>, at: usize, b: &[u8]| d[at..at + b.len()].copy_from_slice(b);
+        put(&mut d, 0x2C, &2u32.to_le_bytes());
+        put(&mut d, 0x30, &(BASE + types as u64).to_le_bytes());
+        let methods = types + 0x88 * 2;
+        // type 0 has the methods, type 1 comes from it
+        for (k, base) in [(0, u32::MAX), (1, 0u32)] {
+            put(&mut d, types + 0x88 * k + 0x20, &base.to_le_bytes());
+        }
+        put(&mut d, types + 0x28, &(BASE + methods as u64).to_le_bytes());
+        put(&mut d, types + 0x30, &2u32.to_le_bytes());
+        for (slot, gives) in [(0u16, 1u8), (1, 0)] {
+            let m = methods + 0x20 * slot as usize;
+            put(&mut d, m + 4, &u32::MAX.to_le_bytes());
+            put(&mut d, m + 0x12, &slot.to_le_bytes());
+            put(&mut d, m + 0x14, &[gives | 0x80, 1]);
+        }
+        let t = text(&[("t.zscript".to_string(), d.clone())], 0);
+        assert!(t.ends_with("{\n    t1 = arg0->T1_v0();\n    arg0->T1_v1();\n    return;\n}\n\n") || t.contains("arg0->T1_v0();\n    arg0->T1_v1();\n    return;"), "{t}");
+        // a count of methods past the end of the file does no harm
+        put(&mut d, types + 0x30, &u32::MAX.to_le_bytes());
+        text(&[("t.zscript".to_string(), d)], 0);
+    }
+
     /// Solving only what can change gives what solving everything gives: here a virtual call's result needs two rounds.
     #[test]
     fn the_short_way_to_solve_gives_the_same() {
@@ -3175,13 +3377,13 @@ pub(crate) mod tests {
         let progs = [
             ("a.zscript".to_string(), program(1, asm(&[I(131, ENTER1.to_vec()), I(2, vec![]), v(3, 4), I(145, vec![])]), &[])),
             ("b.zscript".to_string(), program(2, asm(&[I(131, ENTER1.to_vec()), I(2, vec![]), v(3, 4), v(5, 6), I(145, vec![])]), &[])),
-            ("c.zscript".to_string(), program(3, asm(&[I(131, ENTER1.to_vec()), I(2, vec![]), I(138, vec![3, 4]), I(138, vec![5, 6]), I(145, vec![])]), &[])),
+            ("c.zscript".to_string(), program(3, asm(&[I(131, ENTER1.to_vec()), I(2, vec![]), I(138, vec![3, 200]), I(138, vec![5, 200]), I(145, vec![])]), &[])),
             ("d.zscript".to_string(), program(4, asm(&[I(131, ENTER1.to_vec()), I(2, vec![]), I(145, vec![])]), &[])),
         ];
         let pk = Package::new(&progs);
         assert_eq!(pk.solved, pk.solve_all());
         assert_eq!(pk.solved.get(&Key::VirtBuiltin(5, 6)), Some(&1), "{:?}", pk.solved);
-        assert!(!pk.solved.contains_key(&Key::Builtin(3, 4)));
+        assert!(!pk.solved.contains_key(&Key::Builtin(3, 200)));
     }
 
     /// With VICERPF_GAME_DIR: every function of the story package decompiles or is a listing for a stack effect not
@@ -3211,8 +3413,9 @@ pub(crate) mod tests {
         println!("{n} functions, {done} as code ({gotos} with a goto), {} as listings", n - done);
         let mut why: BTreeMap<String, usize> = BTreeMap::new();
         for e in results.iter().filter_map(|r| r.as_ref().err()) {
-            let e = e.split_once(' ').filter(|x| x.0.starts_with("+0x")).map_or(e.as_str(), |x| x.1);
-            *why.entry(e.split(['(', ':']).next().unwrap_or(e).trim().to_string()).or_default() += 1;
+            // without its numbers: an address makes every one of them look like a reason of its own
+            let words: Vec<&str> = e.split([' ', '(', ':']).filter(|w| !w.is_empty() && !w.starts_with(|c: char| c == '+' || c.is_ascii_digit())).collect();
+            *why.entry(words.join(" ")).or_default() += 1;
         }
         let mut why: Vec<_> = why.into_iter().collect();
         why.sort_by_key(|x| std::cmp::Reverse(x.1));
@@ -3226,6 +3429,67 @@ pub(crate) mod tests {
         println!("solved by kind: {kinds:?}");
         assert!(n >= 569_893, "{n} functions");
         assert!(n - done <= 7_800, "{} listings", n - done);
+    }
+
+    /// Where solving finds an element's size without the instruction after it, that instruction says the same.
+    #[test]
+    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -p rpfscript -- --ignored --nocapture"]
+    fn the_next_instruction_takes_the_whole_element() {
+        let Some(progs) = crate::tests::story() else { return };
+        let mut pk = Package::parse(&progs);
+        pk.index();
+        let hints = pk.hints();
+        pk.solved = pk.solve_all_from(first_known());
+        let (mut same, mut other) = (0, Vec::new());
+        for (k, v) in &hints {
+            match pk.solved.get(k) {
+                Some(x) if matches!(k, Key::Elem(..)) => if x == v { same += 1 } else { other.push((k, x, v)) },
+                _ => {}
+            }
+        }
+        println!("elements: {same} of {} hints known without them and the same, not: {other:?}", hints.len());
+        assert!(same > 1000 && other.is_empty());
+    }
+
+    /// What the types state of their virtual methods is what solving finds without it, and what the calls pass.
+    #[test]
+    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -p rpfscript -- --ignored --nocapture"]
+    fn the_types_state_what_solving_finds() {
+        let Some(progs) = crate::tests::story() else { return };
+        let mut pk = Package::parse(&progs);
+        pk.index();
+        let stated = std::mem::take(&mut pk.stated);
+        pk.solve();
+        let solved: Vec<_> = pk.solved.iter().filter_map(|(k, v)| match k { Key::Virt(h, t, s) => Some(((*h, *t), *s, *v)), _ => None }).collect();
+        pk.stated = stated;
+        let (mut same, mut other, mut silent) = (BTreeMap::<i32, usize>::new(), Vec::new(), 0);
+        for (t, slot, v) in solved {
+            match pk.states(t, slot as usize) {
+                Some((_, gives)) if gives as i32 == v => *same.entry(v).or_default() += 1,
+                Some(x) => other.push((t, slot, v, x)),
+                None => silent += 1,
+            }
+        }
+        println!("stated as solved, by result cells: {same:?}; not: {} {:x?}; not stated: {silent}", other.len(), &other[..other.len().min(6)]);
+        let (mut right, mut wrong, mut open) = (0, 0, BTreeMap::<String, usize>::new());
+        for (p, f) in pk.every() {
+            for i in pk.body(p, f).iter().flatten().filter(|i| (135..=137).contains(&i.op)) {
+                let (tok, slot) = vtok(i);
+                match pk.resolve(p, tok).and_then(|t| pk.states(t, slot)) {
+                    Some((takes, _)) if takes as usize == i.b(0) => right += 1,
+                    Some(_) => wrong += 1,
+                    None if pk.virt_ret(p, tok, slot).is_none() => {
+                        let base = pk.resolve(p, tok).map(|(h, t)| { let q = &pk.progs[pk.by_hash[&h]]; u32_at(q.d, q.types + 0x88 * t as usize + 0x20) });
+                        *open.entry(format!("op{} type {:?} base {base:x?} slot {slot}", i.op, tok >> 31)).or_default() += 1;
+                    }
+                    None => {}
+                }
+            }
+        }
+        let mut open: Vec<_> = open.into_iter().collect();
+        open.sort_by_key(|x| std::cmp::Reverse(x.1));
+        println!("arguments at calls: {right} as stated, {wrong} not; not stated and open: {:?}", &open[..open.len().min(12)]);
+        assert!(other.len() * 50 < same.values().sum::<usize>() && wrong * 1000 < right);
     }
 
     #[test]
@@ -3264,7 +3528,7 @@ pub(crate) mod tests {
         assert_eq!(pk.program(headerdata, Some(0xCC66D)).unwrap(), "var f_cc66d(arg0, arg1)  // +0xcc66d
 {
     initobj(&local_0, 16);
-    if (builtin21_m4(arg0, local_0)) {
+    if (Guid.op_Equality(arg0, local_0)) {
         return 0;
     }
     return native_3c07510(arg0);

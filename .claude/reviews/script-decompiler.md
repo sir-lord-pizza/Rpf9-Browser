@@ -32,6 +32,18 @@ Found by the reviewer that confirmed the fixes, and fixed:
 * The export could read an archive twice when nested archives were in between. It now goes archive by archive.
 * The export did not say when native names were missing. It is in the final message now.
 
+## After the first commit
+
+The user found many listings, mostly in `script.rpf`. Causes and fixes:
+
+* `op504`, `op459`, `op401` and the vector instructions had no known meaning. They were read from the interpreter.
+* Built-in methods: the executable registers their argument and result counts, with hashes of .NET names. `builtins.in` has them. This also gives real names.
+* Virtual calls: each type states the counts of its methods. Compared with solving: 220 the same, 0 different. Arguments at 120,999 calls: all the same.
+* Elements of struct arrays: the next instruction takes the whole element, so it says the size. Not used for calls, because one that gives nothing can have the same instruction after it.
+* `op374` boxes a value where it is on the stack. Upstream read it as loading a struct.
+
+Listings in the story package went from 7,712 to 2,134.
+
 ## Risk
 
 None open.
@@ -42,5 +54,5 @@ None of the ten findings.
 
 ## Known limits, not bugs
 
-* For builtin method calls (`builtin21_m4`), the script does not say how many values they take. The text uses the most likely split.
+* An element of an array of structs (`ldelem.n`) does not say its size. Where nothing around it says so either, the function is a listing.
 * When a function takes the address of a local, everything after that local counts as changeable, because its size is not known. This can give a temporary that is not needed.
