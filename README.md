@@ -171,6 +171,15 @@ Click a `.zscript` file and you see two buttons. **Code** shows the readable cod
 | `joaat("picador")` | A hash (a number calculated from a name) whose name is known. A few of these can be random matches |
 | `618968385 /* "Stranger" */` | The hash of a text that players see, with the English text next to it. Long texts are cut off. You only get these when `data.rpf` is open too, and for the texts of the story also `story000.rpf`. The easy way is to open the whole game folder |
 
+**Links.** Hold Ctrl and move your mouse over the code: names that you can follow get a line under them. Click one to go to where it comes from.
+
+* A function: the place where it starts, also when it is in another script.
+* An argument: the top of its function.
+* A local value: the first place in the function where it gets a value.
+* A static value: the places in the script that give it a value. When there is more than one, you get a list.
+
+The button **Back**, or Alt with the left arrow key, brings you back. You can switch the links off with the box **Links** above the code.
+
 Good to know:
 
 * The first script that you open takes about 10 to 15 seconds. Scripts use parts of each other, so the page must read all scripts of the archive first. After that, other scripts open almost at once. This uses about 450 MB of memory, until you close the archive or open a script from another one.

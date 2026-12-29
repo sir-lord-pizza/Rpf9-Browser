@@ -3,7 +3,7 @@ import type { NativesResult, ScriptInfo } from './engine';
 import { gameTexts } from './gametexts';
 import { fetchSource, sources, type ScriptNames } from './namesources';
 import { Client, FatalError } from './rpc';
-import { entryName, type TreeNode } from './tree';
+import { entryName, walk, type TreeNode } from './tree';
 import { refKey, type EntryRow } from './types';
 import { startWorker, wasmModule } from './workers';
 
@@ -25,6 +25,8 @@ interface Session {
   node: TreeNode;
   client: Client;
   places: Map<number, number>;
+  // the name of each script in the code of the others, with its entry
+  shown: Map<string, number>;
   errors: Map<number, string>;
   notice: string;
   ready: Promise<void>;
@@ -86,6 +88,21 @@ export class Scripts {
     }
   }
 
+  // the script with this name in the code of another one
+  named(from: TreeNode, name: string): TreeNode | null {
+    const entry = this.session?.shown.get(name);
+    if (entry === undefined || from.disk) return null;
+    let archive = from.parent;
+    while (archive && archive.kind === 'dir') archive = archive.parent;
+    let found: TreeNode | null = null;
+    if (archive) walk(archive, (n) => (found || (n !== archive && n.kind === 'archive') ? false : void (n.row?.[0] === entry && n.kind === 'file' && (found = n))));
+    return found;
+  }
+
+  knows(name: string): boolean {
+    return !!this.session?.shown.has(name);
+  }
+
   stop() {
     this.turn++;
     if (this.session) this.drop(this.session, new Error('The script reader was stopped.'));
@@ -107,7 +124,7 @@ export class Scripts {
     if (known?.key === key && (!known.done || known.places.has(entryOf(n)))) return known;
     if (this.session) this.drop(this.session, new Error('Another script was opened.'));
     const client = new Client(startWorker('script'));
-    const s: Session = { key, node: n, client, places: new Map(), errors: new Map(), notice: '', ready: Promise.resolve(), done: false, last: Promise.resolve() };
+    const s: Session = { key, node: n, client, places: new Map(), shown: new Map(), errors: new Map(), notice: '', ready: Promise.resolve(), done: false, last: Promise.resolve() };
     client.worker.addEventListener('error', (e) => this.drop(s, new Error(e.message || 'The script reader stopped.')));
     s.ready = this.prepare(s, n).catch((e) => {
       this.drop(s, e as Error);
@@ -144,6 +161,8 @@ export class Scripts {
     }
     this.say(s, s.places.size > 1 ? 'Connecting the scripts, this takes a moment' : 'Reading the script');
     const info = await s.client.call<ScriptInfo>('finish');
+    const shown = await s.client.call<(string | null)[]>('shown');
+    for (const [entry, i] of s.places) if (shown[i]) s.shown.set(shown[i], entry);
     this.say(s, 'Loading the names for scripts');
     s.notice = await this.nameAll(s, await lists, info.called > 0);
     s.done = true;

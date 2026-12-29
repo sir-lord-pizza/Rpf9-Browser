@@ -8,7 +8,7 @@ import type { VideoInfo } from './engine';
 import { detect, fetchSource, sources, type Format } from './namesources';
 import { gunzipIfNeeded, storage } from './storage';
 import { fillArchive, fillStore, isContainer, node, walk, type ExtractTarget, type TreeNode } from './tree';
-import type { CodePlace, ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
+import type { CodePlace, ExactPlace, ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
 
 const EXE_NAMES = ['game_scarlett_master.exe'];
 
@@ -81,7 +81,7 @@ class App {
   extractTarget = $state.raw<ExtractTarget | null>(null);
   // the menu (.gfx) that is open in its own window
   menu = $state.raw<TreeNode | null>(null);
-  jumpTo = $state.raw<{ node: TreeNode; line: number; column: number; length: number; find?: { texts: string[]; nth: number }; code?: CodePlace } | null>(null);
+  jumpTo = $state.raw<{ node: TreeNode; line: number; column: number; length: number; find?: { texts: string[]; nth: number }; code?: CodePlace; exact?: ExactPlace } | null>(null);
 
   readonly files = new Map<number, { blob: Blob; name: string }>();
   private client!: Client;
@@ -579,6 +579,22 @@ class App {
     return null;
   }
 
+  // a place in the code of a script: a position in the text, or the start of a function
+  openAt(n: TreeNode, exact: ExactPlace) {
+    if (n !== this.file) this.show(n);
+    this.jumpTo = { node: n, line: 1, column: 1, length: 0, exact };
+  }
+
+  private show(n: TreeNode) {
+    if (n.parent) {
+      this.dir = n.parent;
+      const set = new Set(this.expanded);
+      for (let c: TreeNode | null = n.parent; c; c = c.parent) set.add(c.id);
+      this.expanded = set;
+    } else this.dir = null;
+    this.file = n;
+  }
+
   async namesOf(hashes: number[]): Promise<string[]> {
     return Object.values(await this.call<Record<string, string>>('hashNames', { list: hashes }));
   }
@@ -587,13 +603,7 @@ class App {
   async openSearchResult(n: TreeNode, line: number, column: number, length: number, hash = '', nth = 0, code?: CodePlace) {
     const h = hashText(hash || code?.text || '');
     const names = h?.size === 4 ? await this.namesOf(h.values.map(Number)) : [];
-    if (n.parent) {
-      this.dir = n.parent;
-      const set = new Set(this.expanded);
-      for (let c: TreeNode | null = n.parent; c; c = c.parent) set.add(c.id);
-      this.expanded = set;
-    } else this.dir = null;
-    this.file = n;
+    this.show(n);
     this.jumpTo = line > 0 ? { node: n, line, column, length, code, find: hash || code ? { texts: [hash || code!.text, ...names], nth } : undefined } : null;
   }
 }

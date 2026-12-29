@@ -120,6 +120,8 @@ export interface ScriptFound {
   does: string;
 }
 
+export type ExactPlace = { pos: number } | { fn: number } | { value: string };
+
 export interface CodePlace {
   at: number;
   text: string;

@@ -14,21 +14,28 @@
   import { standardSQL } from '@codemirror/legacy-modes/mode/sql';
   import { yaml } from '@codemirror/legacy-modes/mode/yaml';
   import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-  import { EditorSelection, EditorState, type Extension } from '@codemirror/state';
+  import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state';
   import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
   import { tags as t } from '@lezer/highlight';
   import { onDestroy } from 'svelte';
   import { app } from '../lib/app.svelte';
+  import { codeBack } from '../lib/codeback.svelte';
+  import { codeLinks, functionPlace, valuePlaces, type Link } from '../lib/codelinks';
   import { findPanel } from '../lib/findpanel';
   import { languageOf } from '../lib/kinds';
+  import { scripts } from '../lib/scripts.svelte';
   import type { TreeNode } from '../lib/tree';
 
-  let { data, node, lang: forced = '' }: { data: Uint8Array; node: TreeNode; lang?: string } = $props();
+  let { data, node, lang: forced = '', links = false }: { data: Uint8Array; node: TreeNode; lang?: string; links?: boolean } = $props();
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
   let wrap = $state(localStorage.getItem('wrapLines') === '1');
   let lang = $state('plain');
+  let linksOn = $state(localStorage.getItem('codeLinks') !== '0');
+  let choices = $state.raw<{ x: number; y: number; name: string; from: number; list: { pos: number; line: number; text: string }[] } | null>(null);
+  const wrapping = new Compartment();
+  const linking = new Compartment();
 
   const style = HighlightStyle.define([
     { tag: [t.tagName, t.keyword], color: '#ff79b4' },
@@ -58,6 +65,7 @@
       '.find-status': { fontWeight: '600', fontVariantNumeric: 'tabular-nums' },
       '.find-status.none': { color: 'var(--red)' },
       '.find-gap': { flex: '1' },
+      '.cm-link, .cm-link *': { textDecoration: 'underline', color: 'var(--accent-2) !important', cursor: 'pointer' },
       '.cm-foldGutter span': { color: 'var(--fg-3)' },
       '.cm-cursor': { borderLeftColor: 'var(--accent)' },
     },
@@ -104,7 +112,8 @@
           syntaxHighlighting(style),
           theme,
           language(lang),
-          wrap ? EditorView.lineWrapping : [],
+          wrapping.of(wrap ? EditorView.lineWrapping : []),
+          linking.of(linkExtension()),
         ],
       }),
     });
@@ -139,6 +148,13 @@
     let line = doc.line(Math.min(j.line, doc.lines));
     let from = Math.min(line.from + j.column - 1, line.to);
     let { length } = j;
+    if (j.exact) {
+      const x = j.exact;
+      const place = 'pos' in x ? x.pos : 'fn' in x ? functionPlace(doc.toString(), x.fn) : (valuePlaces(doc.toString(), x.value, 0)[0] ?? -1);
+      if (place < 0) app.toast('info', `${'value' in x ? 'This value' : 'This function'} is not in the code of this script.`);
+      from = Math.min(Math.max(place, 0), doc.length);
+      line = doc.lineAt(from);
+    }
     if (j.find) {
       let text = doc.toString().toLowerCase();
       let skip = j.find.nth;
@@ -175,19 +191,80 @@
   function toggleWrap() {
     wrap = !wrap;
     localStorage.setItem('wrapLines', wrap ? '1' : '0');
-    build(view?.state.doc.toString() ?? decode());
+    view?.dispatch({ effects: wrapping.reconfigure(wrap ? EditorView.lineWrapping : []) });
+  }
+
+  function linkExtension(): Extension {
+    return links && linksOn ? codeLinks((name) => scripts.knows(name), follow) : [];
+  }
+
+  function toggleLinks() {
+    linksOn = !linksOn;
+    localStorage.setItem('codeLinks', linksOn ? '1' : '0');
+    choices = null;
+    view?.dispatch({ effects: linking.reconfigure(linkExtension()) });
+  }
+
+  function follow(link: Link, pos: number, e: MouseEvent) {
+    choices = null;
+    if (link.kind === 'function' || link.script) {
+      const target = link.script ? scripts.named(node, link.script) : node;
+      if (!target) return app.toast('info', `The script "${link.script}" is not in this archive.`);
+      codeBack.leave(node, pos);
+      return app.openAt(target, link.kind === 'function' ? { fn: link.at } : { value: link.name });
+    }
+    const { doc } = view!.state;
+    const places = valuePlaces(doc.toString(), link.name, pos).filter((x) => x !== link.from);
+    if (!places.length) return app.toast('info', `This is the only place that shows where ${link.name} comes from.`);
+    if (places.length === 1) return goTo(pos, places[0]);
+    const list = places.map((at) => {
+      const line = doc.lineAt(at);
+      return { pos: at, line: line.number, text: line.text.trim().slice(0, 160) };
+    });
+    choices = { x: Math.min(e.clientX, innerWidth - 520), y: Math.min(e.clientY + 14, innerHeight - 320), name: link.name, from: pos, list };
+  }
+
+  function goTo(from: number, to: number) {
+    choices = null;
+    codeBack.leave(node, from);
+    app.openAt(node, { pos: to });
+  }
+
+  function keydown(e: KeyboardEvent) {
+    if (choices && e.key === 'Escape') {
+      choices = null;
+      e.preventDefault();
+      e.stopPropagation();
+    } else if (links && linksOn && e.altKey && e.key === 'ArrowLeft' && codeBack.places.length) {
+      e.preventDefault();
+      codeBack.go();
+    }
   }
 </script>
+
+<svelte:window onkeydowncapture={keydown} />
 
 <div class="text">
   <div class="bar">
     <span class="badge accent">{lang === 'plain' ? 'Text' : lang.toUpperCase()}</span>
+    {#if links && linksOn && codeBack.places.length}<button class="btn small" onclick={() => codeBack.go()} title="Back to where you followed a link (Alt+Left)">Back</button>{/if}
     <span class="muted">Press <kbd>Ctrl</kbd>+<kbd>F</kbd> in the text to search it</span>
     <span class="grow"></span>
+    {#if links}<label class="check" title="Hold Ctrl and click a function or a value to go to where it comes from"><input type="checkbox" checked={linksOn} onchange={toggleLinks} />Links</label>{/if}
     <label class="check"><input type="checkbox" checked={wrap} onchange={toggleWrap} />Wrap lines</label>
   </div>
   <div class="cm" bind:this={host}></div>
 </div>
+
+{#if choices}
+  <div class="behind" role="presentation" onclick={() => (choices = null)}></div>
+  <div class="choices" style="left:{choices.x}px; top:{choices.y}px">
+    <div class="muted">Places that give {choices.name} a value</div>
+    {#each choices.list as c (c.pos)}
+      <button onclick={() => goTo(choices!.from, c.pos)}><span class="ln">{c.line}</span><code>{c.text}</code></button>
+    {/each}
+  </div>
+{/if}
 
 <style>
   .text {
@@ -203,6 +280,51 @@
     padding: 6px 12px;
     border-bottom: 1px solid var(--line);
     font-size: 12px;
+  }
+  .behind {
+    position: fixed;
+    inset: 0;
+    z-index: 48;
+  }
+  .choices {
+    position: fixed;
+    z-index: 49;
+    width: 500px;
+    max-height: 300px;
+    overflow: auto;
+    padding: 6px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    background: var(--bg-2);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+    font-size: 12px;
+  }
+  .choices .muted {
+    padding: 4px 8px;
+  }
+  .choices button {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    text-align: left;
+  }
+  .choices button:hover {
+    background: var(--hover);
+  }
+  .choices .ln {
+    min-width: 48px;
+    text-align: right;
+    color: var(--fg-3);
+  }
+  .choices code {
+    font-family: var(--mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .grow {
     flex: 1;

@@ -73,7 +73,7 @@
   {#if tab === 'asm'}
     <TextView data={listing.data} {node} lang="asm" />
   {:else if code}
-    <TextView data={code} {node} lang="c" />
+    <TextView data={code} {node} lang="c" links />
   {:else if error}
     <div class="blank">
       <Icon name="alert" size={24} />

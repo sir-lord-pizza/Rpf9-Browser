@@ -498,6 +498,11 @@ impl<'a> Package<'a> {
         self.called.len()
     }
 
+    /// The name that each entry given to `new` has in the text; None for one that could not be read.
+    pub fn shown_names(&self) -> Vec<Option<&str>> {
+        self.slots.iter().map(|s| s.as_ref().ok().map(|&p| self.names[p].as_str())).collect()
+    }
+
     /// How many programs could be read.
     pub fn programs(&self) -> usize {
         self.progs.len()

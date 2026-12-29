@@ -935,6 +935,12 @@ pub unsafe extern "C" fn script_names(p: *const u8, len: u32) -> u32 {
     finish_json(package(|pk| Ok(json!(pk.add_names(&list)))))
 }
 
+/// The name of each script in the text of the others, in the order they were added.
+#[no_mangle]
+pub extern "C" fn script_shown() -> u32 {
+    finish_json(package(|pk| Ok(json!(pk.shown_names()))))
+}
+
 #[no_mangle]
 pub extern "C" fn script_constants(i: u32) -> u32 {
     finish_json(package(|pk| Ok(json!(pk.constants(i as usize)?))))

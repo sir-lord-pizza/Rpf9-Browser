@@ -49,6 +49,7 @@ interface Exports {
   script_finish(): number;
   script_natives(p: number, len: number): number;
   script_names(p: number, len: number): number;
+  script_shown(): number;
   script_constants(i: number): number;
   script_text(i: number, names: number, len: number, texts: number, textsLen: number): number;
   load_texts(h: number): number;
@@ -344,6 +345,10 @@ export class Engine {
 
   scriptNames(list: Uint8Array): number {
     return this.json(this.w.script_names(...this.put(list)));
+  }
+
+  scriptShown(): (string | null)[] {
+    return this.json(this.w.script_shown());
   }
 
   scriptConstants(i: number): number[] {
