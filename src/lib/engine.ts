@@ -41,6 +41,12 @@ interface Exports {
   bink_frame_yuv(id: number, n: number, limited: number): number;
   bink_audio(id: number, track: number): number;
   bink_close(id: number): void;
+  script_add(h: number, i: number, name: number, nameLen: number): number;
+  script_add_bytes(p: number, len: number, name: number, nameLen: number): number;
+  script_finish(p: number, len: number): number;
+  script_constants(i: number): number;
+  script_text(i: number, names: number, len: number): number;
+  hash_names(p: number, len: number): number;
 }
 
 export interface VideoInfo {
@@ -54,6 +60,12 @@ export interface VideoInfo {
   keyframes: number;
   alpha: boolean;
   audio: { rate: number; channels: number; supported: boolean }[];
+}
+
+export interface ScriptInfo {
+  programs: number;
+  called: number;
+  natives: 'named' | 'none' | 'invalid' | 'other';
 }
 
 export interface Rgba {
@@ -276,6 +288,35 @@ export class Engine {
 
   videoClose(id: number) {
     this.w.bink_close(id);
+  }
+
+  private putText(s: string): [number, number] {
+    return this.put(new TextEncoder().encode(s));
+  }
+
+  scriptAdd(h: number, i: number, name: string) {
+    this.json(this.w.script_add(h, i, ...this.putText(name)));
+  }
+
+  scriptAddBytes(b: Uint8Array, name: string) {
+    const [p, l] = this.put(b);
+    this.json(this.w.script_add_bytes(p, l, ...this.putText(name)));
+  }
+
+  scriptFinish(natives: Uint8Array): ScriptInfo {
+    return this.json(this.w.script_finish(...this.put(natives)));
+  }
+
+  scriptConstants(i: number): number[] {
+    return this.json(this.w.script_constants(i));
+  }
+
+  scriptText(i: number, names: Record<string, string>): Uint8Array {
+    return this.buf(this.w.script_text(i, ...this.putText(JSON.stringify(names))));
+  }
+
+  hashNames(list: number[]): Record<string, string> {
+    return this.json(this.w.hash_names(...this.putText(JSON.stringify(list))));
   }
 }
 

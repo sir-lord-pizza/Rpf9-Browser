@@ -18,6 +18,7 @@ export interface NameSource {
   size: string;
   custom?: boolean;
   unconfirmed?: boolean;
+  kind?: 'natives';
 }
 
 const RAW = 'https://raw.githubusercontent.com';
@@ -104,6 +105,16 @@ export const BUILTIN: NameSource[] = [
     urls: [...'0123456789abcdef'].map((x) => `${RAW}/NotHGM/gta6-hash-database/main/data/community/hashes_${x}.tsv`),
     format: Format.Table,
     size: '87 MB',
+  },
+  {
+    id: 'vicehook-natives',
+    label: 'ViceHook: native names',
+    description: 'Names of natives, the functions of the game that scripts call. Only downloaded when you open a script.',
+    homepage: 'https://github.com/0x000NULL/vicehook',
+    urls: [`${RAW}/0x000NULL/vicehook/main/data/natives-1794606036.json`],
+    format: Format.Json,
+    size: '1.2 MB',
+    kind: 'natives',
   },
 ];
 

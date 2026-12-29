@@ -1,0 +1,163 @@
+import { app, WASM_URL } from './app.svelte';
+import type { ScriptInfo } from './engine';
+import { fetchSource, sources } from './namesources';
+import { Client, FatalError } from './rpc';
+import { entryName, type TreeNode } from './tree';
+import { refKey, type EntryRow } from './types';
+
+const SCRIPT = 89;
+
+export function isScript(n: TreeNode): boolean {
+  return n.disk ? n.name.toLowerCase().endsWith('.zscript') : n.row?.[4] === SCRIPT && !n.row[14];
+}
+
+interface Session {
+  key: string;
+  node: TreeNode;
+  client: Client;
+  places: Map<number, number>;
+  errors: Map<number, string>;
+  notice: string;
+  ready: Promise<void>;
+  done: boolean;
+  last: Promise<unknown>;
+}
+
+function entryOf(n: TreeNode): number {
+  return n.disk ? -1 : n.row![0];
+}
+
+export class Scripts {
+  status = $state('');
+  version = $state(0);
+  private session: Session | null = null;
+  private turn = 0;
+
+  // null when another script was asked for in the meantime
+  async code(n: TreeNode): Promise<{ data: Uint8Array; notice: string } | null> {
+    const my = ++this.turn;
+    const s = this.open(n);
+    try {
+      await s.ready;
+      await s.last.catch(() => undefined);
+      if (my !== this.turn) return null;
+      const work = this.write(s, n);
+      s.last = work;
+      const data = await work;
+      return my === this.turn ? { data, notice: s.notice } : null;
+    } catch (e) {
+      if (e instanceof FatalError) this.drop(s, e);
+      if (my !== this.turn) return null;
+      throw e;
+    } finally {
+      if (my === this.turn) this.status = '';
+    }
+  }
+
+  // every script counts here, where code() only cares about the newest
+  async export(n: TreeNode): Promise<{ data: Uint8Array; notice: string }> {
+    const s = this.open(n);
+    try {
+      await s.ready;
+      return { data: await this.write(s, n), notice: s.notice };
+    } catch (e) {
+      if (e instanceof FatalError) this.drop(s, e);
+      throw e;
+    }
+  }
+
+  stop() {
+    this.turn++;
+    if (this.session) this.drop(this.session, new Error('The script reader was stopped.'));
+    this.version++;
+  }
+
+  closed(root: TreeNode) {
+    if (this.session && app.isInside(this.session.node, root)) this.stop();
+  }
+
+  private drop(s: Session, why: Error) {
+    s.client.close(why);
+    if (this.session === s) this.session = null;
+  }
+
+  private open(n: TreeNode): Session {
+    const key = n.disk ? `disk:${n.id}` : refKey(n.ref!);
+    const known = this.session;
+    if (known?.key === key && (!known.done || known.places.has(entryOf(n)))) return known;
+    if (this.session) this.drop(this.session, new Error('Another script was opened.'));
+    const client = new Client(new Worker(new URL('../workers/script.worker.ts', import.meta.url), { type: 'module' }));
+    const s: Session = { key, node: n, client, places: new Map(), errors: new Map(), notice: '', ready: Promise.resolve(), done: false, last: Promise.resolve() };
+    client.worker.addEventListener('error', (e) => this.drop(s, new Error(e.message || 'The script reader stopped.')));
+    s.ready = this.prepare(s, n).catch((e) => {
+      this.drop(s, e as Error);
+      throw e;
+    });
+    s.ready.catch(() => undefined);
+    this.session = s;
+    return s;
+  }
+
+  private say(s: Session, text: string) {
+    if (this.session === s) this.status = text;
+  }
+
+  private async prepare(s: Session, n: TreeNode) {
+    this.status = 'Reading the script';
+    const table = this.natives();
+    const file = n.disk ? null : { id: n.ref!.file, ...app.files.get(n.ref!.file)! };
+    await s.client.call('init', { wasm: WASM_URL, key: await app.exportKeyBytes(), file });
+    if (n.disk) {
+      await s.client.call('addBytes', { bytes: new Uint8Array(await n.disk.arrayBuffer()), name: n.name });
+      s.places.set(entryOf(n), 0);
+    } else {
+      const all = await app.call<{ rows: EntryRow[] }>('list', { ref: n.ref });
+      const rows = all.rows.filter((r) => (r[4] === SCRIPT && !r[14]) || r[0] === entryOf(n));
+      for (const [i, row] of rows.entries()) {
+        this.say(s, `Reading scripts, ${i + 1} of ${rows.length}`);
+        s.places.set(row[0], i);
+        await s.client.call('add', { ref: n.ref, entry: row[0], name: entryName(row) }).catch((e) => {
+          if (e instanceof FatalError || this.session !== s) throw e;
+          s.errors.set(row[0], (e as Error).message);
+        });
+      }
+    }
+    this.say(s, 'Loading the native names');
+    const { bytes, problem } = await table;
+    this.say(s, s.places.size > 1 ? 'Connecting the scripts, this takes a moment' : 'Reading the script');
+    const info = await s.client.call<ScriptInfo>('finish', { natives: bytes });
+    const why = {
+      named: '',
+      none: problem,
+      invalid: 'the list of native names could not be read',
+      other: 'the list of native names is made for another version of the game',
+    }[info.natives];
+    if (why && info.called) s.notice = `Natives show as addresses, because ${why}.`;
+    s.done = true;
+  }
+
+  private async natives(): Promise<{ bytes: Uint8Array | null; problem: string }> {
+    const source = sources.all().find((x) => x.kind === 'natives');
+    if (!source || !sources.enabled(source.id)) return { bytes: null, problem: 'the list of native names is switched off in the Names window' };
+    try {
+      return { bytes: await fetchSource(source.urls[0]), problem: '' };
+    } catch (e) {
+      return { bytes: null, problem: `the list of native names could not be downloaded (${(e as Error).message})` };
+    }
+  }
+
+  private async write(s: Session, n: TreeNode): Promise<Uint8Array> {
+    const error = s.errors.get(entryOf(n));
+    if (error) throw new Error(error);
+    const i = s.places.get(entryOf(n));
+    if (i === undefined) throw new Error('This script is not in the list of its archive.');
+    if (app.names.status === 'idle' || app.names.status === 'loading') this.say(s, 'Loading the name lists');
+    await app.ensureNames();
+    this.say(s, 'Writing the code');
+    const list = await s.client.call<number[]>('constants', { i });
+    const names = await app.call<Record<string, string>>('hashNames', { list });
+    return s.client.call<Uint8Array>('text', { i, names });
+  }
+}
+
+export const scripts = new Scripts();

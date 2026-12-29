@@ -38,7 +38,7 @@ pub fn parts(c: &Ctx, data: &[u8], name: &str, virt: u64) -> Result<Vec<Part>> {
     let out = if data.starts_with(b"PSIN") || data.starts_with(crate::rbf::MAGIC) {
         vec![text("XML", "xml", xml(c, data, virt)?)]
     } else if script::is_program(data) {
-        vec![text("Script listing", "asm", script::disassemble(data, &Default::default())?)]
+        vec![text("Script listing", "asm", script::disassemble(data, &Default::default()).unwrap_or_else(|e| format!("; this program cannot be listed: {e:#}\n")))]
     } else if fxdb::is_fxdb(data) {
         vec![json_part(serde_json::to_string_pretty(&fxdb::to_json(&fxdb::parse(data)?, dict))?)]
     } else if texttable::is_table(data) {

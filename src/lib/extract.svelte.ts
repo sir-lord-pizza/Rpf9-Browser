@@ -1,7 +1,9 @@
 import { downloadZip } from 'client-zip';
 import { app } from './app.svelte';
 import { download } from './format';
+import { isScript, Scripts } from './scripts.svelte';
 import { isContainer, type TreeNode } from './tree';
+import { refKey } from './types';
 
 export const canPickFolder = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 
@@ -15,7 +17,7 @@ interface Out {
   data: Uint8Array;
 }
 
-export type ExtractWhat = 'all' | 'sounds' | 'converted';
+export type ExtractWhat = 'all' | 'sounds' | 'converted' | 'scripts';
 
 const SOUND_EXT: Record<string, string> = { 'audio/ogg': 'opus', 'audio/wav': 'wav' };
 
@@ -31,7 +33,9 @@ class Extract {
   failed = $state<string[]>([]);
   saved = 0;
   private what: ExtractWhat = 'all';
+  private notice = '';
   private cancelled = false;
+  private scripts = $state.raw<Scripts | null>(null);
 
   private async collect(root: TreeNode, unpackNested: boolean): Promise<Item[]> {
     const out: Item[] = [];
@@ -68,25 +72,31 @@ class Extract {
     this.done = 0;
     this.total = 0;
     this.saved = 0;
+    this.notice = '';
     this.what = what;
+    this.scripts = what === 'scripts' ? new Scripts() : null;
+    const kind = what === 'scripts' ? 'script' : 'sound';
     try {
       let dir: FileSystemDirectoryHandle | null = null;
       if (target === 'folder') {
         dir = await (window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite' });
         dir = await dir.getDirectoryHandle(root.name.replace(/[<>:"\\|?*]/g, '_'), { create: true });
       }
-      const items = isContainer(root) ? await this.collect(root, unpackNested || what !== 'all') : [{ node: root, path: root.name }];
+      let items = isContainer(root) ? await this.collect(root, unpackNested || what !== 'all') : [{ node: root, path: root.name }];
+      if (what === 'scripts') items = byArchive(items.filter((x) => isScript(x.node)));
       this.total = items.length;
       if (dir) await this.toFolder(dir, items);
       else await this.toZip(root, items);
       if (this.cancelled) return;
       const failed = this.failed.length ? `, ${this.failed.length} failed` : '';
       if (what === 'all') app.toast('success', `Extracted ${this.saved} files${failed}.`);
-      else if (this.saved) app.toast('success', `Saved ${this.saved} sound files${failed}.`);
-      else app.toast('info', `No sound files were found in ${root.name}${failed}.`);
+      else if (this.saved) app.toast('success', `Saved ${this.saved} ${kind} files${failed}.${this.notice ? ` ${this.notice}` : ''}`);
+      else app.toast('info', `No ${kind} files were found in ${root.name}${failed}.`);
     } catch (e) {
       if ((e as Error).name !== 'AbortError') app.toast('error', `Extract stopped: ${(e as Error).message}`);
     } finally {
+      this.scripts?.stop();
+      this.scripts = null;
       this.running = false;
       this.current = '';
     }
@@ -95,8 +105,7 @@ class Extract {
   private async read(item: Item): Promise<Out[]> {
     this.current = item.path;
     try {
-      const data = await app.read(item.node);
-      const out = await this.outputs(item, data);
+      const out = this.scripts ? await this.code(item, this.scripts) : await this.outputs(item, await app.read(item.node));
       this.saved += out.length;
       return out;
     } catch (e) {
@@ -105,6 +114,12 @@ class Extract {
     } finally {
       this.done++;
     }
+  }
+
+  private async code(item: Item, scripts: Scripts): Promise<Out[]> {
+    const { data, notice } = await scripts.export(item.node);
+    this.notice ||= notice;
+    return [{ path: item.path.replace(/\.zscript$/i, '') + '.c', data }];
   }
 
   private async outputs(item: Item, data: Uint8Array): Promise<Out[]> {
@@ -154,16 +169,33 @@ class Extract {
       }
     }
     const blob = await downloadZip(files()).blob();
-    if (!this.cancelled && this.saved) download(`${root.name}${this.what === 'all' ? '' : '_sounds'}.zip`, blob, 'application/zip');
+    if (!this.cancelled && this.saved) download(`${root.name}${this.what === 'all' ? '' : this.what === 'scripts' ? '_scripts' : '_sounds'}.zip`, blob, 'application/zip');
+  }
+
+  get step(): string {
+    return this.scripts?.status ?? '';
   }
 
   cancel() {
     this.cancelled = true;
+    this.scripts?.stop();
   }
 }
 
 function clean(name: string): string {
   return name.replace(/[<>:"\\|?*\x00-\x1f]/g, '_') || '_';
+}
+
+// scripts of one archive need each other, so going back and forth between archives would read them again
+function byArchive(items: Item[]): Item[] {
+  const groups = new Map<string, Item[]>();
+  for (const x of items) {
+    const key = x.node.disk ? 'disk' : refKey(x.node.ref!);
+    const group = groups.get(key);
+    if (group) group.push(x);
+    else groups.set(key, [x]);
+  }
+  return [...groups.values()].flat();
 }
 
 export const extract = new Extract();

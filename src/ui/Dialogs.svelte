@@ -3,6 +3,7 @@
   import { canPickFolder, extract, type ExtractWhat } from '../lib/extract.svelte';
   import { count } from '../lib/format';
   import { sources, type NameSource } from '../lib/namesources';
+  import { scripts } from '../lib/scripts.svelte';
   import Icon from './Icon.svelte';
 
   let exeInput = $state<HTMLInputElement>();
@@ -22,7 +23,8 @@
   function toggle(x: NameSource & { on: boolean }) {
     x.on = !x.on;
     sources.setEnabled(x.id, x.on);
-    changed = true;
+    if (x.kind === 'natives') scripts.stop();
+    else changed = true;
   }
 
   function addUrl(e: Event) {
@@ -201,17 +203,20 @@
           <label class="check"><input type="radio" bind:group={what} value="all" disabled={extract.running} />Every file</label>
           <label class="check"><input type="radio" bind:group={what} value="sounds" disabled={extract.running} />Only sound files, as they are (<code>.awc</code>)</label>
           <label class="check"><input type="radio" bind:group={what} value="converted" disabled={extract.running} />Only sound files, converted so normal players can play them</label>
+          <label class="check"><input type="radio" bind:group={what} value="scripts" disabled={extract.running} />Only scripts, as readable code (<code>.c</code>)</label>
         </div>
         {#if what === 'all'}
           <label class="check"><input type="checkbox" bind:checked={unpack} disabled={extract.running} />Unpack nested archives into folders</label>
           <p class="muted small">When this is off, nested archives are saved as <code>.rpf</code> files.</p>
+        {:else if what === 'scripts'}
+          <p class="muted small">Every folder and nested archive inside is searched for scripts. Each script becomes one <code>.c</code> file. The first script of an archive takes about 10 to 15 seconds. All scripts of the story together are more than 500 MB of text, so save those to a folder if your browser can.</p>
         {:else}
           <p class="muted small">Every folder and nested archive inside is searched for sound files.{what === 'converted' ? ' A sound file can hold many sounds, so each one becomes a folder with one file for each sound. Most sounds become .opus files. Xbox XMA2 sounds and a few others become .wav files.' : ''}</p>
         {/if}
         {#if extract.running}
           <div class="prog">
             <div class="bar"><div style="width:{extract.total ? (extract.done / extract.total) * 100 : 0}%"></div></div>
-            <div class="muted small cur">{count(extract.done)} of {count(extract.total)} {extract.current}</div>
+            <div class="muted small cur">{count(extract.done)} of {count(extract.total)} {extract.current}{extract.step ? `: ${extract.step}` : ''}</div>
           </div>
           <div class="row"><span class="grow"></span><button class="btn" onclick={() => extract.cancel()}>Stop</button></div>
         {:else}

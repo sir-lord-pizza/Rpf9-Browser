@@ -93,7 +93,7 @@ const TYPES: Record<string, FileType> = {
   zas: { title: 'Game data (PSO)', text: `Game data whose exact purpose is not known yet. ${PSO}` },
   zsm: { title: 'Moving cloth and hair', text: 'Secondary motion data. It makes clothing and hair move by themselves when a character moves, for example a jacket that swings or a ponytail that bounces.' },
   zsmam: { title: 'Cloth and hair maps', text: 'Lookup tables (hash maps) that belong to the moving cloth and hair data (.zsm).' },
-  zscript: { title: 'Script data', text: 'A table of records that is used together with game scripts.' },
+  zscript: { title: 'Script program', text: 'A compiled game script. Scripts run the missions, activities and much of the logic of the world. The page turns it back into code that people can read, in a style like the C language. The game does not store the names of functions and variables, so those show as numbers. Natives, the functions of the game itself, show by name when it is known.' },
   zfc: { title: 'PSIN data', text: 'Game data in the PSIN format, a binary format with a schema. The Preview tab turns it into readable XML.' },
   zlfc: { title: 'PSIN data', text: 'Game data in the PSIN format, a binary format with a schema. The Preview tab turns it into readable XML.' },
   zcg: { title: 'Compute graph', text: 'A compute graph: a list of math steps (matrix commands) that the game runs, for example to move parts of a face or a body together.' },
@@ -134,7 +134,7 @@ const TYPES: Record<string, FileType> = {
 
 export function describeContent(kind: string, lang: string): FileType | null {
   if (kind === 'audio') return TYPES.awc;
-  if (lang === 'asm') return { title: 'Script program', text: 'A compiled game script. Scripts run the missions, activities and much of the logic of the world. The listing shows its instructions one by one, which is hard to read but shows what the script does.' };
+  if (lang === 'asm') return TYPES.zscript;
   if (lang === 'json') return { title: 'Game data', text: 'Binary game data that this page turned into JSON, a readable text format of names and values. Names that are not known show as their hash, like 0x0DBCF62E.' };
   if (lang === 'xml') return { title: 'Game data', text: 'Binary game data that this page turned into XML. Names that are not known show as their hash.' };
   return null;

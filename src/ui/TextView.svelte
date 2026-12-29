@@ -6,6 +6,7 @@
   import { json } from '@codemirror/lang-json';
   import { xml } from '@codemirror/lang-xml';
   import { bracketMatching, foldGutter, HighlightStyle, StreamLanguage, syntaxHighlighting, type LanguageSupport } from '@codemirror/language';
+  import { csharp } from '@codemirror/legacy-modes/mode/clike';
   import { lua } from '@codemirror/legacy-modes/mode/lua';
   import { properties } from '@codemirror/legacy-modes/mode/properties';
   import { shell } from '@codemirror/legacy-modes/mode/shell';
@@ -66,6 +67,7 @@
       html: () => html(),
       javascript: () => javascript(),
       css: () => css(),
+      c: () => StreamLanguage.define(csharp),
       lua: () => StreamLanguage.define(lua),
       ini: () => StreamLanguage.define(properties),
       yaml: () => StreamLanguage.define(yaml),

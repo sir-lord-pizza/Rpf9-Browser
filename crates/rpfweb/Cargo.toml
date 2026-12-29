@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 vicerpf-core = { path = "../../vendor/vicerpf-core" }
+rpfscript = { path = "../rpfscript" }
 anyhow = "1"
 serde_json = "1"
 flate2 = "1"

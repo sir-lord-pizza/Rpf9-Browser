@@ -13,6 +13,7 @@
   import TextureView from './TextureView.svelte';
   import TextView from './TextView.svelte';
   import ConvertedView from './ConvertedView.svelte';
+  import ScriptView from './ScriptView.svelte';
   import ModelView from './ModelView.svelte';
   import VideoView from './VideoView.svelte';
   import type { ViewPart } from '../lib/app.svelte';
@@ -224,6 +225,8 @@
         {#key n.id}<ModelView node={n} />{/key}
       {:else if tab === 'preview' && kind === 'video'}
         {#key n.id}<VideoView node={n} />{/key}
+      {:else if tab === 'preview' && kind === 'view' && parts[0]?.lang === 'asm'}
+        {#key n.id}<ScriptView listing={parts[0]} node={n} />{/key}
       {:else if tab === 'preview' && kind === 'view'}
         <ConvertedView {parts} node={n} />
       {:else if tab === 'preview' && kind === 'archive'}

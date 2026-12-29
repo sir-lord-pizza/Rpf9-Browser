@@ -27,7 +27,7 @@ const SWITCH: usize = 158;
 const NATIVE: usize = 139;
 
 fn rd<const N: usize>(d: &[u8], o: usize) -> Option<[u8; N]> {
-    d.get(o..o + N)?.try_into().ok()
+    d.get(o..o.checked_add(N)?)?.try_into().ok()
 }
 fn u32_at(d: &[u8], o: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(rd(d, o).context("script program: read past the end")?))
@@ -69,18 +69,18 @@ impl<'a> Program<'a> {
         ensure!(is_program(d), "not a script program");
         let ptr = |o: usize| -> Result<usize> {
             let p = u64_at(d, o)?;
-            ensure!(p >= BASE && ((p - BASE) as usize) < d.len(), "script program: pointer 0x{p:x} at +0x{o:x} out of range");
+            ensure!(p >= BASE && p - BASE < d.len() as u64, "script program: pointer 0x{p:x} at +0x{o:x} out of range");
             Ok((p - BASE) as usize)
         };
         let (code, size, data) = (ptr(0xE8)?, u32_at(d, 0xF8)? as usize, ptr(0xF0)?);
-        ensure!(code + size <= d.len(), "script program: its code runs past the end");
+        ensure!(code.checked_add(size).is_some_and(|e| e <= d.len()), "script program: its code runs past the end");
         let n = u32_at(d, 0x144)? as usize;
         let at = if n > 0 { ptr(0x148)? } else { 0 };
         let imports = (0..n).map(|i| u32_at(d, at + 24 * i + 8)).collect::<Result<_>>()?;
         let ranges = (0..n).map(|i| Ok((u32_at(d, at + 24 * i + 16)?, u32_at(d, at + 24 * i + 20)?))).collect::<Result<_>>()?;
         let ntypes = u32_at(d, 0x2C)? as usize;
         let types = if ntypes > 0 { ptr(0x30)? } else { 0 };
-        ensure!(types + 0x88 * ntypes <= d.len(), "script program: its type records run past the end");
+        ensure!(ntypes.checked_mul(0x88).and_then(|n| n.checked_add(types)).is_some_and(|e| e <= d.len()), "script program: its type records run past the end");
         Ok(Program { d, hash: u32_at(d, 0x10)?, code, size, data, coded: d.get(0x111).is_some_and(|b| b & 1 != 0), imports, ranges, types, ntypes })
     }
 
@@ -118,7 +118,13 @@ impl<'a> Program<'a> {
     pub(crate) fn cases(&self, at: usize, i: &Ins) -> Result<Vec<usize>> {
         let (n, off) = (u32::from_le_bytes(i.ops[..4].try_into()?) as usize, u32::from_le_bytes(i.ops[4..8].try_into()?) as usize);
         ensure!(n < 1 << 16, "0x{at:x}: a switch of {n} cases");
-        (0..n).map(|k| Ok((at as i64 + 2 + u32_at(self.d, self.data + off + 4 * k)? as i32 as i64) as usize)).collect()
+        let table = self.data.checked_add(off).with_context(|| format!("0x{at:x}: a switch table past the end"))?;
+        (0..n)
+            .map(|k| {
+                let to = at as i64 + 2 + u32_at(self.d, table.saturating_add(4 * k))? as i32 as i64;
+                usize::try_from(to).ok().with_context(|| format!("0x{at:x}: a switch goes before the code"))
+            })
+            .collect()
     }
 
     fn module(&self, m: u8) -> String {
@@ -447,24 +453,51 @@ mod tests {
         ]);
     }
 
-    /// With VICERPF_GAME_DIR: every script program of the package lists, and every native it calls is
-    /// named with VICERPF_NATIVES (when set).
+    /// A size or a pointer that leaves the file is an error, also where the sum would wrap in 32 bits.
     #[test]
-    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -- --ignored --nocapture"]
-    fn every_script_program_lists() {
-        let Some((dir, ctx)) = crate::tests::game() else { return };
-        let (mut n, mut ins, mut unnamed) = (0, 0usize, 0);
-        for a in ctx.archives(&dir).unwrap() {
-            for e in a.entries.iter().filter(|e| ctx.name(e).ends_with(".zscript")) {
-                let d = a.read(&ctx.exe, e).unwrap();
-                let l = disassemble(&d, named()).unwrap_or_else(|err| panic!("{}/{}: {err:#}", a.label, ctx.name(e)));
-                n += 1;
-                ins += l.lines().filter(|x| x.starts_with("  ")).count();
-                unnamed += l.matches("  native native_").count();
-            }
+    fn damaged_sizes_are_refused() {
+        let good = empty();
+        assert!(Program::new(&good).is_ok());
+        for (at, value, why) in [(0xF8, u32::MAX, "code runs past"), (0xF8, u32::MAX - 0x17F, "code runs past"), (0x2C, u32::MAX, "type records"), (0x2C, 0x01E1_E1E2, "type records"), (0x144, u32::MAX, "past the end"), (0xEC, 1, "out of range")] {
+            let mut d = good.clone();
+            d[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            let e = Program::new(&d).err().map(|e| e.to_string()).unwrap_or_default();
+            assert!(e.contains(why), "+0x{at:x} = {value:x}: {e:?}");
         }
-        println!("{n} programs, {ins} instructions, {unnamed} natives not named");
-        assert_eq!(n, 746);
-        assert!(std::env::var_os("VICERPF_NATIVES").is_none() || unnamed == 0);
+    }
+
+    /// A switch whose table or target is outside the file is an error.
+    #[test]
+    fn a_switch_outside_the_file_is_refused() {
+        let mut d = empty();
+        d[0x1E0..0x1E4].copy_from_slice(&(-100i32).to_le_bytes());
+        let p = Program::new(&d).unwrap();
+        let sw = |n: u32, off: u32| Ins { op: SWITCH, len: 10, ops: [n.to_le_bytes(), off.to_le_bytes()].concat() };
+        assert!(p.cases(0, &sw(1, u32::MAX - 3)).is_err());
+        assert!(p.cases(0, &sw(1, 0)).is_err(), "a target before the code");
+        assert!(p.cases(0, &sw(1 << 16, 0)).is_err());
+    }
+
+    fn empty() -> Vec<u8> {
+        let mut d = vec![0u8; 0x200];
+        d[0x1C..0x24].copy_from_slice(&MAGIC.to_le_bytes());
+        d[0x30..0x38].copy_from_slice(&(BASE + 0x180).to_le_bytes());
+        d[0xE8..0xF0].copy_from_slice(&(BASE + 0x180).to_le_bytes());
+        d[0xF0..0xF8].copy_from_slice(&(BASE + 0x1E0).to_le_bytes());
+        d[0x148..0x150].copy_from_slice(&(BASE + 0x180).to_le_bytes());
+        d
+    }
+
+    #[test]
+    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -p rpfscript -- --ignored --nocapture"]
+    fn every_script_program_lists() {
+        let Some(progs) = crate::tests::story() else { return };
+        let mut ins = 0;
+        for (name, d) in &progs {
+            let l = disassemble(d, &HashMap::new()).unwrap_or_else(|err| panic!("{name}: {err:#}"));
+            ins += l.lines().filter(|x| x.starts_with("  ")).count();
+        }
+        println!("{} programs, {ins} instructions", progs.len());
+        assert_eq!(progs.len(), 745);
     }
 }

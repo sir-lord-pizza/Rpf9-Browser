@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/rpfweb", "vendor/vicerpf-core"]
+members = ["crates/rpfscript", "crates/rpfweb", "vendor/vicerpf-core"]
 resolver = "2"
 
 [profile.release]

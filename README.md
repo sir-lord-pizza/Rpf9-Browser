@@ -15,7 +15,7 @@ Everything happens on your own computer. When you "open" a file, the page reads 
 * Turn the game's binary data into something you can read:
   * `.zmt`, `.zmap`, `.ztyp` and other meta data become XML.
   * `.zldbmt` text tables become a list of the texts you see in the game.
-  * `.zscript` script programs become a listing of their instructions.
+  * `.zscript` script programs become code that you can read, in a style like the C language. See [Reading scripts](#reading-scripts).
   * Animations, ray tracing data, particle effects, audio settings and more become JSON.
   * Sound containers (`.awc`) get a player for each sound, so you can listen to them right in the page. Some sounds use XMA2, a sound format only the Xbox uses. The page converts those to WAV first, because no browser can play XMA2.
   * Height maps and surface masks become images. Flash menus (`.gfx`) can be saved as `.swf`.
@@ -29,6 +29,7 @@ Everything happens on your own computer. When you "open" a file, the page reads 
 * Search file names, or search inside the files. You can choose which files and folders to include or leave out, where to start, and whether to look in subfolders and nested archives.
 * Extract (save) single files, whole folders or whole archives. In Chrome and Edge it can write straight to a folder on your disk. In other browsers you get a zip file.
 * Save all sounds of a folder or archive at once. You can choose to get the sound files as they are (`.awc`), or converted so that a normal music player can play them. Converted sounds become `.opus` or `.wav` files. Pick this in the Extract window.
+* Save all scripts of a folder or archive at once as readable code (`.c` files). Pick this in the Extract window too.
 * Check the signature of an archive. A valid signature means the archive is exactly as the game made it.
 * Remember your choices: which preview tab you like (Preview, Details or Hex), whether long lines wrap, and the size of the panels. They are still there after you reload the page.
 
@@ -62,6 +63,29 @@ The page also finds names inside the archives themselves. Audio packs have a fil
 
 Files whose name is still not known show as their hash, for example `3f2ac1d97e0b55a1.ztd`. Because the folders of an archive only come from the paths in the names, the page cannot know which folder such a file belongs in. So these files are listed in the top level of their archive, after the named files. Field names that are not known show as their hash too, like `_0xACECE396`.
 
+### Reading scripts
+
+Scripts run the missions, activities and much of the logic of the game. The game stores them as instructions for a machine, not as the code that people wrote. The page works out what the code must have looked like. This is called decompiling.
+
+Click a `.zscript` file and you see two buttons. **Code** shows the readable code. **Instructions** shows the raw list of machine instructions, which is useful if you want to check the code. You can save both.
+
+| In the code | What it means |
+|---|---|
+| `f_1a2b` | A function, a piece of code with its own job. The game does not store its name, so it is named after its place in the file |
+| `arg0`, `local_3` | A value that is given to a function, and a value that a function keeps for itself |
+| `static_1c`, `global_7f0` | A value that belongs to the whole script, and a value that all scripts share |
+| `PED::SOME_NAME(...)` | A native. That is a function of the game itself, for example to create a character or to play a sound |
+| `other_script.f_1a2b(...)` | A call to a function in another script |
+| `joaat("picador")` | A hash (a number calculated from a name) whose name is known. A few of these can be random matches |
+
+Good to know:
+
+* The first script that you open takes about 10 to 15 seconds. Scripts use parts of each other, so the page must read all scripts of the archive first. After that, other scripts open almost at once. This uses about 450 MB of memory, until you close the archive or open a script from another one.
+* About 1 in 75 functions cannot be turned into code yet. Those show their instructions, with the reason above them.
+* The names of natives come from a list of the ViceHook project. The list belongs to one version of the game. If your game is another version, the page notices this and shows numbers instead of wrong names. You can switch the list off in the names window.
+* Many native names are found by research and not confirmed, so a name can be wrong.
+* You cannot change a script and put it back.
+
 ## What a browser cannot do
 
 * The page cannot look at your disk by itself. You must always pick the files or the folder.
@@ -90,22 +114,32 @@ Then open the address that is printed, usually http://localhost:5173.
 
 `npm run wasm` builds the part that reads the archives. It is written in Rust and compiled to WebAssembly (a fast kind of code that browsers can run). You only need to run it again when you change the Rust code.
 
+The code that reads scripts has tests. A test is a small program that checks if the code still does what it should. Run them with:
+
+```
+cargo test -p rpfscript
+```
+
+A few tests need the real game files, so they are skipped. To run those too, set `VICERPF_GAME_DIR` to your game folder and run `cargo test --release -p rpfscript -- --include-ignored`.
+
 ## Putting it on GitHub Pages
 
 The repository has a workflow in `.github/workflows/pages.yml`. It builds the site and publishes it each time something is pushed to the `main` branch. In the repository settings, under **Pages**, the source must be set to **GitHub Actions**. The custom domain is set on that same page.
 
-The published page has a Content Security Policy. This is a rule in the page that tells the browser what the page may load and connect to. Scripts may only come from the site itself. Connections may go to the site itself and to HTTPS addresses, so that name lists can be downloaded from anywhere you choose. The page never sends your files or keys anywhere. You can check this in the code: the only network requests are the downloads of the name lists.
+The published page has a Content Security Policy. This is a rule in the page that tells the browser what the page may load and connect to. Scripts may only come from the site itself. Connections may go to the site itself and to HTTPS addresses, so that name lists can be downloaded from anywhere you choose. The page never sends your files or keys anywhere. You can check this in the code: the only network requests are the downloads of the name lists and the list of native names.
 
 ## How it is built
 
 * `crates/rpfweb` is the Rust part. It gives the web page a small set of functions: load keys, open an archive, list its files, read a file, decode a texture, turn data into XML or JSON, and load name lists.
+* `crates/rpfscript` turns script programs into code. It is the decompiler of vicerpf (`src/decompile.rs` at commit `8f56fb0b`), changed to run fast in a browser, where only one processor core is available. In the page it runs in its own background thread.
 * `vendor/vicerpf-core` is a copy of the core of [vicerpf](https://github.com/0x000NULL/vicerpf), with one addition: saving and loading the key file (`Exe::to_keyfile` and `Exe::from_keyfile` at the end of `src/exe.rs`).
 * Most other files in `crates/rpfweb/src` come from vicerpf too: the textures, texture stores, meta data, scripts, sounds and the other readers. They were changed only where the browser needs it, for example to read from browser files instead of files on disk.
 * `src` is the web page, built with [Svelte](https://svelte.dev) and [Vite](https://vite.dev). The archive work runs in a Web Worker (a background thread), so the page stays smooth.
 
 ## Credits
 
-* [vicerpf](https://github.com/0x000NULL/vicerpf) by 0x000NULL (MIT license): the archive format, decryption, textures, the data readers and the main name list.
+* [vicerpf](https://github.com/0x000NULL/vicerpf) by 0x000NULL (MIT license): the archive format, decryption, textures, the data readers, the script decompiler and the main name list.
+* [ViceHook](https://github.com/0x000NULL/vicehook) by 0x000NULL: the list of native names. The list is based on the ScriptHook VI NativeDB and falls under the CC BY 4.0 license. The page downloads it from the project itself.
 * [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs) (MIT or Apache 2.0 license): decoding of BCPack compressed textures.
 * [bink2-decoder](https://github.com/codingkoala/bink2-decoder) (Apache 2.0 license): decoding of Bink 2 videos and their sound.
 * [Mediabunny](https://mediabunny.dev) (MPL 2.0 license): writing MP4 files.

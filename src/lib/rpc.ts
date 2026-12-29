@@ -6,6 +6,9 @@ function transferables(v: unknown): Transferable[] {
   return [];
 }
 
+// the WebAssembly code cannot be used again after one of these
+export class FatalError extends Error {}
+
 export function serve(handlers: Record<string, Handler>) {
   let queue: Promise<void> = Promise.resolve();
   self.onmessage = (e: MessageEvent) => {
@@ -18,7 +21,7 @@ export function serve(handlers: Record<string, Handler>) {
         const data = await handler(args);
         (self as unknown as Worker).postMessage({ id, ok: true, data }, transferables(data));
       } catch (err) {
-        (self as unknown as Worker).postMessage({ id, ok: false, error: String((err as Error)?.message ?? err) });
+        (self as unknown as Worker).postMessage({ id, ok: false, error: String((err as Error)?.message ?? err), fatal: err instanceof WebAssembly.RuntimeError || err instanceof RangeError });
       }
     });
   };
@@ -26,24 +29,33 @@ export function serve(handlers: Record<string, Handler>) {
 
 export class Client {
   private next = 1;
+  private closed: Error | null = null;
   private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
 
   constructor(readonly worker: Worker) {
     worker.addEventListener('message', (e: MessageEvent) => {
-      const { id, ok, data, error } = e.data;
+      const { id, ok, data, error, fatal } = e.data;
       const p = this.pending.get(id);
       if (!p) return;
       this.pending.delete(id);
       if (ok) p.resolve(data);
-      else p.reject(new Error(error));
+      else p.reject(fatal ? new FatalError(error) : new Error(error));
     });
   }
 
   call<T>(cmd: string, args: unknown = {}, transfer: Transferable[] = []): Promise<T> {
+    if (this.closed) return Promise.reject(this.closed);
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       this.worker.postMessage({ id, cmd, args }, transfer);
     });
+  }
+
+  close(why: Error) {
+    this.closed = why;
+    this.worker.terminate();
+    for (const p of this.pending.values()) p.reject(why);
+    this.pending.clear();
   }
 }

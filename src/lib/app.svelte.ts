@@ -1,6 +1,7 @@
 import wasmUrl from '../wasm/rpfweb.wasm?url';
 import { download } from './format';
 import { Client } from './rpc';
+import { scripts } from './scripts.svelte';
 import type { VideoInfo } from './engine';
 import { detect, fetchSource, sources, type Format } from './namesources';
 import { gunzipIfNeeded, storage } from './storage';
@@ -122,6 +123,7 @@ class App {
   async loadExe(file: File) {
     try {
       this.keys = await this.call<KeyInfo>('loadExe', { blob: file });
+      scripts.stop();
       await this.saveKey();
       await storage.setFieldNames(new Uint8Array(await this.call<ArrayBuffer>('exportFieldNames'))).catch(() => undefined);
       this.toast('success', 'Keys loaded from the game executable. They are saved in this browser.');
@@ -135,6 +137,7 @@ class App {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       this.keys = await this.call<KeyInfo>('importKey', { bytes });
+      scripts.stop();
       await storage.setKey(bytes);
       this.toast('success', 'Key file loaded. It is saved in this browser.');
       await this.retryFailed();
@@ -176,7 +179,7 @@ class App {
   }
 
   private namesWanted(): boolean {
-    return sources.all().some((x) => sources.enabled(x.id)) || this.names.custom.length > 0;
+    return sources.all().some((x) => !x.kind && sources.enabled(x.id)) || this.names.custom.length > 0;
   }
 
   ensureNames(): Promise<void> {
@@ -194,7 +197,7 @@ class App {
     this.names.errors = [];
     const jobs = sources
       .all()
-      .filter((x) => sources.enabled(x.id))
+      .filter((x) => !x.kind && sources.enabled(x.id))
       .flatMap((x) => x.urls.map((url) => ({ label: x.label, url, format: x.format })));
     let fetched = 0;
     const total = jobs.length;
@@ -259,6 +262,8 @@ class App {
       n.info = undefined;
     }
     this.file = null;
+    // only now all names are there, and script names go into the code
+    scripts.stop();
     const top = tops.find((t) => this.isInside(this.dir, t));
     if (top) this.dir = top;
     for (const n of tops) await this.load(n);
@@ -438,6 +443,7 @@ class App {
   }
 
   closeRoot(n: TreeNode) {
+    scripts.closed(n);
     walk(n, (c) => {
       if (c.fileId && !c.row && (c.kind === 'archive' || c.kind === 'store')) {
         void this.call('removeFile', { id: c.fileId });
