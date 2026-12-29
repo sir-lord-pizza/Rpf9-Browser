@@ -988,7 +988,9 @@ impl<'a> Package<'a> {
         let mut guessed = false;
         loop {
             for _ in 0..ROUNDS {
-                let new = settle(open.iter().filter_map(|o| o.3.as_ref()), &mut known);
+                // other functions use what is not an element too, so a guess may not settle that
+                let found = open.iter().filter_map(|o| o.3.as_ref()).filter(|x| !guessed || matches!(x.0, Key::Elem(..)));
+                let new = settle(found, &mut known);
                 if new.is_empty() {
                     break;
                 }
@@ -1016,16 +1018,16 @@ impl<'a> Package<'a> {
     /// The way vicerpf solves: every function in every round.
     #[cfg(test)]
     fn solve_all(&self) -> HashMap<Key, i32> {
-        let mut known = self.solve_all_from(self.hints());
+        let mut known = self.solve_all_from(self.hints(), true);
         let new: Vec<_> = self.every().iter().flat_map(|&(p, f)| self.guesses(p, f, &known)).collect();
         known.extend(new);
-        self.solve_all_from(known)
+        self.solve_all_from(known, false)
     }
 
     #[cfg(test)]
-    fn solve_all_from(&self, mut known: HashMap<Key, i32>) -> HashMap<Key, i32> {
+    fn solve_all_from(&self, mut known: HashMap<Key, i32>, shared: bool) -> HashMap<Key, i32> {
         for _ in 0..ROUNDS {
-            let found: Vec<_> = self.every().iter().filter_map(|&(p, f)| self.constraints(p, &self.body(p, f), &known)).collect();
+            let found: Vec<_> = self.every().iter().filter_map(|&(p, f)| self.constraints(p, &self.body(p, f), &known)).filter(|x| shared || matches!(x.0, Key::Elem(..))).collect();
             if settle(found.iter(), &mut known).is_empty() {
                 break;
             }
@@ -3621,6 +3623,9 @@ pub(crate) mod tests {
         let t = run(join([copy(2), two(4)]));
         assert!(!listed(&t) && t.contains("arg0[arg1] = arg0[arg2];") && t.contains("NS::SET_THING(arg0[arg1]"), "{t}");
         assert!(listed(&run(join([copy(2), copy(3), two(4)]))));
+        // a guess does not settle what other functions use too
+        let t = run(join([copy(2), two(4), vec![I(2, vec![]), I(138, vec![3, 200])]]));
+        assert!(listed(&t), "{t}");
         // what the stack says goes before the guess
         let t = run(join([copy(2), elem(3), vec![native(3, 0)]]));
         assert!(!listed(&t) && t.contains("NS::SET_THING(arg0[arg1]"), "{t}");
@@ -3679,7 +3684,7 @@ pub(crate) mod tests {
         let mut pk = Package::parse(&progs);
         pk.index();
         let hints = pk.hints();
-        pk.solved = pk.solve_all_from(first_known());
+        pk.solved = pk.solve_all_from(first_known(), true);
         let (mut same, mut other) = (0, Vec::new());
         for (k, v) in &hints {
             match pk.solved.get(k) {
