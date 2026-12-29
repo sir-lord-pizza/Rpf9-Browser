@@ -7,7 +7,7 @@ import { version } from '../package.json';
 import { Budget } from './budget';
 import { readable } from './files';
 import { Game } from './game';
-import { joaat, name64 } from './hash';
+import { joaat, name64 } from '../src/lib/hash';
 import { natives, type Native } from './natives';
 import { functionsOf, Scripts } from './scripts';
 

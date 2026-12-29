@@ -8,7 +8,7 @@ import type { ArchiveRef, EntryRow } from '../src/lib/types';
 import wasm from '../src/wasm/rpfweb.wasm?url&inline';
 import { breathe, type Budget } from './budget';
 import { DiskFile } from './disk';
-import { name64 } from './hash';
+import { name64 } from '../src/lib/hash';
 import { download } from './lists';
 
 const EXE = 'game_scarlett_master.exe';

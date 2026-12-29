@@ -32,6 +32,7 @@ Everything happens on your own computer. When you "open" a file, the page reads 
 * Extract everything that a search found, with the **Extract results** button above the results. You can also use the filters alone. Choose **In file names**, keep the search text empty, and fill in which files to include or leave out, for example `*.meta`. A folder or archive that was found is only saved in full when none of the files in it were found by themselves.
 * Save all sounds of a folder or archive at once. You can choose to get the sound files as they are (`.awc`), or converted so that a normal music player can play them. Converted sounds become `.opus` or `.wav` files. Pick this in the Extract window.
 * Save all scripts of a folder or archive at once as readable code (`.c` files). Pick this in the Extract window too.
+* Save lists of all vehicles, peds, weapons, weapon attachments and objects, with their hash and names. See [Model lists](#model-lists).
 * Check the signature of an archive. A valid signature means the archive is exactly as the game made it.
 * Remember your choices: which preview tab you like (Preview, Details or Hex), whether long lines wrap, and the size of the panels. They are still there after you reload the page.
 
@@ -64,6 +65,40 @@ Each list is downloaded straight from its own project on GitHub, in your browser
 The page also finds names inside the archives themselves. Audio packs have a file `config/chunklist.txt` that lists their audio settings files, so those get their real names.
 
 Files whose name is still not known show as their hash, for example `3f2ac1d97e0b55a1.ztd`. Because the folders of an archive only come from the paths in the names, the page cannot know which folder such a file belongs in. So these files are listed in the top level of their archive, after the named files. Field names that are not known show as their hash too, like `_0xACECE396`.
+
+### Model lists
+
+A model is a thing in the game that you can see, such as a car, a person or a weapon. The game knows each model by a hash. The button **Model lists** at the top saves a list that tells you which hash is which model. You choose the kinds that you want, and you get one `.json` file for each kind. JSON is a simple text format that most programs can read.
+
+```json
+{
+  "0xF8C2E0E7": {
+    "ModelName": "kamacho",
+    "ActualName": "Kamacho",
+    "Files": [
+      "levels.rpf/levels/americas/vehicles/vehicles_cars_pickup.rpf/kamacho.zft"
+    ]
+  }
+}
+```
+
+| Part | What it means |
+|---|---|
+| `0xF8C2E0E7` | The hash of the model |
+| `ModelName` | The name that the makers of the game use. It is empty when nobody knows the name yet |
+| `ActualName` | The name that players see in the game, in English. It is empty when the game has none, or when the page cannot find it |
+| `Files` | The 3D model files, with all their parts. You only get this when you tick **Also list the model files of each one** |
+| `Variants` | Only for weapons. One weapon can have more versions, such as a hunting knife and a diving knife |
+
+Good to know:
+
+* You need `packs.rpf` and `data.rpf` for most lists. For objects, and for some model files, you need `levels.rpf` too. The window tells you which files are missing. The easy way is to open the whole game folder.
+* No model is left out because its name is unknown. The game has its own lists of vehicles, peds and weapons, and the page reads those. More than half of the peds have no known model name yet, so you only see their hash.
+* Most peds have no name that players see. Animals and people from the story often do.
+* Objects never have a name that players see.
+* The files of a vehicle are found by their name. Parts that many vehicles share, such as wheels, are not in the list.
+* The files of a ped are all the clothes, heads and hair that it can have, not only what it wears at one moment.
+* Attachments are only in the list when they have a 3D model. Colors and stickers are not.
 
 ### Reading scripts
 

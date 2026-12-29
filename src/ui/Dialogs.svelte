@@ -4,7 +4,9 @@
   import { count } from '../lib/format';
   import { sources, type NameSource } from '../lib/namesources';
   import { scripts } from '../lib/scripts.svelte';
+  import { modelExport } from '../lib/modelexport.svelte';
   import Icon from './Icon.svelte';
+  import ModelLists from './ModelLists.svelte';
 
   let exeInput = $state<HTMLInputElement>();
   let keyInput = $state<HTMLInputElement>();
@@ -71,7 +73,7 @@
   });
 
   function close() {
-    if (!extract.running) app.closeDialog();
+    if (!extract.running && !modelExport.running) app.closeDialog();
   }
 
   async function pickExe(e: Event) {
@@ -270,6 +272,9 @@
         </form>
         {#if gotoError}<div class="goto-error"><Icon name="alert" size={14} />{gotoError}</div>{/if}
         <p class="muted small">The Copy path button in the preview copies a path in this form. Upper and lower case do not matter.</p>
+      {:else if app.dialog === 'models'}
+        <h2><Icon name="download" size={18} />Model lists</h2>
+        <ModelLists />
       {:else if app.dialog === 'about'}
         <h2><Icon name="help" size={18} />About this page</h2>
         <p>RPF9 Browser opens the RPF9 archives and texture stores of GTA VI in your browser. Everything happens on your computer. Your files are never uploaded. The only download is the public name list.</p>

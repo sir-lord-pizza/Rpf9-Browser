@@ -36,6 +36,10 @@ serve({
   exportFieldNames: () => engine.fieldNamesExport(),
   importFieldNames: ({ bytes }: { bytes: Uint8Array }) => engine.fieldNamesImport(bytes),
   metaXml: ({ ref, entry }: { ref: ArchiveRef; entry: number }) => engine.metaXml(archives.open(ref).h, entry),
+  metaMatches({ ref, entry, pattern }: { ref: ArchiveRef; entry: number; pattern: RegExp }) {
+    const found = engine.metaXml(archives.open(ref).h, entry).matchAll(pattern);
+    return [...new Set(Array.from(found, (m) => m[1]))];
+  },
   bytesXml: ({ bytes }: { bytes: Uint8Array }) => engine.bytesXml(bytes),
   view: ({ ref, entry }: { ref: ArchiveRef; entry: number }) => engine.view(archives.open(ref).h, entry).buffer,
   viewBytes: ({ bytes, name }: { bytes: Uint8Array; name: string }) => engine.viewBytes(bytes, name).buffer,

@@ -76,7 +76,7 @@ class App {
   toasts = $state<Toast[]>([]);
   ready = $state(false);
   mode = $state<'browse' | 'search'>('browse');
-  dialog = $state<null | 'keys' | 'names' | 'about' | 'extract' | 'duplicate' | 'goto'>(null);
+  dialog = $state<null | 'keys' | 'names' | 'about' | 'extract' | 'duplicate' | 'goto' | 'models'>(null);
   duplicate = $state.raw<DuplicateQuestion | null>(null);
   extractTarget = $state.raw<ExtractTarget | null>(null);
   jumpTo = $state.raw<{ node: TreeNode; line: number; column: number; length: number } | null>(null);
@@ -525,6 +525,10 @@ class App {
   async metaXml(n: TreeNode): Promise<string> {
     if (n.disk) return this.call<string>('bytesXml', { bytes: new Uint8Array(await n.disk.arrayBuffer()) });
     return this.call<string>('metaXml', { ref: n.ref, entry: n.row![0] });
+  }
+
+  metaMatches(n: TreeNode, pattern: RegExp) {
+    return this.call<string[]>('metaMatches', { ref: n.ref, entry: n.row![0], pattern });
   }
 
   verify(n: TreeNode) {

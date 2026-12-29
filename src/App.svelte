@@ -111,6 +111,7 @@
       <button class="btn primary" onclick={() => fileInput?.click()} disabled={!app.ready}><Icon name="filePlus" size={15} />Open files</button>
       <button class="btn" onclick={() => folderInput?.click()} disabled={!app.ready}><Icon name="folderPlus" size={15} />Open folder</button>
       <button class="btn" onclick={() => (app.dialog = 'goto')} disabled={!app.roots.length} title="Go to a path (Ctrl+G)"><Icon name="open" size={15} />Go to</button>
+      <button class="btn" onclick={() => (app.dialog = 'models')} disabled={!app.roots.length} title="Save lists of vehicles, peds, weapons and objects"><Icon name="download" size={15} />Model lists</button>
       <div class="modes">
         <button class:on={app.mode === 'browse'} onclick={() => (app.mode = 'browse')}>Browse</button>
         <button class:on={app.mode === 'search'} onclick={() => (app.mode = 'search')} title="Ctrl+Shift+F"><Icon name="search" size={13} />Search</button>
