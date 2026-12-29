@@ -66,7 +66,7 @@
   let allPicked = $derived(items.length > 0 && shownPicks === items.length);
   let filtering = $derived(!!filter.trim());
 
-  const FIXED = 28 + 110 + 90 + 90 + 150 + 16;
+  const FIXED = 28 + 100 + 100 + 150 + 16;
   let measure: CanvasRenderingContext2D | null = null;
   let nameWidth = $derived.by(() => {
     measure ??= document.createElement('canvas').getContext('2d');
@@ -83,7 +83,16 @@
     }
     return Math.ceil(w) + 23 + 12 + 8;
   });
-  let tableWidth = $derived(Math.max(nameWidth, 160) + FIXED);
+  let typeWidth = $derived.by(() => {
+    measure ??= document.createElement('canvas').getContext('2d');
+    if (!measure || !scroller) return 110;
+    const st = getComputedStyle(scroller);
+    measure.font = `${st.fontSize} ${st.fontFamily}`;
+    let w = 0;
+    for (const t of new Set(items.map(typeOf))) w = Math.max(w, measure.measureText(t).width);
+    return Math.max(110, Math.ceil(w) + 12 + 8);
+  });
+  let tableWidth = $derived(Math.max(nameWidth, 160) + typeWidth + FIXED);
 
   let start = $derived(Math.max(0, Math.floor((scrollTop - HEAD) / ROW) - 10));
   let visible = $derived(items.slice(start, start + Math.ceil(height / ROW) + 20));
@@ -269,7 +278,7 @@
     </div>
   {:else}
     <div class="body" bind:this={scroller} bind:clientHeight={height} onscroll={() => (scrollTop = scroller!.scrollTop)} role="grid" tabindex="0">
-      <div class="table" style="min-width:{tableWidth}px">
+      <div class="table" style="min-width:{tableWidth}px; --type:{typeWidth}px">
       <div class="head" role="row">
       <span class="pick"><input type="checkbox" checked={allPicked} indeterminate={shownPicks > 0 && !allPicked} onchange={() => setPicked(items, !allPicked)} title="Select everything in the list (Ctrl+A)" aria-label="Select everything in the list" /></span>
       <button class="c name" onclick={() => sortBy('name')}>Name {sortKey === 'name' ? (sortDir > 0 ? '↑' : '↓') : ''}</button>
@@ -485,11 +494,11 @@
     gap: 8px;
   }
   .c.type {
-    width: 110px;
+    width: var(--type);
     flex: none;
   }
   .c.num {
-    width: 90px;
+    width: 100px;
     flex: none;
     text-align: right;
     font-variant-numeric: tabular-nums;
