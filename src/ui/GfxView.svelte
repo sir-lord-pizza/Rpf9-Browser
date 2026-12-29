@@ -73,6 +73,7 @@
 
   let current = $derived.by(() => {
     const p = session.picked;
+    if (session.folder) return session.folder;
     return p.kind === 'script' ? `script:${p.script.full}` : p.kind === 'item' ? `item:${p.item.id}` : p.kind;
   });
 
@@ -82,8 +83,50 @@
   let height = $state(600);
   let start = $derived(Math.max(0, Math.floor(scrollTop / ROW) - 8));
 
+  let navWidth = $state(Number(localStorage.getItem('menuNavW')) || 290);
+  function resize(e: PointerEvent) {
+    e.preventDefault();
+    const [x, from] = [e.clientX, navWidth];
+    const move = (m: PointerEvent) => (navWidth = Math.max(180, Math.min((panel?.clientWidth ?? 1000) - 400, from + m.clientX - x)));
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      localStorage.setItem('menuNavW', String(navWidth));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  function reveal() {
+    const i = rows.findIndex((r) => r.key === current);
+    if (!list || i < 0) return;
+    if (i * ROW < list.scrollTop) list.scrollTop = i * ROW;
+    else if ((i + 1) * ROW > list.scrollTop + list.clientHeight) list.scrollTop = (i + 1) * ROW - list.clientHeight;
+  }
+
+  function step(by: 1 | -1) {
+    const at = rows.findIndex((r) => r.key === current);
+    goTo(at < 0 ? rows[0] : rows[at + by]);
+  }
+
+  function goTo(r: Row | undefined) {
+    if (!r) return;
+    if (r.pick) session.pick(r.pick);
+    else session.folder = r.key;
+    reveal();
+  }
+
+  function fold(open: boolean) {
+    const at = rows.findIndex((r) => r.key === current);
+    const r = rows[at];
+    if (r?.folder && session.open.has(r.key) !== open) clickRow(r);
+    else if (open) step(1);
+    else if (r?.level) goTo(rows.slice(0, at).filter((x) => x.level < r.level).pop());
+  }
+
   function clickRow(r: Row) {
     if (r.pick) return session.pick(r.pick);
+    session.folder = r.key;
     const open = new Set(session.open);
     if (!open.delete(r.key)) open.add(r.key);
     session.open = open;
@@ -139,6 +182,20 @@
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       session.pick({ kind: 'search' });
+      return;
+    }
+    if (/^(Arrow(Down|Up|Left|Right)|Enter)$/.test(e.key) && session.ready && !asking && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const t = e.target as HTMLElement;
+      const isFilter = !!t.closest('nav');
+      if (t.closest('.cm-editor, select, textarea') || (t.closest('input:not([type=range], [type=checkbox])') && !isFilter)) return;
+      const sideways = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+      if (sideways && t.closest('input')) return;
+      if (e.key === 'Enter' && (t !== panel || !session.folder)) return;
+      e.preventDefault();
+      if (!t.closest('input')) panel?.focus();
+      if (e.key === 'Enter') fold(!session.open.has(session.folder));
+      else if (sideways) fold(e.key === 'ArrowRight');
+      else step(e.key === 'ArrowDown' ? 1 : -1);
       return;
     }
     // the search bar of the code closes first
@@ -210,7 +267,7 @@
     {:else if !session.ready}
       <div class="blank"><Icon name="spinner" size={24} /><p>{session.step}</p></div>
     {:else}
-      <div class="body">
+      <div class="body" style="grid-template-columns:{navWidth}px 5px minmax(0,1fr)">
         <nav>
           <input class="input" placeholder="Filter by name or number" bind:value={session.filter} />
           <div class="rows" bind:this={list} bind:clientHeight={height} onscroll={() => (scrollTop = list!.scrollTop)}>
@@ -225,6 +282,7 @@
             {#if !rows.length}<p class="muted none">Nothing has this name.</p>{/if}
           </div>
         </nav>
+        <div class="split" role="separator" aria-orientation="vertical" onpointerdown={resize}></div>
 
         <section>
           {#if session.picked.kind === 'search'}
@@ -366,15 +424,21 @@
   .body {
     flex: 1;
     display: grid;
-    grid-template-columns: 290px minmax(0, 1fr);
     min-height: 0;
   }
   nav {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    border-right: 1px solid var(--line);
+    min-width: 0;
     background: var(--bg-1);
+  }
+  .split {
+    cursor: col-resize;
+    background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
+  }
+  .split:hover {
+    background-image: linear-gradient(var(--accent-line), var(--accent-line));
   }
   nav .input {
     margin: 8px;

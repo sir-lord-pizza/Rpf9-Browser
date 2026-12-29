@@ -23,12 +23,17 @@ export interface ExportJob {
   cancelled: () => boolean;
 }
 
-export async function exportMp4(job: ExportJob): Promise<Blob | null> {
+export async function videoCodec(width: number, height: number, frameRate: number) {
   if (typeof VideoEncoder === 'undefined') throw new Error('This browser cannot make video files. Use Chrome, Edge or Firefox.');
+  const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width, height, quality: QUALITY_HIGH, frameRate });
+  if (!codec) throw new Error(`This browser has no video encoder for ${width}×${height}.`);
+  return codec;
+}
+
+export async function exportMp4(job: ExportJob): Promise<Blob | null> {
   const w = job.width & ~1;
   const h = job.height & ~1;
-  const vcodec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: w, height: h, quality: QUALITY_HIGH, frameRate: job.fps });
-  if (!vcodec) throw new Error(`This browser has no video encoder for ${w}×${h}.`);
+  const vcodec = await videoCodec(w, h, job.fps);
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
   const video = new VideoSampleSource({ codec: vcodec, quality: QUALITY_HIGH });
   output.addVideoTrack(video, { frameRate: job.fps });

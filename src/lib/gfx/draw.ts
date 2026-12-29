@@ -164,7 +164,21 @@ export class Painter {
     return id === null ? this.movie.timeline.frames.length : c?.kind === 'sprite' ? c.timeline.frames.length : c?.kind === 'morph' ? 101 : 1;
   }
 
-  bounds(id: number, frame = 0, deep = 0): Rect | null {
+  // the longest clip in a thing, also when that is a clip inside another one
+  longest(id: number | null, deep = 0): number {
+    const c = id === null ? undefined : this.movie.characters.get(id);
+    const own = id === null || c?.kind === 'sprite' ? this.frames(id) : 1;
+    const inside = id === null ? timelineUses(this.movie.timeline) : c?.kind === 'sprite' ? uses(c) : [];
+    return deep > 20 ? own : Math.max(own, ...[...inside].map((x) => this.longest(x, deep + 1)));
+  }
+
+  private innerFrame(p: Placed, inner: number | null): number {
+    const child = p.id === undefined ? undefined : this.movie.characters.get(p.id);
+    const total = child?.kind === 'sprite' ? child.timeline.frames.length : 1;
+    return inner === null ? 0 : (((inner - p.since) % total) + total) % total;
+  }
+
+  bounds(id: number, frame = 0, inner: number | null = null, deep = 0): Rect | null {
     const c = this.movie.characters.get(id);
     if (!c || deep > 20) return null;
     if (c.kind === 'shape' || c.kind === 'text') return c.bounds;
@@ -173,19 +187,20 @@ export class Painter {
     if (c.kind !== 'sprite') return null;
     const points: [number, number][] = [];
     for (const p of placedAt(c.timeline, frame)) {
-      const r = p.id === undefined || p.clip ? null : this.bounds(p.id, 0, deep + 1);
+      const r = p.id === undefined || p.clip ? null : this.bounds(p.id, this.innerFrame(p, inner), inner, deep + 1);
       if (r) points.push(...corners(r, p.matrix ?? SAME));
     }
     return around(points);
   }
 
   // the space that all frames together need, so that the picture does not jump while it plays
-  allBounds(id: number): Rect | null {
-    const total = this.movie.characters.get(id)?.kind === 'sprite' ? this.frames(id) : 1;
-    const step = Math.max(1, Math.floor(total / 40));
+  allBounds(id: number, inner = false, every = false): Rect | null {
+    const own = this.movie.characters.get(id)?.kind === 'sprite' ? this.frames(id) : 1;
+    const total = inner ? Math.max(own, this.longest(id)) : own;
+    const step = every ? 1 : Math.max(1, Math.floor(total / 40));
     const points: [number, number][] = [];
     for (let f = 0; f < total; f += step) {
-      const r = this.bounds(id, f);
+      const r = this.bounds(id, f % own, inner ? f : null);
       if (r) points.push(...corners(r, SAME));
     }
     return around(points);
@@ -239,11 +254,9 @@ export class Painter {
     const list = placedAt(t, frame);
     const one = (to: CanvasRenderingContext2D, p: Placed, c: ColorChange) => {
       if (p.id === undefined || p.visible === false) return;
-      const child = this.movie.characters.get(p.id);
-      const total = child?.kind === 'sprite' ? child.timeline.frames.length : 1;
       to.save();
       if (p.matrix) to.transform(...p.matrix);
-      this.character(to, p.id, inner === null ? 0 : (inner - p.since + total * 1000) % total, c, inner, p.ratio ?? 0, deep + 1);
+      this.character(to, p.id, this.innerFrame(p, inner), c, inner, p.ratio ?? 0, deep + 1);
       to.restore();
     };
     for (let i = 0; i < list.length; i++) {

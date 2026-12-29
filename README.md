@@ -82,7 +82,9 @@ Double click a `.gfx` file, or click it and press **Open the menu**. A big windo
 | Morphs | Shapes that change slowly into another shape. Move the slider to see it happen |
 | Text fields, Fonts | Places for text, and the letters that the game uses |
 
-Scroll to zoom in, and drag to move around. **Search scripts** looks through all the code of the menu at once. **Everything** saves the scripts, pictures, shapes and one picture of each clip in one zip file.
+Clips and morphs can also be saved as a moving picture. Press **GIF or MP4**, then choose the size and the background. A GIF can have a see through background, but no soft edges. An MP4 has the best quality, but always has a background color.
+
+The up and down arrow keys move through the list, the right and left arrow keys open and close a folder, and the space bar plays or pauses. You can drag the edge of the list to make it wider. Scroll to zoom in, and drag to move around. **Search scripts** looks through all the code of the menu at once. **Everything** saves the scripts, pictures, shapes and one picture of each clip in one zip file.
 
 Good to know:
 
@@ -269,6 +271,7 @@ The published page has a Content Security Policy. This is a rule in the page tha
 * [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs) (MIT or Apache 2.0 license): decoding of BCPack compressed textures.
 * [bink2-decoder](https://github.com/codingkoala/bink2-decoder) (Apache 2.0 license): decoding of Bink 2 videos and their sound.
 * [Mediabunny](https://mediabunny.dev) (MPL 2.0 license): writing MP4 files.
+* [gifenc](https://github.com/mattdesl/gifenc) (MIT license): writing GIF files.
 * [three.js](https://threejs.org) (MIT license): the 3D model view.
 * [FFmpeg](https://ffmpeg.org) (LGPL 2.1 or later): the XMA2 sound decoder in `crates/rpfweb/src/xma` is a Rust port of FFmpeg's WMA Pro and XMA decoder. That folder stays under the LGPL.
 * The name lists of [gta6-namehash](https://github.com/tarekmania/gta6-namehash), [SixNG](https://github.com/holdmysocks/SixNG), [rage-tools-vi](https://github.com/lynxnathan/rage-tools-vi) and [gta6-hash-database](https://github.com/NotHGM/gta6-hash-database). They are downloaded from their own projects and fall under their own licenses.

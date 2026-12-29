@@ -19,6 +19,8 @@ export class Session {
   error = $state('');
   step = $state('');
   picked = $state.raw<Pick>({ kind: 'info' });
+  // the folder that the arrow keys are on, if they are on one
+  folder = $state('');
   open = $state.raw(new Set<string>(['scripts']));
   filter = $state('');
   query = $state('');
@@ -68,6 +70,7 @@ export class Session {
   }
 
   pick(p: Pick) {
+    this.folder = '';
     this.picked = p;
   }
 

@@ -37,6 +37,7 @@
     "@codemirror/view": "^6.44.5",
     "@lezer/highlight": "^1.2.5",
     "client-zip": "^2.6.0",
+    "gifenc": "^1.0.3",
     "idb-keyval": "^6.3.0",
     "mediabunny": "^1.66.8",
     "three": "^0.188.0"
