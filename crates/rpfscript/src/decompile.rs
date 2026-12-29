@@ -306,17 +306,19 @@ pub fn names_constant(h: u32, name: &str) -> bool {
     name.len() >= 3 && name.len() < 64 && name.bytes().any(|b| b.is_ascii_alphabetic()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_@.:-".contains(&b)) && joaat(name) == h
 }
 
-/// A 32-bit constant as it reads best: `joaat("name")` when it is the hash of a known name, the number with its
+/// A 32-bit constant as it reads best: `joaat("name")` when it is the hash of a known name, else the number, and with its
 /// text when it is a text label, a float when its bits are a short one (-1082130432 is -1.0f), else the number.
 pub fn konst(v: i32, c: Option<&Consts>) -> String {
     let u = v as u32;
     if may_be_hash(v) {
-        if let Some(n) = c.and_then(|c| c.joaat.get(&u)) {
-            return format!("joaat(\"{n}\")");
-        }
+        let name = c.and_then(|c| c.joaat.get(&u)).map(|n| format!("joaat(\"{n}\")"));
         if let Some(t) = c.and_then(|c| c.labels.get(&u)) {
-            let t: String = t.chars().take(60).collect::<String>().replace("*/", "* /").replace('\n', " ");
-            return format!("{v} /* \"{t}\" */");
+            let cut = if t.chars().nth(60).is_some() { "..." } else { "" };
+            let t: String = t.chars().take(60).collect::<String>().replace("*/", "* /").replace(['\r', '\n'], " ");
+            return format!("{} /* \"{t}{cut}\" */", name.unwrap_or_else(|| v.to_string()));
+        }
+        if let Some(n) = name {
+            return n;
         }
         let f = f32::from_bits(u);
         if f.is_finite() && (1e-3..1e7).contains(&f.abs()) {
@@ -3130,6 +3132,8 @@ pub(crate) mod tests {
     fn constants_read_as_names_labels_or_floats() {
         let c = Consts { joaat: HashMap::from([(vicerpf_core::hash::joaat("jason"), "Jason".to_string())]), labels: HashMap::from([(0x1234_5678, "Easter Egg VH".to_string())]) };
         assert_eq!(konst(vicerpf_core::hash::joaat("jason") as i32, Some(&c)), "joaat(\"Jason\")");
+        let both = Consts { labels: HashMap::from([(vicerpf_core::hash::joaat("jason"), format!("Jason */\n{}", "x".repeat(80)))]), joaat: c.joaat.clone() };
+        assert_eq!(konst(vicerpf_core::hash::joaat("jason") as i32, Some(&both)), format!("joaat(\"Jason\") /* \"Jason * / {}...\" */", "x".repeat(51)));
         assert_eq!(konst(0x1234_5678, Some(&c)), "305419896 /* \"Easter Egg VH\" */");
         assert_eq!(konst(-1_082_130_432, Some(&c)), "-1.0f");
         assert_eq!(konst(1_127_481_344, None), "180.0f");

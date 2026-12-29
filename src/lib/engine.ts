@@ -50,7 +50,9 @@ interface Exports {
   script_natives(p: number, len: number): number;
   script_names(p: number, len: number): number;
   script_constants(i: number): number;
-  script_text(i: number, names: number, len: number): number;
+  script_text(i: number, names: number, len: number, texts: number, textsLen: number): number;
+  load_texts(h: number): number;
+  texts_of(p: number, len: number): number;
   hash_names(p: number, len: number): number;
 }
 
@@ -348,8 +350,16 @@ export class Engine {
     return this.json(this.w.script_constants(i));
   }
 
-  scriptText(i: number, names: Record<string, string>): Uint8Array {
-    return this.buf(this.w.script_text(i, ...this.putText(JSON.stringify(names))));
+  scriptText(i: number, names: Record<string, string>, texts: Record<string, string> = {}): Uint8Array {
+    return this.buf(this.w.script_text(i, ...this.putText(JSON.stringify(names)), ...this.putText(JSON.stringify(texts))));
+  }
+
+  loadTexts(h: number): number {
+    return this.json(this.w.load_texts(h));
+  }
+
+  textsOf(list: number[]): Record<string, string> {
+    return this.json(this.w.texts_of(...this.putText(JSON.stringify(list))));
   }
 
   hashNames(list: number[]): Record<string, string> {

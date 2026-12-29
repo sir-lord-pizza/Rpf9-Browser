@@ -1,30 +1,10 @@
 import { downloadZip } from 'client-zip';
 import { app } from './app.svelte';
+import { childrenOf, openArchive } from './archives';
 import { count, download } from './format';
 import { FatalError } from './rpc';
 import { archivesFor, modelList, type ListedFile, type ModelGroup, type ModelSource } from './modellists';
-import { isContainer, pathOf, type TreeNode } from './tree';
-
-function openArchive(path: string): TreeNode | null {
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  const found: { node: TreeNode; at: string }[] = [];
-  const look = (list: TreeNode[]) => {
-    for (const n of list) {
-      if (n.kind === 'archive' && n.name.toLowerCase() === name) found.push({ node: n, at: `/${pathOf(n).toLowerCase()}` });
-      else if (n.kind === 'dir' && n.children) look(n.children);
-    }
-  };
-  look(app.roots);
-  // a folder can also hold a copy, such as a backup: the right one has the right path and is the least deep
-  const depth = (at: string) => at.split('/').length + (at.endsWith(`/${path}`) ? 0 : 1000);
-  return found.sort((a, b) => depth(a.at) - depth(b.at))[0]?.node ?? null;
-}
-
-async function childrenOf(n: TreeNode): Promise<TreeNode[]> {
-  await app.load(n);
-  if (!n.children) throw new Error(`${n.name} could not be opened: ${n.error}`);
-  return n.children;
-}
+import { isContainer, type TreeNode } from './tree';
 
 class ModelExport {
   running = $state(false);

@@ -92,12 +92,13 @@ struct State {
     listed: HashMap<u32, String>,
     wanted: script::Wanted,
     native_names: HashMap<u32, String>,
+    texts: HashMap<u32, String>,
     out: Vec<u8>,
 }
 
 impl Default for State {
     fn default() -> State {
-        State { exe: None, plain: Exe::with_exts(XBOX_EXTS), names: Names::default(), archives: Vec::new(), stores: Vec::new(), videos: Vec::new(), textures: None, exe_strings: HashMap::new(), hash_names: HashMap::new(), listed: HashMap::new(), wanted: Default::default(), native_names: HashMap::new(), out: Vec::new() }
+        State { exe: None, plain: Exe::with_exts(XBOX_EXTS), names: Names::default(), archives: Vec::new(), stores: Vec::new(), videos: Vec::new(), textures: None, exe_strings: HashMap::new(), hash_names: HashMap::new(), listed: HashMap::new(), wanted: Default::default(), native_names: HashMap::new(), texts: HashMap::new(), out: Vec::new() }
     }
 }
 
@@ -528,6 +529,37 @@ pub extern "C" fn find_in_script(h: u32, i: u32, most: u32) -> u32 {
     }))
 }
 
+/// Remembers every text of the text tables in archive `h`, and says how many there are.
+#[no_mangle]
+pub extern "C" fn load_texts(h: u32) -> u32 {
+    finish_json(with(|s| {
+        let a = s.archive(h)?;
+        let mut all = Vec::new();
+        for e in &a.entries {
+            // a table that does not read should not take the others away
+            let Ok(d) = a.read(s.exe(), e) else { continue };
+            if texttable::is_table(&d) {
+                all.extend(texttable::entries(&d).ok().flatten().unwrap_or_default());
+            }
+        }
+        s.texts.extend(all);
+        Ok(json!(s.texts.len()))
+    }))
+}
+
+/// The texts for the hashes in a JSON list, as a JSON object of hash to text.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn texts_of(p: *const u8, len: u32) -> u32 {
+    let list = slice(p, len);
+    finish_json(with(|s| {
+        let list: Vec<u32> = serde_json::from_slice(list)?;
+        Ok(list.into_iter().filter_map(|h| Some((h.to_string(), json!(s.texts.get(&h)?)))).collect::<serde_json::Map<_, _>>().into())
+    }))
+}
+
 fn add_video(s: &mut State, bytes: Vec<u8>) -> Result<Value> {
     let (v, mut info) = bink::Video::open(bytes)?;
     let slot = s.videos.iter().position(Option::is_none).unwrap_or(s.videos.len());
@@ -908,16 +940,16 @@ pub extern "C" fn script_constants(i: u32) -> u32 {
     finish_json(package(|pk| Ok(json!(pk.constants(i as usize)?))))
 }
 
-/// Program `i` of the package as C-like text. `names` is a JSON object of constant to name.
+/// Program `i` of the package as C-like text. `names` is a JSON object of constant to name, `texts` one of constant to text.
 ///
 /// # Safety
-/// `names` must point to `len` readable bytes.
+/// `names` must point to `len` readable bytes, `texts` to `texts_len`.
 #[no_mangle]
-pub unsafe extern "C" fn script_text(i: u32, names: *const u8, len: u32) -> u32 {
-    let names = slice(names, len);
+pub unsafe extern "C" fn script_text(i: u32, names: *const u8, len: u32, texts: *const u8, texts_len: u32) -> u32 {
+    let (names, texts) = (slice(names, len), slice(texts, texts_len));
     finish(package(|pk| {
-        let joaat = if names.is_empty() { HashMap::new() } else { serde_json::from_slice(names)? };
-        pk.set_consts(decompile::Consts { joaat, labels: HashMap::new() });
+        let read = |d: &[u8]| if d.is_empty() { Ok(HashMap::new()) } else { serde_json::from_slice(d) };
+        pk.set_consts(decompile::Consts { joaat: read(names)?, labels: read(texts)? });
         Ok(pk.program(i as usize, None)?.into_bytes())
     }))
 }

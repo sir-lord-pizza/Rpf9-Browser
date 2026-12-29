@@ -24,5 +24,5 @@ serve({
   natives: ({ bytes }: { bytes: Uint8Array }) => engine.scriptNatives(bytes),
   names: ({ bytes }: { bytes: Uint8Array }) => engine.scriptNames(bytes),
   constants: ({ i }: { i: number }) => engine.scriptConstants(i),
-  text: ({ i, names }: { i: number; names: Record<string, string> }) => engine.scriptText(i, names),
+  text: ({ i, names, texts }: { i: number; names: Record<string, string>; texts: Record<string, string> }) => engine.scriptText(i, names, texts),
 });

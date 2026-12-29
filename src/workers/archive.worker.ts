@@ -48,6 +48,8 @@ serve({
   loadNameSource: ({ text, format }: { text: Uint8Array; format: number }) => engine.loadNameSource(text, format),
   namesFinish: () => engine.namesFinish(),
   hashNames: ({ list }: { list: number[] }) => engine.hashNames(list),
+  loadTexts: ({ ref }: { ref: ArchiveRef }) => engine.loadTexts(archives.open(ref).h),
+  textsOf: ({ list }: { list: number[] }) => engine.textsOf(list),
   addFile({ id, blob, name }: { id: number; blob: Blob; name: string }) {
     engine.setFile(id, blob);
     files.set(id, { size: blob.size, name });

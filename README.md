@@ -81,7 +81,7 @@ Choose **In file contents** on the search page, and type one of these:
 
 Click a result to go to that place. For a script, the page opens the readable code at that spot.
 
-Example: you see a text in the game, and want to know which script shows it. Search for the text, copy the hash in front of it, and search for that hash.
+Example: you see a text in the game, and want to know which script shows it. Search for the text, copy the hash in front of it, and search for that hash. The readable code shows the text next to the hash.
 
 Good to know:
 
@@ -168,6 +168,7 @@ Click a `.zscript` file and you see two buttons. **Code** shows the readable cod
 | `other_script.f_1a2b(...)` | A call to a function in another script |
 | `String.Concat(...)`, `new Random(...)` | A built-in function of the script system. Most of them have the same names as in .NET, the system behind the language C# |
 | `joaat("picador")` | A hash (a number calculated from a name) whose name is known. A few of these can be random matches |
+| `618968385 /* "Stranger" */` | The hash of a text that players see, with the English text next to it. Long texts are cut off. You only get these when `data.rpf` is open too, and for the texts of the story also `story000.rpf`. The easy way is to open the whole game folder |
 
 Good to know:
 

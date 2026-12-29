@@ -1,5 +1,6 @@
 import { app, WASM_URL } from './app.svelte';
 import type { NativesResult, ScriptInfo } from './engine';
+import { gameTexts } from './gametexts';
 import { fetchSource, sources, type ScriptNames } from './namesources';
 import { Client, FatalError } from './rpc';
 import { entryName, type TreeNode } from './tree';
@@ -201,7 +202,8 @@ export class Scripts {
     this.say(s, 'Writing the code');
     const list = await s.client.call<number[]>('constants', { i });
     const names = await app.call<Record<string, string>>('hashNames', { list });
-    return s.client.call<Uint8Array>('text', { i, names });
+    const texts = await gameTexts(list);
+    return s.client.call<Uint8Array>('text', { i, names, texts });
   }
 }
 
