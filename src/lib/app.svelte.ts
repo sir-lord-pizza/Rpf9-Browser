@@ -414,6 +414,7 @@ class App {
   async navigate(n: TreeNode) {
     if (!isContainer(n)) return this.select(n);
     this.dir = n;
+    if (this.file && !this.file.parent) this.file = null;
     const set = new Set(this.expanded);
     for (let c: TreeNode | null = n.parent; c; c = c.parent) set.add(c.id);
     this.expanded = set;
@@ -422,6 +423,7 @@ class App {
   }
 
   select(n: TreeNode | null) {
+    if (n && !n.parent) this.dir = null;
     this.file = n;
   }
 
@@ -443,7 +445,7 @@ class App {
       }
     });
     this.roots = this.roots.filter((r) => r !== n);
-    if (this.isInside(this.dir, n)) this.dir = this.roots[0] ?? null;
+    if (this.isInside(this.dir, n)) this.dir = this.roots.find(isContainer) ?? null;
     if (this.isInside(this.file, n)) this.file = null;
     this.touch();
   }
@@ -495,11 +497,15 @@ class App {
   }
 
   async view(n: TreeNode): Promise<ViewPart[]> {
-    const buf = new Uint8Array(
-      n.disk
-        ? await this.call<ArrayBuffer>('viewBytes', { bytes: new Uint8Array(await n.disk.arrayBuffer()), name: n.name })
-        : await this.call<ArrayBuffer>('view', { ref: n.ref, entry: n.row![0] }),
-    );
+    if (n.disk) return this.viewBytes(new Uint8Array(await n.disk.arrayBuffer()), n.name);
+    return this.unpackParts(new Uint8Array(await this.call<ArrayBuffer>('view', { ref: n.ref, entry: n.row![0] })));
+  }
+
+  async viewBytes(bytes: Uint8Array, name: string): Promise<ViewPart[]> {
+    return this.unpackParts(new Uint8Array(await this.call<ArrayBuffer>('viewBytes', { bytes, name })));
+  }
+
+  private unpackParts(buf: Uint8Array): ViewPart[] {
     const headLen = new DataView(buf.buffer).getUint32(0, true);
     const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + headLen))) as (Omit<ViewPart, 'data'> & { len: number })[];
     let at = 4 + headLen;
@@ -553,7 +559,7 @@ class App {
       const set = new Set(this.expanded);
       for (let c: TreeNode | null = n.parent; c; c = c.parent) set.add(c.id);
       this.expanded = set;
-    }
+    } else this.dir = null;
     this.file = n;
     this.jumpTo = line > 0 ? { node: n, line, column, length } : null;
   }

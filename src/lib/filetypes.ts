@@ -127,7 +127,7 @@ const TYPES: Record<string, FileType> = {
   png: { title: 'Image (PNG)', text: 'A normal image file.' },
   jpg: { title: 'Image (JPEG)', text: 'A normal image file.' },
   dat: { title: 'Data file', text: 'A data file. Some are text, some are binary.' },
-  awc: { title: 'Audio container', text: 'A container with one or more sounds, such as speech, music or effects. Most sounds are stored as Opus, a modern audio format that the browser plays directly. Each sound has a hash instead of a name.' },
+  awc: { title: 'Audio container', text: 'A container with one or more sounds, such as speech, music or effects. Most sounds are stored as Opus, a modern audio format that the browser plays directly. Some are stored as XMA2, an Xbox format, which the page converts to WAV so you can play it. Each sound has a hash instead of a name.' },
   bik: { title: 'Video (Bink)', text: 'A video in the Bink format, used for movies and loading screens. This page does not play video.' },
   bk2: { title: 'Video (Bink 2)', text: 'A video in the Bink 2 format, used for movies, TV shows, phone videos and screen effects. The preview decodes it right here in your browser, frame by frame. Some effect videos have a see through layer (alpha), shown over a checkerboard.' },
 };

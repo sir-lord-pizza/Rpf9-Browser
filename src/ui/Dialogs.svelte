@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
-  import { canPickFolder, extract } from '../lib/extract.svelte';
+  import { canPickFolder, extract, type ExtractWhat } from '../lib/extract.svelte';
   import { count } from '../lib/format';
   import { sources, type NameSource } from '../lib/namesources';
   import Icon from './Icon.svelte';
@@ -41,6 +41,7 @@
     changed = true;
   }
   let unpack = $state(true);
+  let what = $state<ExtractWhat>('all');
 
   let forAll = $state(false);
   let gotoPath = $state('');
@@ -111,7 +112,7 @@
 
   function startExtract(target: 'folder' | 'zip') {
     const t = app.extractTarget;
-    if (t) void extract.run(t, target, unpack);
+    if (t) void extract.run(t, target, unpack, what);
   }
 </script>
 
@@ -195,9 +196,18 @@
         </div>
       {:else if app.dialog === 'extract'}
         <h2><Icon name="download" size={18} />Extract</h2>
-        {#if app.extractTarget}<p>Extract every file in <b>{app.extractTarget.name}</b>.</p>{/if}
-        <label class="check"><input type="checkbox" bind:checked={unpack} disabled={extract.running} />Unpack nested archives into folders</label>
-        <p class="muted small">When this is off, nested archives are saved as <code>.rpf</code> files.</p>
+        {#if app.extractTarget}<p>Extract files from <b>{app.extractTarget.name}</b>.</p>{/if}
+        <div class="what">
+          <label class="check"><input type="radio" bind:group={what} value="all" disabled={extract.running} />Every file</label>
+          <label class="check"><input type="radio" bind:group={what} value="sounds" disabled={extract.running} />Only sound files, as they are (<code>.awc</code>)</label>
+          <label class="check"><input type="radio" bind:group={what} value="converted" disabled={extract.running} />Only sound files, converted so normal players can play them</label>
+        </div>
+        {#if what === 'all'}
+          <label class="check"><input type="checkbox" bind:checked={unpack} disabled={extract.running} />Unpack nested archives into folders</label>
+          <p class="muted small">When this is off, nested archives are saved as <code>.rpf</code> files.</p>
+        {:else}
+          <p class="muted small">Every folder and nested archive inside is searched for sound files.{what === 'converted' ? ' A sound file can hold many sounds, so each one becomes a folder with one file for each sound. Most sounds become .opus files. Xbox XMA2 sounds and a few others become .wav files.' : ''}</p>
+        {/if}
         {#if extract.running}
           <div class="prog">
             <div class="bar"><div style="width:{extract.total ? (extract.done / extract.total) * 100 : 0}%"></div></div>
@@ -272,6 +282,12 @@
 {/if}
 
 <style>
+  .what {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 10px;
+  }
   .scrim {
     position: fixed;
     inset: 0;

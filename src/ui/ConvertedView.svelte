@@ -39,8 +39,12 @@
     return node.name.replace(/[\\/:*?"<>|]/g, '_');
   }
 
+  function extOf(p: ViewPart): string {
+    return EXT[p.mime] ?? (p.label.startsWith('Sound') ? 'xma' : 'bin');
+  }
+
   function save(p: ViewPart, i = 0) {
-    const ext = EXT[p.lang] ?? EXT[p.mime] ?? 'bin';
+    const ext = EXT[p.lang] ?? extOf(p);
     download(`${base()}${i ? `_${String(i).padStart(3, '0')}` : ''}.${ext}`, p.data as BlobPart, p.mime);
   }
 </script>
@@ -71,7 +75,7 @@
       <div class="img"><img src={url(first)} alt={first.label} /></div>
     {:else if first.kind === 'audio'}
       <div class="sounds">
-        <p class="muted">This file holds {group.parts.length === 1 ? 'one sound' : `${group.parts.length} sounds`}. Opus sounds are played as they are stored, nothing is converted.</p>
+        <p class="muted">This file holds {group.parts.length === 1 ? 'one sound' : `${group.parts.length} sounds`}. Opus sounds are played as they are stored. Xbox XMA2 sounds are converted to WAV first, because browsers cannot play XMA2.</p>
         {#each group.parts as p, i (i)}
           <div class="sound">
             <div class="label"><Icon name="file" size={13} /><span>{p.label}</span><span class="muted">{bytes(p.data.length)}</span></div>
@@ -85,7 +89,7 @@
         <Icon name="file" size={28} />
         <p>{first.label}: {bytes(first.data.length)}</p>
         <p class="muted">The browser cannot show this format. Save it and open it with a program that knows it.</p>
-        <button class="btn primary" onclick={() => save(first)}><Icon name="download" size={14} />Save as .{EXT[first.mime] ?? 'bin'}</button>
+        <button class="btn primary" onclick={() => save(first)}><Icon name="download" size={14} />Save as .{extOf(first)}</button>
       </div>
     {/if}
   {/if}

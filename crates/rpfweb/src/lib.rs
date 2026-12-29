@@ -32,6 +32,7 @@ mod texttable;
 mod texture;
 mod ttpf;
 mod view;
+mod xma;
 mod ytd;
 mod zasd;
 

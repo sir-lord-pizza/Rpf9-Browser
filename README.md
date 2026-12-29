@@ -17,7 +17,7 @@ Everything happens on your own computer. When you "open" a file, the page reads 
   * `.zldbmt` text tables become a list of the texts you see in the game.
   * `.zscript` script programs become a listing of their instructions.
   * Animations, ray tracing data, particle effects, audio settings and more become JSON.
-  * Sound containers (`.awc`) get a player for each sound, so you can listen to them right in the page.
+  * Sound containers (`.awc`) get a player for each sound, so you can listen to them right in the page. Some sounds use XMA2, a sound format only the Xbox uses. The page converts those to WAV first, because no browser can play XMA2.
   * Height maps and surface masks become images. Flash menus (`.gfx`) can be saved as `.swf`.
 * Show textures (the images the game paints on 3D models) from `.ztd` files and texture stores. You can zoom, look at single color channels, pick smaller versions (mip levels) and save them as PNG or DDS.
 * Show 3D models (`.zdr`, `.zft`, `.zdd`) that you can turn and zoom with the mouse. The page puts the textures on the model when it can find them, in the same file or in texture stores (`.ttpf`) that you opened. You can switch the textures, a wireframe (the lines of the model) and a floor grid on or off, and save the model as a `.glb` file that other 3D programs can open.
@@ -28,6 +28,7 @@ Everything happens on your own computer. When you "open" a file, the page reads 
 * Show every file as hex (the raw bytes, written as numbers), and show its details, such as its size, how it is compressed and whether it is encrypted.
 * Search file names, or search inside the files. You can choose which files and folders to include or leave out, where to start, and whether to look in subfolders and nested archives.
 * Extract (save) single files, whole folders or whole archives. In Chrome and Edge it can write straight to a folder on your disk. In other browsers you get a zip file.
+* Save all sounds of a folder or archive at once. You can choose to get the sound files as they are (`.awc`), or converted so that a normal music player can play them. Converted sounds become `.opus` or `.wav` files. Pick this in the Extract window.
 * Check the signature of an archive. A valid signature means the archive is exactly as the game made it.
 * Remember your choices: which preview tab you like (Preview, Details or Hex), whether long lines wrap, and the size of the panels. They are still there after you reload the page.
 
@@ -109,6 +110,7 @@ The published page has a Content Security Policy. This is a rule in the page tha
 * [bink2-decoder](https://github.com/codingkoala/bink2-decoder) (Apache 2.0 license): decoding of Bink 2 videos and their sound.
 * [Mediabunny](https://mediabunny.dev) (MPL 2.0 license): writing MP4 files.
 * [three.js](https://threejs.org) (MIT license): the 3D model view.
+* [FFmpeg](https://ffmpeg.org) (LGPL 2.1 or later): the XMA2 sound decoder in `crates/rpfweb/src/xma` is a Rust port of FFmpeg's WMA Pro and XMA decoder. That folder stays under the LGPL.
 * The name lists of [gta6-namehash](https://github.com/tarekmania/gta6-namehash), [SixNG](https://github.com/holdmysocks/SixNG), [rage-tools-vi](https://github.com/lynxnathan/rage-tools-vi) and [gta6-hash-database](https://github.com/NotHGM/gta6-hash-database). They are downloaded from their own projects and fall under their own licenses.
 * [CodeMirror](https://codemirror.net) for the text viewer, and [client-zip](https://github.com/Touffy/client-zip) for zip downloads.
 

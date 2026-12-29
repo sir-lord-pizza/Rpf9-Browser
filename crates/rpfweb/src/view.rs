@@ -128,6 +128,12 @@ fn audio(data: &[u8]) -> Result<Vec<Part>> {
     let mut out = Vec::new();
     for (i, s) in streams.iter().enumerate() {
         let label = format!("Sound {} ({:08x}, {} Hz)", i + 1, s.hash, s.rate);
+        if s.codec == 0x05 {
+            if let Ok(bytes) = crate::xma::wav(&s.raw, 1, s.rate as u32, s.samples.map(|n| n as usize)) {
+                out.push(Part { label, kind: "audio", lang: "", mime: "audio/wav", bytes });
+                continue;
+            }
+        }
         if matches!(s.codec, 0x02 | 0x05) {
             let (ext, bytes) = awc::kept(s)?;
             let playable = ext == "wav";

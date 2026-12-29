@@ -8,6 +8,7 @@
   import { iconFor } from './icons';
 
   const ROW = 28;
+  const HEAD = 30;
   let scroller = $state<HTMLDivElement>();
   let scrollTop = $state(0);
   let height = $state(400);
@@ -54,7 +55,26 @@
     return filtered;
   });
 
-  let start = $derived(Math.max(0, Math.floor(scrollTop / ROW) - 10));
+  const FIXED = 110 + 90 + 90 + 150 + 16;
+  let measure: CanvasRenderingContext2D | null = null;
+  let nameWidth = $derived.by(() => {
+    measure ??= document.createElement('canvas').getContext('2d');
+    if (!measure || !scroller) return 240;
+    const st = getComputedStyle(scroller);
+    let max = 0;
+    for (const n of items) max = Math.max(max, n.name.length);
+    const longest = [];
+    for (const n of items) if (n.name.length >= max * 0.8 && longest.length < 60) longest.push(n);
+    let w = 0;
+    for (const n of longest) {
+      measure.font = n.unnamed ? `12px ${st.getPropertyValue('--mono')}` : `${st.fontSize} ${st.fontFamily}`;
+      w = Math.max(w, measure.measureText(n.name).width);
+    }
+    return Math.ceil(w) + 23 + 12 + 8;
+  });
+  let tableWidth = $derived(Math.max(nameWidth, 160) + FIXED);
+
+  let start = $derived(Math.max(0, Math.floor((scrollTop - HEAD) / ROW) - 10));
   let visible = $derived(items.slice(start, start + Math.ceil(height / ROW) + 20));
 
   $effect(() => {
@@ -69,7 +89,7 @@
     const i = f ? items.indexOf(f) : -1;
     if (i < 0 || !scroller) return;
     const top = i * ROW;
-    if (top < scroller.scrollTop || top + ROW > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top - scroller.clientHeight / 2;
+    if (top < scroller.scrollTop || top + ROW + HEAD > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top - scroller.clientHeight / 2;
   });
 
   function sortBy(k: typeof sortKey) {
@@ -95,7 +115,7 @@
       if (!n) return;
       app.select(n);
       const top = j * ROW;
-      if (scroller && (top < scroller.scrollTop || top + ROW > scroller.scrollTop + scroller.clientHeight - ROW)) scroller.scrollTop = top - scroller.clientHeight / 2;
+      if (scroller && (top < scroller.scrollTop || top + ROW + HEAD > scroller.scrollTop + scroller.clientHeight - ROW)) scroller.scrollTop = top - scroller.clientHeight / 2;
     } else if (e.key === 'Enter' && app.file) {
       open(app.file);
     } else if (e.key === 'Backspace' && dir?.parent) {
@@ -186,14 +206,15 @@
       </div>
     </div>
   {:else}
-    <div class="head" role="row">
+    <div class="body" bind:this={scroller} bind:clientHeight={height} onscroll={() => (scrollTop = scroller!.scrollTop)} role="grid" tabindex="0">
+      <div class="table" style="min-width:{tableWidth}px">
+      <div class="head" role="row">
       <button class="c name" onclick={() => sortBy('name')}>Name {sortKey === 'name' ? (sortDir > 0 ? '↑' : '↓') : ''}</button>
       <button class="c type" onclick={() => sortBy('type')}>Type {sortKey === 'type' ? (sortDir > 0 ? '↑' : '↓') : ''}</button>
       <button class="c num" onclick={() => sortBy('size')}>Size {sortKey === 'size' ? (sortDir > 0 ? '↑' : '↓') : ''}</button>
       <button class="c num" onclick={() => sortBy('stored')}>Stored {sortKey === 'stored' ? (sortDir > 0 ? '↑' : '↓') : ''}</button>
       <span class="c flags">Storage</span>
     </div>
-    <div class="body" bind:this={scroller} bind:clientHeight={height} onscroll={() => (scrollTop = scroller!.scrollTop)} role="grid" tabindex="0">
       <div style="height:{items.length * ROW}px; position:relative">
         {#each visible as n, k (n.id)}
           <div
@@ -222,6 +243,7 @@
             </span>
           </div>
         {/each}
+      </div>
       </div>
       {#if !items.length}
         <div class="empty muted">{filter ? 'Nothing matches this filter.' : 'This folder is empty.'}</div>
@@ -298,7 +320,14 @@
   .grow {
     flex: 1;
   }
+  .table {
+    min-height: 100%;
+  }
   .head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg);
     display: flex;
     height: 30px;
     align-items: center;

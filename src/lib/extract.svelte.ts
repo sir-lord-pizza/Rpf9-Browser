@@ -10,12 +10,27 @@ interface Item {
   path: string;
 }
 
+interface Out {
+  path: string;
+  data: Uint8Array;
+}
+
+export type ExtractWhat = 'all' | 'sounds' | 'converted';
+
+const SOUND_EXT: Record<string, string> = { 'audio/ogg': 'opus', 'audio/wav': 'wav' };
+
+function isAwc(b: Uint8Array): boolean {
+  return b.length >= 4 && b[0] === 0x41 && b[1] === 0x44 && b[2] === 0x41 && b[3] === 0x54;
+}
+
 class Extract {
   running = $state(false);
   done = $state(0);
   total = $state(0);
   current = $state('');
   failed = $state<string[]>([]);
+  saved = 0;
+  private what: ExtractWhat = 'all';
   private cancelled = false;
 
   private async collect(root: TreeNode, unpackNested: boolean): Promise<Item[]> {
@@ -45,24 +60,30 @@ class Extract {
     }
   }
 
-  async run(root: TreeNode, target: 'folder' | 'zip', unpackNested: boolean) {
-    if (!isContainer(root)) return this.file(root);
+  async run(root: TreeNode, target: 'folder' | 'zip', unpackNested: boolean, what: ExtractWhat = 'all') {
+    if (!isContainer(root) && what === 'all') return this.file(root);
     this.cancelled = false;
     this.running = true;
     this.failed = [];
     this.done = 0;
     this.total = 0;
+    this.saved = 0;
+    this.what = what;
     try {
       let dir: FileSystemDirectoryHandle | null = null;
       if (target === 'folder') {
         dir = await (window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite' });
         dir = await dir.getDirectoryHandle(root.name.replace(/[<>:"\\|?*]/g, '_'), { create: true });
       }
-      const items = await this.collect(root, unpackNested);
+      const items = isContainer(root) ? await this.collect(root, unpackNested || what !== 'all') : [{ node: root, path: root.name }];
       this.total = items.length;
       if (dir) await this.toFolder(dir, items);
       else await this.toZip(root, items);
-      if (!this.cancelled) app.toast('success', `Extracted ${this.done - this.failed.length} files${this.failed.length ? `, ${this.failed.length} failed` : ''}.`);
+      if (this.cancelled) return;
+      const failed = this.failed.length ? `, ${this.failed.length} failed` : '';
+      if (what === 'all') app.toast('success', `Extracted ${this.saved} files${failed}.`);
+      else if (this.saved) app.toast('success', `Saved ${this.saved} sound files${failed}.`);
+      else app.toast('info', `No sound files were found in ${root.name}${failed}.`);
     } catch (e) {
       if ((e as Error).name !== 'AbortError') app.toast('error', `Extract stopped: ${(e as Error).message}`);
     } finally {
@@ -71,16 +92,33 @@ class Extract {
     }
   }
 
-  private async read(item: Item): Promise<Uint8Array | null> {
+  private async read(item: Item): Promise<Out[]> {
     this.current = item.path;
     try {
-      return await app.read(item.node);
+      const data = await app.read(item.node);
+      const out = await this.outputs(item, data);
+      this.saved += out.length;
+      return out;
     } catch (e) {
       this.failed.push(`${item.path}: ${(e as Error).message}`);
-      return null;
+      return [];
     } finally {
       this.done++;
     }
+  }
+
+  private async outputs(item: Item, data: Uint8Array): Promise<Out[]> {
+    if (this.what === 'all') return [{ path: item.path, data }];
+    if (!isAwc(data)) return [];
+    if (this.what === 'sounds') return [{ path: /\.[^/.]+$/.test(item.path) ? item.path : `${item.path}.awc`, data }];
+    const sounds = (await app.viewBytes(data, item.node.name)).filter((p) => p.label.startsWith('Sound'));
+    const stem = item.path.replace(/\.awc$/i, '');
+    return sounds.map((p, i) => {
+      const ext = SOUND_EXT[p.mime] ?? 'xma';
+      const hash = /\(([0-9a-f]{8})/.exec(p.label)?.[1];
+      const name = `${String(i + 1).padStart(3, '0')}${hash ? `_${hash}` : ''}.${ext}`;
+      return { path: sounds.length === 1 ? `${stem}.${ext}` : `${stem}/${name}`, data: p.data };
+    });
   }
 
   private async toFolder(root: FileSystemDirectoryHandle, items: Item[]) {
@@ -96,14 +134,14 @@ class Extract {
     };
     for (const item of items) {
       if (this.cancelled) return;
-      const data = await this.read(item);
-      if (!data) continue;
-      const cut = item.path.lastIndexOf('/');
-      const d = await dirOf(cut < 0 ? '' : item.path.slice(0, cut));
-      const f = await d.getFileHandle(clean(item.path.slice(cut + 1)), { create: true });
-      const w = await f.createWritable();
-      await w.write(data as FileSystemWriteChunkType);
-      await w.close();
+      for (const { path, data } of await this.read(item)) {
+        const cut = path.lastIndexOf('/');
+        const d = await dirOf(cut < 0 ? '' : path.slice(0, cut));
+        const f = await d.getFileHandle(clean(path.slice(cut + 1)), { create: true });
+        const w = await f.createWritable();
+        await w.write(data as FileSystemWriteChunkType);
+        await w.close();
+      }
     }
   }
 
@@ -112,12 +150,11 @@ class Extract {
     async function* files() {
       for (const item of items) {
         if (self.cancelled) return;
-        const data = await self.read(item);
-        if (data) yield { name: item.path, input: data, lastModified: new Date() };
+        for (const { path, data } of await self.read(item)) yield { name: path, input: data, lastModified: new Date() };
       }
     }
     const blob = await downloadZip(files()).blob();
-    if (!this.cancelled) download(`${root.name}.zip`, blob, 'application/zip');
+    if (!this.cancelled && this.saved) download(`${root.name}${this.what === 'all' ? '' : '_sounds'}.zip`, blob, 'application/zip');
   }
 
   cancel() {
