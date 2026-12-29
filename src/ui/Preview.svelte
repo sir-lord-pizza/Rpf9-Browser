@@ -164,8 +164,7 @@
   }
 
   function extractContainer() {
-    app.extractTarget = n;
-    app.dialog = 'extract';
+    if (n) extract.askNode(n);
   }
 </script>
 
