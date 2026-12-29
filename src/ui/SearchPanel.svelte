@@ -109,6 +109,13 @@
     {/if}
   {/if}
 
+  {#if search.raw.length}
+    <div class="raw muted">
+      <span>{count(search.raw.length)} {search.found ? 'more ' : ''}{search.raw.length === 1 ? 'file has' : 'files have'} the same bytes somewhere, but the page cannot show the hash in there. That is often a coincidence.</span>
+      <button class="btn small" onclick={() => search.showRaw()}>Show them</button>
+    </div>
+  {/if}
+
   <div class="results">
     {#each search.results as r, i (i)}
       <div class="res">
@@ -282,6 +289,14 @@
     height: 100%;
     background: var(--accent);
     transition: width 0.2s;
+  }
+  .raw {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 14px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
   }
   .results {
     flex: 1;

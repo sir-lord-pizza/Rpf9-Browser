@@ -74,8 +74,7 @@ Choose **In file contents** on the search page, and type one of these:
 | What you type | What you find |
 |---|---|
 | Any text, for example `Stranger` | Files that hold this text |
-| A hash, for example `0x24E4B541`, or only `24E4B541` | Files and scripts that use this hash. Hashes of 8 and of 16 characters both work |
-| The number that a script shows for a hash, for example `618968385` | The same as the hash itself. So you can copy it from a script to find the text that belongs to it |
+| A hash, for example `0x24E4B541`, `24E4B541` or `618968385` | Files and scripts that use this hash. It does not matter how you write it: as hex (with letters) or as a normal number, short (8 characters) or long (16 characters). Scripts show hashes as normal numbers |
 | A full name, for example `kamacho` | Files that hold this name as text, and scripts that use its hash |
 | A part of the name of a native, for example `SET_ENTITY_COORDS` | Every place in the scripts that calls such a native |
 
@@ -87,7 +86,8 @@ Good to know:
 
 * To search only in scripts, fill in `*.zscript` under **Files to include**. That takes about a second.
 * Scripts hold almost no readable text. The game stores names and texts there as hashes.
-* A result that says "As raw bytes" is a file that the page cannot show as text. In a very large search, a few of those can be a coincidence.
+* In a very large search, the bytes of a hash can also be somewhere by coincidence. The page keeps those files apart, behind the button **Show them**.
+* Press Ctrl+F in an open file to search only there. It says how many it found, and it also finds a hash in every form.
 * Names of functions, types and values in the readable code are made by the page, so the search does not find those.
 
 ### Looking inside menus
@@ -166,6 +166,7 @@ Click a `.zscript` file and you see two buttons. **Code** shows the readable cod
 | `static_1c`, `global_7f0` | A value that belongs to the whole script, and a value that all scripts share |
 | `PED::SOME_NAME(...)` | A native. That is a function of the game itself, for example to create a character or to play a sound |
 | `other_script.f_1a2b(...)` | A call to a function in another script |
+| `native.f_2b015(...)` | Also a call to another script: one of the scripts of the game is called `native`. It has small helpers that all scripts share. It is not a native, those are written like `PED::SOME_NAME(...)`. This one puts a hash in a value |
 | `String.Concat(...)`, `new Random(...)` | A built-in function of the script system. Most of them have the same names as in .NET, the system behind the language C# |
 | `joaat("picador")` | A hash (a number calculated from a name) whose name is known. A few of these can be random matches |
 | `618968385 /* "Stranger" */` | The hash of a text that players see, with the English text next to it. Long texts are cut off. You only get these when `data.rpf` is open too, and for the texts of the story also `story000.rpf`. The easy way is to open the whole game folder |

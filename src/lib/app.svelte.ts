@@ -1,5 +1,6 @@
-import wasmUrl from '../wasm/rpfweb.wasm?url';
 import { download } from './format';
+import { hashText } from './hashtext';
+import { loadWorkers, startWorker, wasmModule } from './workers';
 import { isMenu } from './kinds';
 import { Client } from './rpc';
 import { scripts } from './scripts.svelte';
@@ -8,8 +9,6 @@ import { detect, fetchSource, sources, type Format } from './namesources';
 import { gunzipIfNeeded, storage } from './storage';
 import { fillArchive, fillStore, isContainer, node, walk, type ExtractTarget, type TreeNode } from './tree';
 import type { CodePlace, ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
-
-export const WASM_URL = new URL(wasmUrl, import.meta.url).href;
 
 const EXE_NAMES = ['game_scarlett_master.exe'];
 
@@ -91,9 +90,9 @@ class App {
   private toastId = 1;
 
   async init() {
-    const worker = new Worker(new URL('../workers/archive.worker.ts', import.meta.url), { type: 'module' });
-    this.client = new Client(worker);
-    await this.client.call('init', { wasm: WASM_URL });
+    await loadWorkers();
+    this.client = new Client(startWorker('archive'));
+    await this.client.call('init', { wasm: await wasmModule() });
     const saved = await storage.getKey().catch(() => undefined);
     if (saved) {
       try {
@@ -580,11 +579,14 @@ class App {
     return null;
   }
 
+  async namesOf(hashes: number[]): Promise<string[]> {
+    return Object.values(await this.call<Record<string, string>>('hashNames', { list: hashes }));
+  }
+
   // a hash that has a known name shows as that name, and on another line than the search saw it
   async openSearchResult(n: TreeNode, line: number, column: number, length: number, hash = '', nth = 0, code?: CodePlace) {
-    const hex = /^(?:0x)?([0-9a-f]{8})$/i.exec(hash)?.[1];
-    const value = hex ? parseInt(hex, 16) : code && /^-?\d+$/.test(code.text) ? Number(code.text) >>> 0 : null;
-    const names = value === null ? [] : Object.values(await this.call<Record<string, string>>('hashNames', { list: [value] }));
+    const h = hashText(hash || code?.text || '');
+    const names = h?.size === 4 ? await this.namesOf(h.values.map(Number)) : [];
     if (n.parent) {
       this.dir = n.parent;
       const set = new Set(this.expanded);

@@ -131,4 +131,6 @@ export interface SearchHit {
   task: number;
   matches: SearchMatch[];
   more: boolean;
+  // only the bytes of a hash are the same, which can be a coincidence
+  raw?: boolean;
 }

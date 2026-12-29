@@ -1,5 +1,6 @@
 import { Engine } from '../lib/engine';
 import { buildRegex, findHash, findMatches, hashIn, placeOf } from '../lib/match';
+import { hashBytes } from '../lib/hashtext';
 import { Archives } from '../lib/open';
 import type { SearchMatch, SearchQuery, SearchTask } from '../lib/types';
 
@@ -13,13 +14,14 @@ let query: SearchQuery;
 let re: RegExp;
 let hash: ReturnType<typeof hashIn>;
 let want = new Uint8Array();
+let hashes: Uint8Array | undefined;
 // the fast search only knows upper and lower case for the letters a to z
 let isPlain = false;
 
 const post = (m: unknown) => (self as unknown as Worker).postMessage(m);
 
 // hashes are only text after a file is converted, as the preview does
-function readable(convert: () => Uint8Array, size: number, at: number): { matches: SearchMatch[]; more: boolean } {
+function readable(convert: () => Uint8Array, size: number, at: number): { matches: SearchMatch[]; more: boolean; raw?: boolean } {
   if (size <= CONVERT_LIMIT) {
     try {
       const view = convert();
@@ -37,7 +39,7 @@ function readable(convert: () => Uint8Array, size: number, at: number): { matche
     }
   }
   const preview = `As raw bytes, at 0x${at.toString(16).toUpperCase()}`;
-  return { matches: [{ line: 0, column: 0, preview, start: 0, end: 0 }], more: false };
+  return { matches: [{ line: 0, column: 0, preview, start: 0, end: 0 }], more: false, raw: true };
 }
 
 function searchScript(h: number, entry: number) {
@@ -70,7 +72,7 @@ function searchEntry(t: SearchTask) {
     const data = engine.read(h, t.entry);
     return { size: data.length, ...findMatches(data, re, query.maxMatchesPerFile) };
   }
-  const { size, data, at } = engine.find(h, t.entry, want, !query.matchCase, hash?.bytes, hash?.size);
+  const { size, data, at } = engine.find(h, t.entry, want, !query.matchCase, hashes, hash?.size);
   if (data) return { size, ...findMatches(data, re, query.maxMatchesPerFile) };
   if (at >= 0) return { size, ...readable(() => engine.view(h, t.entry), size, at) };
   return { size, matches: [], more: false };
@@ -89,6 +91,7 @@ self.onmessage = async (e: MessageEvent) => {
     query = msg.query;
     re = buildRegex(query);
     hash = hashIn(query);
+    hashes = hash ? hashBytes(hash) : undefined;
     want = new TextEncoder().encode(query.text);
     engine.scriptQuery(msg.scripts);
     isPlain = !query.regex && (query.matchCase || /^[\x00-\x7f]*$/.test(query.text));
@@ -100,9 +103,9 @@ self.onmessage = async (e: MessageEvent) => {
     let failed = 0;
     for (const t of msg.tasks as SearchTask[]) {
       try {
-        const { size, matches, more } = t.file ? searchFile(t.file) : searchEntry(t);
+        const { size, matches, more, raw }: { size: number; matches: SearchMatch[]; more: boolean; raw?: boolean } = t.file ? searchFile(t.file) : searchEntry(t);
         bytes += size;
-        if (matches.length) post({ type: 'hit', hit: { task: t.id, matches, more } });
+        if (matches.length) post({ type: 'hit', hit: { task: t.id, matches, more, raw } });
       } catch {
         failed++;
       }

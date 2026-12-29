@@ -7,7 +7,7 @@ let engine: Engine;
 let archives: Archives;
 
 serve({
-  async init({ wasm, key, file }: { wasm: string; key: Uint8Array | null; file: { id: number; blob: Blob; name: string } | null }) {
+  async init({ wasm, key, file }: { wasm: WebAssembly.Module; key: Uint8Array | null; file: { id: number; blob: Blob; name: string } | null }) {
     engine = await Engine.create(wasm);
     if (key) engine.keyImport(key);
     const files = new Map<number, { size: number; name: string }>();

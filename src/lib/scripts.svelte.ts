@@ -1,10 +1,11 @@
-import { app, WASM_URL } from './app.svelte';
+import { app } from './app.svelte';
 import type { NativesResult, ScriptInfo } from './engine';
 import { gameTexts } from './gametexts';
 import { fetchSource, sources, type ScriptNames } from './namesources';
 import { Client, FatalError } from './rpc';
 import { entryName, type TreeNode } from './tree';
 import { refKey, type EntryRow } from './types';
+import { startWorker, wasmModule } from './workers';
 
 const SCRIPT = 89;
 
@@ -105,7 +106,7 @@ export class Scripts {
     const known = this.session;
     if (known?.key === key && (!known.done || known.places.has(entryOf(n)))) return known;
     if (this.session) this.drop(this.session, new Error('Another script was opened.'));
-    const client = new Client(new Worker(new URL('../workers/script.worker.ts', import.meta.url), { type: 'module' }));
+    const client = new Client(startWorker('script'));
     const s: Session = { key, node: n, client, places: new Map(), errors: new Map(), notice: '', ready: Promise.resolve(), done: false, last: Promise.resolve() };
     client.worker.addEventListener('error', (e) => this.drop(s, new Error(e.message || 'The script reader stopped.')));
     s.ready = this.prepare(s, n).catch((e) => {
@@ -125,7 +126,7 @@ export class Scripts {
     this.status = 'Reading the script';
     const lists = this.lists();
     const file = n.disk ? null : { id: n.ref!.file, ...app.files.get(n.ref!.file)! };
-    await s.client.call('init', { wasm: WASM_URL, key: await app.exportKeyBytes(), file });
+    await s.client.call('init', { wasm: await wasmModule(), key: await app.exportKeyBytes(), file });
     if (n.disk) {
       await s.client.call('addBytes', { bytes: new Uint8Array(await n.disk.arrayBuffer()), name: n.name });
       s.places.set(entryOf(n), 0);

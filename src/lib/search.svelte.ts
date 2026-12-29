@@ -1,8 +1,9 @@
-import { app, WASM_URL } from './app.svelte';
+import { app } from './app.svelte';
 import { patterns, type Matcher } from './glob';
 import { joaat } from './hash';
 import { buildRegex, hashIn } from './match';
 import { isScript, scripts } from './scripts.svelte';
+import { startWorker, wasmModule } from './workers';
 import { isContainer, pathOf, type ExtractTarget, type TreeNode } from './tree';
 import type { ArchiveRef, ScriptQuery, SearchHit, SearchQuery, SearchTask } from './types';
 
@@ -30,8 +31,6 @@ const MEMORY = 256 * 1024 * 1024;
 const BATCH = 16 * 1024 * 1024;
 const WORKER_MEMORY = 128 * 1024 * 1024;
 
-let compiled: Promise<WebAssembly.Module> | null = null;
-
 class Search {
   options = $state<SearchOptions>({
     text: '',
@@ -57,6 +56,9 @@ class Search {
   started = $state(0);
   elapsed = $state(0);
   error = $state('');
+
+  // files where only the bytes of a hash are the same
+  raw = $state.raw<ResultRow[]>([]);
 
   private all: ResultRow[] = [];
   private exclude: Matcher = patterns('');
@@ -89,6 +91,7 @@ class Search {
     }
     this.running = true;
     this.results = [];
+    this.raw = [];
     this.all = [];
     this.exclude = patterns(o.exclude);
     this.found = this.total = this.done = this.bytes = this.failed = this.matches = 0;
@@ -168,8 +171,8 @@ class Search {
     const text = q.text.trim();
     const hash = hashIn(q);
     const name = /^(?:joaat\(")?([\w@.:-]{3,63})(?:"\))?$/.exec(text)?.[1];
-    const hashes = hash?.size === 4 ? [parseInt(hash.forms[0], 16)] : name && !hash && !q.regex ? [joaat(name)] : [];
-    const out: ScriptQuery = { hashes, hashes64: hash?.size === 8 ? [BigInt(`0x${hash.forms[0]}`).toString()] : [], natives: [], text: q.regex ? '' : q.matchCase ? text : text.toLowerCase(), exact: q.matchCase, table: '' };
+    const hashes = hash?.size === 4 ? hash.values.map(Number) : name && !hash && !q.regex ? [joaat(name)] : [];
+    const out: ScriptQuery = { hashes, hashes64: hash?.size === 8 ? hash.values.map(String) : [], natives: [], text: q.regex ? '' : q.matchCase ? text : text.toLowerCase(), exact: q.matchCase, table: '' };
     if (!needed) return out;
     this.phase = 'Loading the names of natives';
     const all = await scripts.natives();
@@ -210,7 +213,9 @@ class Search {
       this.found = found.length;
       if (this.results.length < MAX_SHOWN) this.results = found.slice(0, MAX_SHOWN);
     };
+    const raw: ResultRow[] = [];
     const add = (node: TreeNode, hit: SearchHit) => {
+      if (hit.raw) return void raw.push({ node, path: this.pathIn(node), hit });
       // previews of results that are not shown would only take up memory
       found.push({ node, path: this.pathIn(node), hit: found.length < MAX_SHOWN ? hit : undefined });
       this.matches += hit.matches.length;
@@ -223,7 +228,7 @@ class Search {
     };
 
     this.phase = 'Searching';
-    const [key, wasm] = await Promise.all([app.exportKeyBytes(), (compiled ??= WebAssembly.compileStreaming(fetch(WASM_URL)))]);
+    const [key, wasm] = await Promise.all([app.exportKeyBytes(), wasmModule()]);
     const forScripts = await this.scriptQuery(query, tasks.some(isScript));
     if (this.cancelled) return;
     const used = new Set([...groups.keys()].map((r) => r?.file));
@@ -253,7 +258,7 @@ class Search {
       let alive = threads;
       let waiting: (() => void)[] = [];
       const start = () => {
-        const w = new Worker(new URL('../workers/search.worker.ts', import.meta.url), { type: 'module' });
+        const w = startWorker('search');
         this.workers.add(w);
         let size = 0;
         const stop = () => {
@@ -305,6 +310,7 @@ class Search {
       for (let i = 0; i < threads; i++) start();
     });
     show();
+    this.raw = raw;
   }
 
   // a found folder or archive with found files in it stands for those files, not for everything in it
@@ -321,6 +327,14 @@ class Search {
       items: this.all.filter((r) => !partly.has(r.node)).map((r) => ({ node: r.node, path: r.path })),
       skip: exclude.empty ? undefined : (path) => exclude.test(path),
     };
+  }
+
+  showRaw() {
+    this.all.push(...this.raw);
+    this.matches += this.raw.length;
+    this.raw = [];
+    this.found = this.all.length;
+    this.results = this.all.slice(0, MAX_SHOWN);
   }
 
   private onCancel: (() => void) | null = null;

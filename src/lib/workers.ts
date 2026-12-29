@@ -1,0 +1,23 @@
+import wasmUrl from '../wasm/rpfweb.wasm?url';
+import archive from '../workers/archive.worker.ts?worker&url';
+import script from '../workers/script.worker.ts?worker&url';
+import search from '../workers/search.worker.ts?worker&url';
+
+const urls = { archive, script, search };
+let wasm: Promise<WebAssembly.Module>;
+
+// a new version of the website removes the files of the one before, so a page that is open keeps its own
+export async function loadWorkers() {
+  wasm = WebAssembly.compileStreaming(fetch(new URL(wasmUrl, import.meta.url)));
+  const keep = async (name: keyof typeof urls) => {
+    const res = await fetch(urls[name]);
+    if (!res.ok) throw new Error(`a part of the page could not be loaded (${res.status})`);
+    urls[name] = URL.createObjectURL(new Blob([await res.text()], { type: 'text/javascript' }));
+  };
+  if (import.meta.env.PROD) await Promise.all((Object.keys(urls) as (keyof typeof urls)[]).map(keep));
+  await wasm;
+}
+
+export const wasmModule = () => wasm;
+
+export const startWorker = (name: keyof typeof urls) => new Worker(urls[name], { type: 'module' });

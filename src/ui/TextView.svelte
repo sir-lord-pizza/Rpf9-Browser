@@ -19,6 +19,7 @@
   import { tags as t } from '@lezer/highlight';
   import { onDestroy } from 'svelte';
   import { app } from '../lib/app.svelte';
+  import { findPanel } from '../lib/findpanel';
   import { languageOf } from '../lib/kinds';
   import type { TreeNode } from '../lib/tree';
 
@@ -52,9 +53,11 @@
       '.cm-searchMatch': { backgroundColor: 'rgba(255,192,105,0.25)', outline: '1px solid rgba(255,192,105,0.5)' },
       '.cm-searchMatch-selected': { backgroundColor: 'rgba(255,95,162,0.45)' },
       '.cm-panels': { backgroundColor: 'var(--bg-2)', color: 'var(--fg)', borderColor: 'var(--line)' },
-      '.cm-panel input, .cm-panel button': { fontSize: '12px' },
-      '.cm-textfield': { backgroundColor: 'var(--bg-1)', border: '1px solid var(--line-2)', borderRadius: '4px', color: 'var(--fg)' },
-      '.cm-button': { backgroundImage: 'none', backgroundColor: 'var(--bg-3)', border: '1px solid var(--line-2)', borderRadius: '4px', color: 'var(--fg)' },
+      '.find': { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '6px 12px', fontSize: '12px', fontFamily: 'var(--font)', borderBottom: '1px solid var(--line)' },
+      '.find .input': { height: '26px', width: '230px' },
+      '.find-status': { fontWeight: '600', fontVariantNumeric: 'tabular-nums' },
+      '.find-status.none': { color: 'var(--red)' },
+      '.find-gap': { flex: '1' },
       '.cm-foldGutter span': { color: 'var(--fg-3)' },
       '.cm-cursor': { borderLeftColor: 'var(--accent)' },
     },
@@ -96,7 +99,7 @@
           drawSelection(),
           bracketMatching(),
           highlightSelectionMatches(),
-          search({ top: true }),
+          search({ top: true, createPanel: findPanel((list) => app.namesOf(list)) }),
           keymap.of([...searchKeymap, ...defaultKeymap]),
           syntaxHighlighting(style),
           theme,

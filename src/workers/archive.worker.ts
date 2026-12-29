@@ -24,7 +24,7 @@ function store(file: number): number {
 }
 
 serve({
-  async init({ wasm }: { wasm: string }) {
+  async init({ wasm }: { wasm: WebAssembly.Module }) {
     engine = await Engine.create(wasm);
     archives = new Archives(engine, files);
     return true;

@@ -20,6 +20,8 @@
 
   onMount(() => {
     app.init().catch((e) => (failed = (e as Error).message));
+    window.addEventListener('vite:preloadError', updated);
+    return () => window.removeEventListener('vite:preloadError', updated);
   });
 
   function picked(e: Event) {
@@ -77,6 +79,10 @@
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
     };
+  }
+
+  function updated() {
+    app.toast('error', 'The website was updated while this page was open, so a part of it is gone. Reload the page to use this.');
   }
 
   function keydown(e: KeyboardEvent) {
