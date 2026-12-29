@@ -55,16 +55,56 @@ export function archivesFor(group: ModelGroup, withFiles: boolean): string[] {
   return [...new Set(paths.map(archiveOf))];
 }
 
-const records = (...types: string[]) => new RegExp(`^ {4}(<Item type="(?:${types.join('|')})">\\n[\\s\\S]*?)^ {4}</Item>`, 'gm');
-const typeOf = (record: string) => /type="([^"]*)"/.exec(record)![1];
-const field = (record: string, name: string) => new RegExp(`^ {6}<${name}(?: hex="1")?>([^<]*)<`, 'm').exec(record)?.[1] ?? '';
 const known = (name: string) => !/^0x[0-9a-f]{8}$/i.test(name);
 const hashOf = (name: string) => (known(name) ? joaat(name) : Number(name));
-// hashes of 64 bits are written as bytes, so the last one comes first
-const fileHash = (bytes: string) => (bytes.match(/../g) ?? []).reverse().join('');
+
+// names in the XML come from lists that can change, so they are compared by hash
+const tagHashes = new Map<string, number>();
+function tagHash(name: string): number {
+  let hash = tagHashes.get(name);
+  if (hash === undefined) {
+    hash = /^_0x[0-9a-f]{8}$/i.test(name) ? Number(name.slice(1)) : joaat(name);
+    tagHashes.set(name, hash);
+  }
+  return hash;
+}
+
+const tag = (name: string) => `(?:${name}|_0x${tagHash(name).toString(16).padStart(8, '0')})`;
+const records = (...types: string[]) => new RegExp(`^ {4}(<Item type="(?:${types.join('|')})">\\n[\\s\\S]*?)^ {4}</Item>`, 'gmi');
+const isType = (record: string, name: string) => tagHash(/type="([^"]*)"/.exec(record)![1]) === tagHash(name);
+
+const DRAWABLE = new RegExp(`(<${tag('Drawable')}(?: hex="1")?>[^<]*)<`, 'gi');
+const ELEMENT = new RegExp(`<${tag('Element')}>([^<]*)<`, 'gi');
+const MOD = new RegExp(`<${tag('Mod')}>([^<]*)<`, 'gi');
+const OPTION = new RegExp(`<Item type="${tag('CElementProfileOption')}">([\\s\\S]*?)<${tag('Variants')}`, 'gi');
+const NOT = new RegExp(`^( *)<(\\w+) type="${tag('CElementProfileConditionNot')}">[\\s\\S]*?^\\1</\\2>`, 'gmi');
+const AND = new RegExp(tag('CElementProfileConditionAnd'), 'i');
+
+function find(record: string, name: string): string | undefined {
+  const want = tagHash(name);
+  for (const m of record.matchAll(/^ {6}(<([\w.-]+)(?: hex="1")?>[^<]*)</gm)) if (tagHash(m[2]) === want) return m[1];
+}
+
+const textOf = (tagged: string) => tagged.slice(tagged.indexOf('>') + 1);
+const field = (record: string, name: string) => textOf(find(record, name) ?? '>');
+
+function nameOf(record: string, name: string): string {
+  const found = find(record, name);
+  if (!found) throw new Error(`The game data has no field "${name}" where the page expects it, so this list would be wrong.`);
+  return textOf(found);
+}
+
+// a hash of 64 bits is written as its bytes, last one first, or as text when those bytes happen to be readable
+function fileHash(tagged: string | undefined): string {
+  if (!tagged) return NONE;
+  const text = textOf(tagged);
+  if (tagged.includes(' hex="1">')) return (text.match(/../g) ?? []).reverse().join('');
+  const plain = text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  return Array.from(plain.padEnd(8, '\0'), (c) => c.charCodeAt(0).toString(16).padStart(2, '0')).reverse().join('');
+}
 
 function listItems(record: string, name: string): string[] {
-  const body = new RegExp(`^ {6}<${name} n="\\d+">\\n([\\s\\S]*?)^ {6}</${name}>`, 'm').exec(record)?.[1] ?? '';
+  const body = new RegExp(`^ {6}<(${tag(name)}) n="\\d+">\\n([\\s\\S]*?)^ {6}</\\1>`, 'mi').exec(record)?.[2] ?? '';
   return [...body.matchAll(/<Item>([^<]*)</g)].map((m) => m[1]);
 }
 
@@ -140,18 +180,18 @@ export async function modelList<T>(group: ModelGroup, withFiles: boolean, source
     const items = new Map<number, string[]>();
     // the combined files repeat the others, and need a lot of memory
     const data = (await source.files(VEHICLE_DATA)).filter((f) => f.path.endsWith('.zmt') && !/\/(lights|lights_and_vehicleinfo|vehiclecontent)\.zmt$/.test(f.path));
-    await readAll('Reading vehicles', data, records('CVehicleTypeData', 'CVehicleSpecData'), (found) => {
+    await readAll('Reading vehicles', data, records(tag('CVehicleTypeData'), tag('CVehicleSpecData')), (found) => {
       for (const r of found) {
-        if (typeOf(r) === 'CVehicleTypeData') types.push(r);
+        if (isType(r, 'CVehicleTypeData')) types.push(r);
         else {
           const game = hashOf(field(r, 'gameName'));
-          items.set(game, [...(items.get(game) ?? []), field(r, 'itemId')]);
+          if (game) items.set(game, [...(items.get(game) ?? []), field(r, 'itemId')]);
         }
       }
     });
     const owned = new Map<string, string[]>();
     if (files) {
-      const names = new Set(types.map((r) => field(r, 'modelName').toLowerCase()));
+      const names = new Set(types.map((r) => nameOf(r, 'modelName').toLowerCase()));
       for (const [stem, paths] of files.byStem) {
         let name = stem;
         while (name && !names.has(name)) name = name.slice(0, Math.max(0, name.lastIndexOf('_')));
@@ -159,7 +199,7 @@ export async function modelList<T>(group: ModelGroup, withFiles: boolean, source
       }
     }
     for (const r of types) {
-      const name = field(r, 'modelName');
+      const name = nameOf(r, 'modelName');
       const game = field(r, 'gameName');
       const labels = [game, field(r, '_0x27B00DC1'), ...(items.get(hashOf(game)) ?? [])];
       add(name, labels.map(text).find(Boolean) ?? '', files ? (owned.get(name.toLowerCase()) ?? []).sort() : undefined);
@@ -173,15 +213,15 @@ export async function modelList<T>(group: ModelGroup, withFiles: boolean, source
     const list = (await source.files(DATA)).find((f) => f.path === `${DATA}/metapeds.zmt`);
     if (!list) throw new Error('The list of peds (metapeds.zmt) is not in packs.rpf.');
     source.progress('Reading peds', 0, 1);
-    const found = await source.matches(list, records('CPedModelInfo__InitData'));
+    const found = await source.matches(list, records(tag('CPedModelInfo__InitData')));
     for (const [i, r] of found.entries()) {
       let own: string[] | undefined;
       if (files) {
         source.progress('Reading the outfits of peds', i, found.length);
-        const kit = kits.get(fileHash(field(r, 'ModelName64')));
-        own = kit ? files.of((await source.matches(kit, /<Drawable hex="1">([0-9a-f]{16})</g)).map(fileHash)) : [];
+        const kit = kits.get(fileHash(find(r, 'ModelName64')));
+        own = kit ? files.of((await source.matches(kit, DRAWABLE)).map(fileHash)) : [];
       }
-      add(field(r, 'Name'), text(field(r, 'DiscoverableName')), own);
+      add(nameOf(r, 'Name'), text(field(r, 'DiscoverableName')), own);
     }
   };
 
@@ -189,20 +229,23 @@ export async function modelList<T>(group: ModelGroup, withFiles: boolean, source
     const all = new Map<string, string[]>();
     const kinds = ['CWeaponTypeData', 'CWeaponSpecData', 'CWeaponModTypeData', 'CWeaponElementData', 'CElementProfileData'];
     const data = (await source.files(WEAPON_DATA)).filter((f) => f.path.endsWith('.zmt'));
-    await readAll('Reading weapons', data, records(...kinds), (found) => {
-      for (const r of found) all.set(typeOf(r), [...(all.get(typeOf(r)) ?? []), r]);
+    await readAll('Reading weapons', data, records(...kinds.map(tag)), (found) => {
+      for (const r of found) {
+        const kind = kinds.find((k) => isType(r, k))!;
+        all.set(kind, [...(all.get(kind) ?? []), r]);
+      }
     });
     const get = (kind: string) => all.get(kind) ?? [];
     return {
       types: get('CWeaponTypeData'),
       specs: get('CWeaponSpecData'),
       mods: get('CWeaponModTypeData'),
-      assets: new Map(get('CWeaponElementData').map((r) => [hashOf(field(r, 'Name')), fileHash(field(r, 'Asset'))])),
-      profiles: new Map(get('CElementProfileData').map((r) => [hashOf(field(r, 'Name')), r])),
+      assets: new Map(get('CWeaponElementData').map((r) => [hashOf(nameOf(r, 'Name')), fileHash(find(r, 'Asset'))])),
+      profiles: new Map(get('CElementProfileData').map((r) => [hashOf(nameOf(r, 'Name')), r])),
     };
   };
 
-  const elementsIn = (profile: string) => [...profile.matchAll(/<Element>([^<]*)</g)].map((m) => m[1]);
+  const elementsIn = (profile: string) => [...profile.matchAll(ELEMENT)].map((m) => m[1]);
 
   const weapons = async () => {
     const text = await texts();
@@ -213,7 +256,7 @@ export async function modelList<T>(group: ModelGroup, withFiles: boolean, source
       return files?.of(all.map((e) => d.assets.get(hashOf(e)) ?? NONE));
     };
     for (const r of d.types) {
-      const name = field(r, 'Name');
+      const name = nameOf(r, 'Name');
       const specs = d.specs.filter((s) => hashOf(field(s, 'WeaponType')) === hashOf(name));
       const variants = specs.map((s) => ({ name: field(s, 'Name'), actual: text(field(s, 'Name')), profile: field(s, 'ElementProfile') }));
       const main = variants.find((v) => v.actual && /_default$/i.test(v.name)) ?? variants.find((v) => v.actual);
@@ -236,20 +279,21 @@ export async function modelList<T>(group: ModelGroup, withFiles: boolean, source
     const alone = new Map<number, Set<string>>();
     const together = new Map<number, Set<string>>();
     for (const profile of d.profiles.values()) {
-      for (const [, option] of profile.matchAll(/<Item type="CElementProfileOption">([\s\S]*?)<Variants/g)) {
-        const condition = option.replace(/^( *)<(\w+) type="CElementProfileConditionNot">[\s\S]*?^\1<\/\2>/gm, '');
+      for (const [, option] of profile.matchAll(OPTION)) {
+        const condition = option.replace(NOT, '');
         // a part that needs two attachments belongs to neither of them, unless there is nothing better
-        const links = condition.includes('CElementProfileConditionAnd') ? together : alone;
-        const [element] = elementsIn(option);
-        for (const [, mod] of condition.matchAll(/<Mod>([^<]*)</g)) {
+        const links = AND.test(condition) ? together : alone;
+        const asset = d.assets.get(hashOf(elementsIn(option)[0] ?? '')) ?? NONE;
+        if (asset === NONE) continue;
+        for (const [, mod] of condition.matchAll(MOD)) {
           const key = hashOf(mod);
           if (!links.has(key)) links.set(key, new Set());
-          links.get(key)!.add(d.assets.get(hashOf(element)) ?? NONE);
+          links.get(key)!.add(asset);
         }
       }
     }
     for (const r of d.mods) {
-      const name = field(r, 'Name');
+      const name = nameOf(r, 'Name');
       const parts = alone.get(hashOf(name)) ?? together.get(hashOf(name));
       if (parts) add(name, text(name), files?.of(parts));
     }
@@ -258,10 +302,10 @@ export async function modelList<T>(group: ModelGroup, withFiles: boolean, source
   const objects = async () => {
     const files = await models();
     const data = (await source.files(PROPS)).filter((f) => f.path.endsWith('.ztyp'));
-    await readAll('Reading objects', data, records('\\w*ArchetypeDef'), (found) => {
+    await readAll('Reading objects', data, records('\\w*ArchetypeDef', ...['CBaseArchetypeDef', 'CTimeArchetypeDef', 'CMloArchetypeDef'].map(tag)), (found) => {
       for (const r of found) {
-        const assets = ['name64', 'drawableAssetName', 'fragmentAssetName', 'drawableDictionary64'].map((x) => fileHash(field(r, x)));
-        add(field(r, 'name'), '', files?.of(assets));
+        const assets = ['name64', 'drawableAssetName', 'fragmentAssetName', 'drawableDictionary64'].map((x) => fileHash(find(r, x)));
+        add(nameOf(r, 'name'), '', files?.of(assets));
       }
     });
   };

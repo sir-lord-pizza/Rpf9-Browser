@@ -1,20 +1,23 @@
 import { downloadZip } from 'client-zip';
 import { app } from './app.svelte';
 import { count, download } from './format';
+import { FatalError } from './rpc';
 import { archivesFor, modelList, type ListedFile, type ModelGroup, type ModelSource } from './modellists';
-import { isContainer, type TreeNode } from './tree';
+import { isContainer, pathOf, type TreeNode } from './tree';
 
 function openArchive(path: string): TreeNode | null {
   const name = path.slice(path.lastIndexOf('/') + 1);
-  const look = (list: TreeNode[]): TreeNode | null => {
+  const found: { node: TreeNode; at: string }[] = [];
+  const look = (list: TreeNode[]) => {
     for (const n of list) {
-      if (n.kind === 'archive' && n.name.toLowerCase() === name) return n;
-      const inside = n.kind === 'dir' && n.children ? look(n.children) : null;
-      if (inside) return inside;
+      if (n.kind === 'archive' && n.name.toLowerCase() === name) found.push({ node: n, at: `/${pathOf(n).toLowerCase()}` });
+      else if (n.kind === 'dir' && n.children) look(n.children);
     }
-    return null;
   };
-  return look(app.roots);
+  look(app.roots);
+  // a folder can also hold a copy, such as a backup: the right one has the right path and is the least deep
+  const depth = (at: string) => at.split('/').length + (at.endsWith(`/${path}`) ? 0 : 1000);
+  return found.sort((a, b) => depth(a.at) - depth(b.at))[0]?.node ?? null;
 }
 
 async function childrenOf(n: TreeNode): Promise<TreeNode[]> {
@@ -31,6 +34,7 @@ class ModelExport {
   total = $state(0);
   error = $state('');
   private cancelled = false;
+  private skipped = new Set<string>();
 
   missing(groups: ModelGroup[], withFiles: boolean): string[] {
     const paths = groups.flatMap((g) => archivesFor(g, withFiles));
@@ -41,10 +45,11 @@ class ModelExport {
     this.cancelled = false;
     this.running = true;
     this.error = '';
+    this.skipped.clear();
     const source: ModelSource<TreeNode> = {
       files: (path) => this.files(path),
-      matches: (f, pattern) => app.metaMatches(f.item, pattern),
-      texts: (f) => this.texts(f.item),
+      matches: async (f, pattern) => (await this.orSkip(f.path, () => app.metaMatches(f.item, pattern))) ?? [],
+      texts: async (f) => (await this.orSkip(f.path, () => this.texts(f.item))) ?? {},
       progress: (what, done, total) => {
         this.stopIfCancelled();
         this.what = what;
@@ -54,23 +59,48 @@ class ModelExport {
     };
     try {
       const lists: { name: string; input: string }[] = [];
+      const failed: string[] = [];
       let models = 0;
       for (const g of groups) {
-        const list = await modelList(g, withFiles, source);
-        const found = Object.keys(list).length;
-        if (!found) throw new Error(`No ${g} were found. The page needs the name lists for this, so check that they are on (the names button at the top).`);
-        models += found;
-        lists.push({ name: `${g}.json`, input: JSON.stringify(list, null, 2) });
+        try {
+          const list = await modelList(g, withFiles, source);
+          const found = Object.keys(list).length;
+          if (!found) throw new Error('nothing was found. The page needs the name lists for this, so check that they are on (the names button at the top).');
+          models += found;
+          lists.push({ name: `${g}.json`, input: JSON.stringify(list, null, 2) });
+        } catch (e) {
+          if (this.cancelled) return;
+          failed.push(`The list of ${g} could not be made: ${(e as Error).message}`);
+          if (e instanceof FatalError) break;
+        }
       }
-      this.stopIfCancelled();
       if (lists.length === 1) download(lists[0].name, lists[0].input, 'application/json');
-      else download('model_lists.zip', await downloadZip(lists).blob(), 'application/zip');
-      app.toast('success', `Saved ${count(models)} models in ${lists.length === 1 ? 'one list' : `${lists.length} lists`}.`);
-      app.dialog = null;
+      else if (lists.length) download('model_lists.zip', await downloadZip(lists).blob(), 'application/zip');
+      const skipped = this.skipped.size;
+      if (skipped) console.warn('Skipped, could not be read:', [...this.skipped]);
+      const incomplete = skipped ? ` ${count(skipped)} ${skipped === 1 ? 'file' : 'files'} could not be read, so something may be missing.` : '';
+      if (lists.length) app.toast(skipped ? 'info' : 'success', `Saved ${count(models)} models in ${lists.length === 1 ? 'one list' : `${lists.length} lists`}.${incomplete}`);
+      if (failed.length) this.fail(failed.join(' '));
+      else if (app.dialog === 'models') app.dialog = null;
     } catch (e) {
-      if (!this.cancelled) this.error = (e as Error).message;
+      this.fail((e as Error).message);
     } finally {
       this.running = false;
+    }
+  }
+
+  private fail(why: string) {
+    this.error = why;
+    if (app.dialog !== 'models') app.toast('error', why);
+  }
+
+  private async orSkip<T>(path: string, read: () => Promise<T>): Promise<T | null> {
+    try {
+      return await read();
+    } catch (e) {
+      if (this.cancelled || e instanceof FatalError) throw e;
+      this.skipped.add(path);
+      return null;
     }
   }
 
@@ -92,15 +122,15 @@ class ModelExport {
       at = next;
     }
     const out: ListedFile<TreeNode>[] = [];
-    const visit = async (n: TreeNode, where: string) => {
-      this.stopIfCancelled();
-      for (const c of await childrenOf(n)) {
+    const visit = async (children: TreeNode[], where: string) => {
+      for (const c of children) {
+        this.stopIfCancelled();
         const p = `${where}/${c.name}`;
-        if (isContainer(c)) await visit(c, p);
+        if (isContainer(c)) await visit((await this.orSkip(p, () => childrenOf(c))) ?? [], p);
         else out.push({ path: p, hash: c.row![2], item: c });
       }
     };
-    await visit(at, path);
+    await visit(await childrenOf(at), path);
     return out;
   }
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app } from './lib/app.svelte';
+  import { closeDialog } from './lib/dialogs';
   import { count } from './lib/format';
   import Dialogs from './ui/Dialogs.svelte';
   import FileList from './ui/FileList.svelte';
@@ -88,7 +89,7 @@
       return;
     }
     if (e.key !== 'Escape') return;
-    if (app.dialog) app.closeDialog();
+    if (app.dialog) closeDialog();
     else if (app.file && !(e.target as HTMLElement).closest?.('.cm-editor, input, textarea')) app.select(null);
   }
 </script>

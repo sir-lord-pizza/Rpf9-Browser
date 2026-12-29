@@ -1,10 +1,10 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
+  import { closeDialog } from '../lib/dialogs';
   import { canPickFolder, extract, type ExtractWhat } from '../lib/extract.svelte';
   import { count } from '../lib/format';
   import { sources, type NameSource } from '../lib/namesources';
   import { scripts } from '../lib/scripts.svelte';
-  import { modelExport } from '../lib/modelexport.svelte';
   import Icon from './Icon.svelte';
   import ModelLists from './ModelLists.svelte';
 
@@ -72,10 +72,6 @@
     if (app.dialog === 'duplicate') forAll = false;
   });
 
-  function close() {
-    if (!extract.running && !modelExport.running) app.closeDialog();
-  }
-
   async function pickExe(e: Event) {
     const f = (e.target as HTMLInputElement).files?.[0];
     if (f) {
@@ -121,9 +117,9 @@
 </script>
 
 {#if app.dialog}
-  <div class="scrim" role="presentation" onclick={close} onkeydown={(e) => e.key === 'Escape' && close()}>
+  <div class="scrim" role="presentation" onclick={closeDialog} onkeydown={(e) => e.key === 'Escape' && closeDialog()}>
     <div class="dlg" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
-      <button class="x btn ghost small icon" onclick={close} aria-label="Close"><Icon name="x" size={14} /></button>
+      <button class="x btn ghost small icon" onclick={closeDialog} aria-label="Close"><Icon name="x" size={14} /></button>
 
       {#if app.dialog === 'keys'}
         <h2><Icon name="key" size={18} />Encryption keys</h2>
