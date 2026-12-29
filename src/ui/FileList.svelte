@@ -2,7 +2,7 @@
   import { app } from '../lib/app.svelte';
   import { extract } from '../lib/extract.svelte';
   import { bytes, count } from '../lib/format';
-  import { extOf } from '../lib/kinds';
+  import { extOf, isMenu } from '../lib/kinds';
   import { search } from '../lib/search.svelte';
   import { ancestors, isContainer, type TreeNode } from '../lib/tree';
   import Icon from './Icon.svelte';
@@ -123,8 +123,9 @@
   }
 
   function open(n: TreeNode) {
-    if (isContainer(n)) void app.navigate(n);
-    else app.select(n);
+    if (isContainer(n)) return void app.navigate(n);
+    app.select(n);
+    if (isMenu(n.name)) app.menu = n;
   }
 
   function setPicked(list: TreeNode[], on: boolean) {
@@ -159,6 +160,7 @@
   }
 
   function keydown(e: KeyboardEvent) {
+    if (app.menu) return;
     const target = e.target as HTMLElement;
     const inList = !!scroller?.contains(target);
     if (target.tagName === 'INPUT' && !(inList && e.key !== ' ')) return;

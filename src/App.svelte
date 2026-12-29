@@ -4,6 +4,7 @@
   import { closeDialog } from './lib/dialogs';
   import { count } from './lib/format';
   import Dialogs from './ui/Dialogs.svelte';
+  import GfxView from './ui/GfxView.svelte';
   import FileList from './ui/FileList.svelte';
   import Icon from './ui/Icon.svelte';
   import Preview from './ui/Preview.svelte';
@@ -79,6 +80,7 @@
   }
 
   function keydown(e: KeyboardEvent) {
+    if (app.menu) return;
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       app.mode = 'search';
@@ -103,7 +105,7 @@
   ondragleave={(e) => e.relatedTarget === null && (dragging = false)}
   ondrop={drop}
 >
-  <header>
+  <header inert={!!app.menu}>
     <div class="brand">
       <span class="logo">R9</span>
       <span class="title">RPF9 Browser</span>
@@ -163,7 +165,7 @@
       </div>
     </main>
   {:else}
-    <main class="panes" style="grid-template-columns:{treeW}px 5px minmax(0,1fr){app.file ? ` 5px ${previewW}px` : ''}">
+    <main class="panes" inert={!!app.menu} style="grid-template-columns:{treeW}px 5px minmax(0,1fr){app.file ? ` 5px ${previewW}px` : ''}">
       <aside class="pane tree"><Tree /></aside>
       <div class="split" role="separator" aria-orientation="vertical" onpointerdown={drag('tree')}></div>
       <section class="pane mid">
@@ -185,6 +187,7 @@
       <div class="toast {t.kind}">{t.text}</div>
     {/each}
   </div>
+  {#if app.menu}{#key app.menu}<GfxView node={app.menu} />{/key}{/if}
   <Dialogs />
 </div>
 

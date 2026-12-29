@@ -1,10 +1,10 @@
-export type ViewKind = 'text' | 'image' | 'texture' | 'model' | 'video' | 'view' | 'hex';
+export type ViewKind = 'text' | 'image' | 'texture' | 'model' | 'video' | 'menu' | 'view' | 'hex';
 
 const MODEL = new Set(['zdr', 'zft', 'zdd', 'zvert']);
 
 const TEXT = new Set([
   'xml', 'meta', 'json', 'txt', 'ini', 'lua', 'csv', 'tsv', 'cfg', 'conf', 'log', 'html', 'htm', 'js', 'mjs', 'ts', 'css',
-  'yaml', 'yml', 'toml', 'sql', 'md', 'dat', 'ide', 'ipl', 'gfx', 'sc', 'sch', 'c', 'h', 'cpp', 'hpp', 'cs', 'py', 'sh', 'bat',
+  'yaml', 'yml', 'toml', 'sql', 'md', 'dat', 'ide', 'ipl', 'sc', 'sch', 'c', 'h', 'cpp', 'hpp', 'cs', 'py', 'sh', 'bat',
   'ps1', 'manifest', 'config', 'props', 'vcxproj', 'nametable', 'list', 'lst', 'srt', 'vtt', 'svg', 'fx', 'hlsl', 'glsl',
 ]);
 const IMAGE = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'ico']);
@@ -15,11 +15,14 @@ export function extOf(name: string): string {
   return dot > slash ? name.slice(dot + 1).toLowerCase() : '';
 }
 
+export const isMenu = (name: string) => ['gfx', 'swf'].includes(extOf(name));
+
 export function viewKindByName(name: string): ViewKind | null {
   const ext = extOf(name);
   if (ext === 'ztd') return 'texture';
   if (MODEL.has(ext)) return 'model';
   if (ext === 'bk2') return 'video';
+  if (isMenu(name)) return 'menu';
   if (IMAGE.has(ext)) return 'image';
   if (TEXT.has(ext)) return 'text';
   return null;

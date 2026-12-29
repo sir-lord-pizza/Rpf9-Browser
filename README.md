@@ -18,9 +18,10 @@ Everything happens on your own computer. When you "open" a file, the page reads 
   * `.zscript` script programs become code that you can read, in a style like the C language. See [Reading scripts](#reading-scripts).
   * Animations, ray tracing data, particle effects, audio settings and more become JSON.
   * Sound containers (`.awc`) get a player for each sound, so you can listen to them right in the page. Some sounds use XMA2, a sound format only the Xbox uses. The page converts those to WAV first, because no browser can play XMA2.
-  * Height maps and surface masks become images. Flash menus (`.gfx`) can be saved as `.swf`.
+  * Height maps and surface masks become images.
 * Show textures (the images the game paints on 3D models) from `.ztd` files and texture stores. You can zoom, look at single color channels, pick smaller versions (mip levels) and save them as PNG or DDS.
 * Show 3D models (`.zdr`, `.zft`, `.zdd`) that you can turn and zoom with the mouse. The page puts the textures on the model when it can find them, in the same file or in texture stores (`.ttpf`) that you opened. You can switch the textures, a wireframe (the lines of the model) and a floor grid on or off, and save the model as a `.glb` file that other 3D programs can open.
+* Open menus (`.gfx`) in their own window, and browse their scripts, pictures, clips, shapes and fonts. See [Looking inside menus](#looking-inside-menus).
 * Play videos (`.bk2`, the Bink 2 format), with their sound. The page decodes them itself, frame by frame, so no plugin is needed. You can pause, step one frame at a time, jump with the slider, watch in full screen, save a frame as PNG, and save the whole video with its sound as an MP4 file that every video player can open. Keys: Space plays or pauses, comma and period step one frame back or forward, the left and right arrow keys jump one second back or forward, L switches looping on or off, M mutes the sound, and F switches full screen on or off. The volume and mute setting are saved for all videos. Effect videos with a see through layer show over a checkerboard.
 * Go straight to a file or folder: press **Go to** (or Ctrl+G) and paste a path like `levels.rpf/levels/americas/vehicles/vehicles_cars_pickup.rpf/kamacho.zft`. The page opens every archive along the way.
 * Ask what to do when you open a file that is already open: replace it, skip it, or open a copy next to it.
@@ -65,6 +66,32 @@ Each list is downloaded straight from its own project on GitHub, in your browser
 The page also finds names inside the archives themselves. Audio packs have a file `config/chunklist.txt` that lists their audio settings files, so those get their real names.
 
 Files whose name is still not known show as their hash, for example `3f2ac1d97e0b55a1.ztd`. Because the folders of an archive only come from the paths in the names, the page cannot know which folder such a file belongs in. So these files are listed in the top level of their archive, after the named files. Field names that are not known show as their hash too, like `_0xACECE396`.
+
+### Looking inside menus
+
+The menus and screens of the game, such as the minimap, the phone and the dashboard of a car, are made with Scaleform. That is a version of Flash for games. Each one is a `.gfx` file.
+
+Double click a `.gfx` file, or click it and press **Open the menu**. A big window opens with everything that is inside. If you use **Go to** with the path of a menu, for example `data.rpf/data/ui/scaleform/scaleform_general.rpf/minimap.gfx`, the window opens right away.
+
+| Part | What it is |
+|---|---|
+| Scripts | The programs that make the menu work. They are written in ActionScript 3, the language of Flash. The page turns them back into code that you can read. Press **Instructions** to see the raw steps |
+| Pictures | Images. They are stored in the `.ztd` file with the same name next to the menu, and the page finds them there |
+| Clips | Things that can move, made of shapes and other clips. You can play them, or go through them one frame at a time |
+| Shapes | Drawings made of lines and curves. You can save them as SVG, a format that stays sharp at every size |
+| Morphs | Shapes that change slowly into another shape. Move the slider to see it happen |
+| Text fields, Fonts | Places for text, and the letters that the game uses |
+
+Scroll to zoom in, and drag to move around. **Search scripts** looks through all the code of the menu at once. **Everything** saves the scripts, pictures, shapes and one picture of each clip in one zip file.
+
+Good to know:
+
+* Escape does not close the window by accident. It first asks if you are sure, and pressing it again keeps the window open. If you do close it, the menu opens again at the same place, until you close the game files or the page.
+* The names of values inside functions are not in the game, so you see names like `arg1` and `loc2`.
+* Most menus are built by their scripts while the game runs. That is why the main screen is often empty, and why a clip can show all its parts at the same time.
+* Effects such as shadows and blur are not drawn, and text shows in a normal font.
+* The menus of the game hold no videos or sounds. Those are separate files.
+* You cannot change a menu and put it back.
 
 ### Model lists
 
@@ -231,6 +258,7 @@ The published page has a Content Security Policy. This is a rule in the page tha
 * `vendor/vicerpf-core` is a copy of the core of [vicerpf](https://github.com/0x000NULL/vicerpf), with one addition: saving and loading the key file (`Exe::to_keyfile` and `Exe::from_keyfile` at the end of `src/exe.rs`).
 * Most other files in `crates/rpfweb/src` come from vicerpf too: the textures, texture stores, meta data, scripts, sounds and the other readers. They were changed only where the browser needs it, for example to read from browser files instead of files on disk.
 * `mcp` is the MCP server for AI assistants. It uses the same Rust part and the same code as the web page. `npm run mcp` builds it into `dist/mcp`.
+* `src/lib/gfx` reads menus: the file itself, its scripts and its drawings.
 * `src` is the web page, built with [Svelte](https://svelte.dev) and [Vite](https://vite.dev). The archive work runs in a Web Worker (a background thread), so the page stays smooth.
 
 ## Credits

@@ -64,7 +64,7 @@ const TYPES: Record<string, FileType> = {
   },
   gfx: {
     title: 'Menu or screen (Flash)',
-    text: 'A menu or on screen display, made as a Flash movie. The game uses these for things like the pause menu, the map screen and the phone. Many are stored with a changed first word, so normal Flash tools do not open them directly.',
+    text: 'A menu or on screen display, made as a Flash movie. The game uses these for things like the pause menu, the map screen and the phone. Open it to browse its scripts, pictures, clips, shapes and fonts.',
   },
   zcd: {
     title: 'Clip dictionary (animations)',

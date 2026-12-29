@@ -1,5 +1,6 @@
 import wasmUrl from '../wasm/rpfweb.wasm?url';
 import { download } from './format';
+import { isMenu } from './kinds';
 import { Client } from './rpc';
 import { scripts } from './scripts.svelte';
 import type { VideoInfo } from './engine';
@@ -79,6 +80,8 @@ class App {
   dialog = $state<null | 'keys' | 'names' | 'about' | 'extract' | 'duplicate' | 'goto' | 'models'>(null);
   duplicate = $state.raw<DuplicateQuestion | null>(null);
   extractTarget = $state.raw<ExtractTarget | null>(null);
+  // the menu (.gfx) that is open in its own window
+  menu = $state.raw<TreeNode | null>(null);
   jumpTo = $state.raw<{ node: TreeNode; line: number; column: number; length: number } | null>(null);
 
   readonly files = new Map<number, { blob: Blob; name: string }>();
@@ -567,7 +570,10 @@ class App {
     }
     if (!current) return 'Nothing found.';
     if (isContainer(current)) await this.navigate(current);
-    else await this.openSearchResult(current, 0, 0, 0);
+    else {
+      await this.openSearchResult(current, 0, 0, 0);
+      if (isMenu(current.name)) this.menu = current;
+    }
     this.mode = 'browse';
     this.touch();
     return null;

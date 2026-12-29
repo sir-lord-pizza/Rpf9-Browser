@@ -50,7 +50,7 @@
   let token = 0;
 
   let about = $derived(n ? (describe(n) ?? (parts[0] ? describeContent(parts[0].kind, parts[0].lang) : null)) : null);
-  let hasPreview = $derived(kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'model' || kind === 'video' || kind === 'archive' || kind === 'view');
+  let hasPreview = $derived(kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'model' || kind === 'video' || kind === 'menu' || kind === 'archive' || kind === 'view');
 
   function baseKind(x: TreeNode): Kind {
     if (x.kind === 'texture') return 'texture';
@@ -126,7 +126,7 @@
   }
 
   function previewable(): boolean {
-    return kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'model' || kind === 'video' || kind === 'archive' || kind === 'view';
+    return kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'model' || kind === 'video' || kind === 'menu' || kind === 'archive' || kind === 'view';
   }
 
   function chooseTab() {
@@ -230,6 +230,13 @@
         {#key n.id}<ScriptView listing={parts[0]} node={n} />{/key}
       {:else if tab === 'preview' && kind === 'view'}
         <ConvertedView {parts} node={n} />
+      {:else if tab === 'preview' && kind === 'menu'}
+        <div class="blank">
+          <Icon name="store" size={28} />
+          <p>This is a menu. Open it to see its scripts, pictures, clips, shapes and fonts.</p>
+          <button class="btn primary" onclick={() => (app.menu = n)}><Icon name="open" size={14} />Open the menu</button>
+          <p class="muted">You can also double click it in the list.</p>
+        </div>
       {:else if tab === 'preview' && kind === 'archive'}
         <div class="blank">
           <Icon name="archive" size={28} />
