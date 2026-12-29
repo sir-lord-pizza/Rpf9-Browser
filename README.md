@@ -104,6 +104,62 @@ Good to know:
 * Each archive ends with a small block that uses a key that is not in the game executable. Nobody can read it, but it holds no files.
 * The page cannot save changes back into archives.
 
+## Use it from an AI assistant
+
+An AI assistant, such as Claude, can use this tool too. You can then ask things like "which scripts turn on the alarm of a car, and why?" and it looks that up in your game files by itself.
+
+This works with MCP, which is a standard way to give an AI assistant extra tools. The program that offers those tools is called an MCP server. Ours runs on your own computer. You do not need an account for it.
+
+**What you need:** the game folder, with `game_scarlett_master.exe` in it.
+
+**Claude Desktop**
+
+1. Download [rpf9-browser.mcpb](https://rpf9.devtesting.pizza/mcp/rpf9-browser.mcpb).
+2. Double click it. Claude Desktop asks if you want to install it.
+3. Pick your game folder.
+
+**Claude Code, Cursor and other programs**
+
+1. Install [Node.js](https://nodejs.org), version 20 or newer.
+2. Download [rpf9-mcp.mjs](https://rpf9.devtesting.pizza/mcp/rpf9-mcp.mjs) and put it in a folder where it can stay.
+3. Tell your program about it. For Claude Code, run this with your own two paths:
+
+```
+claude mcp add rpf9-browser -- node "D:\Tools\rpf9-mcp.mjs" "D:\Games\GTA6"
+```
+
+Most other programs have a settings file for this, where you add:
+
+```json
+{
+  "mcpServers": {
+    "rpf9-browser": {
+      "command": "node",
+      "args": ["D:\\Tools\\rpf9-mcp.mjs", "D:\\Games\\GTA6"]
+    }
+  }
+}
+```
+
+These are the tools that the assistant gets:
+
+| Tool | What it does |
+|---|---|
+| `list_files`, `find_files` | Look through folders and archives, or find a file by its name |
+| `read_file` | Read a file as text, with game data as XML or JSON |
+| `list_functions`, `read_script` | Read a script as code, one function at a time |
+| `search_scripts` | Find who uses something, in the code of every script |
+| `find_natives` | Find a native, with what it takes and returns |
+| `look_up_hash` | Turn a hash into its name, or a name into its hashes |
+
+Good to know:
+
+* It can only read. It cannot change your game files, and it only looks inside the folder that you picked.
+* The assistant sees what these tools find. If your assistant runs on the internet, like Claude does, those pieces of text are sent to it.
+* The first question about scripts takes up to a minute. It uses about 1.2 GB of memory when all scripts are read.
+* It downloads the same name lists as the website, and keeps them for a day.
+* To update it, download the file again.
+
 ## Running it on your own computer
 
 You need [Node.js](https://nodejs.org) and [Rust](https://rustup.rs).
@@ -139,6 +195,7 @@ The published page has a Content Security Policy. This is a rule in the page tha
 * `crates/rpfscript` turns script programs into code. It is the decompiler of vicerpf (`src/decompile.rs` at commit `8f56fb0b`), changed to run fast in a browser, where only one processor core is available. In the page it runs in its own background thread.
 * `vendor/vicerpf-core` is a copy of the core of [vicerpf](https://github.com/0x000NULL/vicerpf), with one addition: saving and loading the key file (`Exe::to_keyfile` and `Exe::from_keyfile` at the end of `src/exe.rs`).
 * Most other files in `crates/rpfweb/src` come from vicerpf too: the textures, texture stores, meta data, scripts, sounds and the other readers. They were changed only where the browser needs it, for example to read from browser files instead of files on disk.
+* `mcp` is the MCP server for AI assistants. It uses the same Rust part and the same code as the web page. `npm run mcp` builds it into `dist/mcp`.
 * `src` is the web page, built with [Svelte](https://svelte.dev) and [Vite](https://vite.dev). The archive work runs in a Web Worker (a background thread), so the page stays smooth.
 
 ## Credits

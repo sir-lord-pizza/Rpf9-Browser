@@ -279,6 +279,8 @@
           <li>Open one or more <code>.rpf</code> or <code>.ttpf</code> files, or a whole game folder. You can also drop them on the page.</li>
           <li>Browse the folders. Click a file to see it. Use Search to look through names or contents.</li>
         </ol>
+        <h3>Use it from an AI assistant</h3>
+        <p class="muted small">Assistants such as Claude can look through your game files and scripts with this tool too. <a href="https://github.com/sir-lord-pizza/Rpf9-Browser#use-it-from-an-ai-assistant" target="_blank" rel="noreferrer">See how to set that up</a>.</p>
         <h3>Credits</h3>
         <p class="muted small">Archive reading, decryption and texture decoding come from <a href="https://github.com/0x000NULL/vicerpf" target="_blank" rel="noreferrer">vicerpf</a> (MIT) and <a href="https://github.com/Ahmet-Dedeler/bcpack-rs" target="_blank" rel="noreferrer">bcpack-rs</a> (MIT or Apache 2.0), compiled to WebAssembly. Not affiliated with Rockstar Games.</p>
       {/if}
