@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { downloadZip } from 'client-zip';
+  import { onDestroy } from 'svelte';
   import { app } from '../lib/app.svelte';
-  import { bytes, download } from '../lib/format';
+  import { bytes, count, download } from '../lib/format';
   import type { TreeNode } from '../lib/tree';
   import type { TextureInfo } from '../lib/types';
   import Icon from './Icon.svelte';
+  import TextureGrid from './TextureGrid.svelte';
 
   let { node }: { node: TreeNode } = $props();
 
@@ -22,6 +25,34 @@
   let token = 0;
 
   let tex = $derived(list[index]);
+  let asGrid = $state(false);
+  let gridScroll = $state(0);
+  let filter = $state('');
+  let order = $derived.by(() => {
+    const f = filter.trim().toLowerCase();
+    const all = list.map((_, i) => i).filter((i) => list[i].name.toLowerCase().includes(f));
+    return all.sort((a, b) => list[a].name.localeCompare(list[b].name, undefined, { numeric: true }));
+  });
+  let place = $derived(order.indexOf(index));
+
+  function pick(i: number | undefined) {
+    if (i === undefined) return;
+    if (i !== index) {
+      image = null;
+      index = i;
+      slice = 0;
+      level = 0;
+      zoom = 0;
+    }
+    asGrid = false;
+  }
+
+  function keydown(e: KeyboardEvent) {
+    if (asGrid || list.length < 2 || app.menu || app.dialog || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement).tagName)) return;
+    if (e.key === 'ArrowLeft') pick(order[place - 1]);
+    else if (e.key === 'ArrowRight') pick(order[place + 1]);
+  }
 
   $effect(() => {
     const n = node;
@@ -31,6 +62,10 @@
     zoom = 0;
     error = '';
     list = [];
+    image = null;
+    asGrid = false;
+    gridScroll = 0;
+    filter = '';
     void loadList(n);
   });
 
@@ -45,6 +80,8 @@
       } else l = await app.textures(n);
       if (my !== token) return;
       list = l;
+      asGrid = l.length > 1;
+      if (asGrid) loading = false;
       if (!l.length) {
         error = 'This texture dictionary is empty.';
         loading = false;
@@ -58,7 +95,7 @@
   }
 
   $effect(() => {
-    if (!tex) return;
+    if (!tex || asGrid) return;
     void loadImage(node, index, slice, level);
   });
 
@@ -128,8 +165,66 @@
     zoomBy(e.deltaY < 0 ? 1.25 : 0.8);
   }
 
+  const clean = (name: string) => name.replace(/[\\/:*?"<>|]/g, '_');
+
   function baseName() {
-    return (tex?.name || node.name).replace(/[\\/:*?"<>|]/g, '_');
+    return clean(tex?.name || node.name);
+  }
+
+  let job = $state<{ done: number; total: number; stop: boolean } | null>(null);
+  onDestroy(() => job && (job.stop = true));
+  $effect(() => {
+    void node;
+    return () => job && (job.stop = true);
+  });
+
+  async function pngOf(n: TreeNode, t: number, layer: number): Promise<Blob> {
+    const r = await app.textureRgba(n, t, layer, 0);
+    if (r.png) return new Blob([r.data], { type: 'image/png' });
+    const c = document.createElement('canvas');
+    c.width = r.width;
+    c.height = r.height;
+    c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), 0, 0);
+    return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('the PNG could not be made'))), 'image/png'));
+  }
+
+  async function saveAll(kind: 'png' | 'dds') {
+    const n = node;
+    const all = order.map((i) => ({ i, t: list[i] }));
+    const failed: string[] = [];
+    const used = new Set<string>();
+    job = { done: 0, total: all.length, stop: false };
+    const my = job;
+    async function* files() {
+      for (const [n1, { i, t }] of all.entries()) {
+        let name = clean(t.name || `texture_${i + 1}`);
+        // Windows sees names that only differ in case as the same file
+        while (used.has(name.toLowerCase())) name += `_${i + 1}`;
+        used.add(name.toLowerCase());
+        const layers = kind === 'png' ? Math.max(1, t.depth) : 1;
+        for (let layer = 0; layer < layers; layer++) {
+          if (my.stop) return;
+          try {
+            const input = kind === 'png' ? await pngOf(n, i, layer) : await app.textureDds(n, i);
+            yield { name: `${name}${layers > 1 ? `_layer${layer}` : ''}.${kind}`, input };
+          } catch (e) {
+            failed.push(`${name}: ${(e as Error).message}`);
+          }
+        }
+        my.done = n1 + 1;
+      }
+    }
+    try {
+      const zip = await downloadZip(files()).blob();
+      if (my.stop) return;
+      if (failed.length < all.length) download(`${clean(n.name.replace(/\.\w+$/, ''))}_${kind}.zip`, zip, 'application/zip');
+      if (failed.length) app.toast('error', `${count(failed.length)} images could not be saved. ${failed.slice(0, 3).join(', ')}`);
+      else app.toast('success', `Saved ${count(all.length)} images.`);
+    } catch (e) {
+      app.toast('error', `The zip file could not be made: ${(e as Error).message}`);
+    } finally {
+      if (job === my) job = null;
+    }
   }
 
   function savePng() {
@@ -148,18 +243,35 @@
   }
 </script>
 
+<svelte:window onkeydown={keydown} />
+
 <div class="tv">
   {#if list.length > 1}
-    <div class="strip">
-      {#each list as t, i (i)}
-        <button class:on={i === index} onclick={() => ((index = i), (slice = 0), (level = 0), (zoom = 0))} title={t.name}>
-          <span class="tn">{t.name}</span>
-          <span class="muted">{t.width}×{t.height}</span>
-        </button>
-      {/each}
+    <div class="bar">
+      {#if asGrid}
+        <input class="input find" placeholder="Filter by name" bind:value={filter} oninput={() => (gridScroll = 0)} />
+        <span class="muted">{count(order.length)}{filter.trim() ? ` of ${count(list.length)}` : ''} images</span>
+      {:else}
+        <button class="btn small" onclick={() => (asGrid = true)}><Icon name="texture" size={13} />All images</button>
+        <button class="btn ghost small" onclick={() => pick(order[place - 1])} disabled={place <= 0} title="Previous image (left arrow)">Previous</button>
+        <button class="btn ghost small" onclick={() => pick(order[place + 1])} disabled={place < 0 || place >= order.length - 1} title="Next image (right arrow)">Next</button>
+        <b class="tn" title={tex?.name}>{tex?.name}</b>
+      {/if}
+      <span class="grow"></span>
+      {#if job}
+        <span class="muted"><Icon name="spinner" size={12} />Saving {count(job.done)} of {count(job.total)}</span>
+        <button class="btn small" onclick={() => job && (job.stop = true)}>Stop</button>
+      {:else if asGrid}
+        {@const what = filter.trim() ? 'Shown' : 'All'}
+        <button class="btn small" onclick={() => saveAll('png')} disabled={!order.length} title="These images as PNG, in one zip file"><Icon name="download" size={13} />{what} as PNG</button>
+        <button class="btn small" onclick={() => saveAll('dds')} disabled={!order.length} title="These images as the game stores them, with their smaller versions, in one zip file"><Icon name="download" size={13} />{what} as DDS</button>
+      {/if}
     </div>
   {/if}
-  {#if tex}
+  {#if asGrid}
+    <TextureGrid {node} {list} {order} current={image ? index : -1} bind:scroll={gridScroll} onpick={pick} />
+  {/if}
+  {#if tex && !asGrid}
     <div class="bar">
       <span class="badge teal">{tex.format}</span>
       <span class="muted">{tex.width}×{tex.height}</span>
@@ -200,7 +312,7 @@
       <button class="btn small" onclick={saveDds}>DDS</button>
     </div>
   {/if}
-  <div class="stage" bind:this={stage} onwheel={wheel}>
+  <div class="stage" class:off={asGrid} bind:this={stage} onwheel={wheel}>
     {#if error}
       <div class="msg"><Icon name="alert" size={20} /><p>{error}</p><button class="btn small" onclick={saveDds}>Try DDS download</button></div>
     {:else if loading && !image}
@@ -216,7 +328,7 @@
       <canvas bind:this={canvas} style="display:none"></canvas>
     {/if}
   </div>
-  {#if image?.png}<div class="note muted">HDR texture, shown tone mapped. The DDS keeps the full range.</div>{/if}
+  {#if image?.png && !asGrid}<div class="note muted">HDR texture, shown tone mapped. The DDS keeps the full range.</div>{/if}
 </div>
 
 <style>
@@ -226,31 +338,16 @@
     flex-direction: column;
     min-height: 0;
   }
-  .strip {
-    display: flex;
-    gap: 4px;
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--line);
-    overflow-x: auto;
-    flex: none;
+  .stage.off {
+    display: none;
   }
-  .strip button {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    border: 1px solid var(--line);
-    background: var(--bg-2);
-    border-radius: 6px;
-    padding: 4px 8px;
-    font-size: 11.5px;
-    max-width: 200px;
-  }
-  .strip button.on {
-    border-color: var(--accent-line);
-    background: var(--accent-bg);
+  .find {
+    height: 26px;
+    width: 180px;
+    font-size: 12px;
   }
   .tn {
-    max-width: 180px;
+    max-width: 260px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -263,6 +360,11 @@
     border-bottom: 1px solid var(--line);
     font-size: 12px;
     flex-wrap: wrap;
+  }
+  .bar .muted {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .grow {
     flex: 1;
