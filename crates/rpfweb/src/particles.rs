@@ -11,6 +11,7 @@ use vicerpf_core::hash::{joaat, name64};
 
 use crate::clip::{u16_at, u32_at};
 use crate::movenet::float;
+use crate::psin::Dict;
 
 type Obj = Map<String, Value>;
 
@@ -263,7 +264,7 @@ struct R<'a> {
     own: Vec<bool>,
     /// Texts and name nodes, which more than one object can point to.
     shared: HashSet<usize>,
-    names: &'a dyn Fn(u32) -> Option<String>,
+    names: &'a Dict<'a>,
     /// Where each value is that can be changed. With it the JSON has the value's place in this list instead of the value, also
     /// for a 0 that is left out without it.
     spots: Option<RefCell<Vec<(usize, To)>>>,
@@ -317,7 +318,7 @@ fn word(v: u32) -> Value {
 }
 
 impl<'a> R<'a> {
-    fn new(d: &'a [u8], virt: usize, names: &'a dyn Fn(u32) -> Option<String>) -> R<'a> {
+    fn new(d: &'a [u8], virt: usize, names: &'a Dict<'a>) -> R<'a> {
         R { d, virt, own: vec![false; d.len()], shared: HashSet::new(), names, spots: None, curves: Vec::new(), slots: Vec::new(), copies: Vec::new() }
     }
 
@@ -334,7 +335,7 @@ impl<'a> R<'a> {
             To::Short => u16_at(self.d, o)?.into(),
             To::Byte => (*self.d.get(o).context("shorter than its fields")?).into(),
             To::Hash | To::Kept => self.hash(u32_at(self.d, o)?),
-            To::Name64 => format!("0x{:016X}", self.u64(o)?).into(),
+            To::Name64 => self.names.text64(self.u64(o)?).into(),
             To::Word => word(u32_at(self.d, o)?),
             // six places are more than the 16 bits of a time hold
             To::Time16 => json!((u16_at(self.d, o)? as f64 / 65535.0 * 1e6).round() / 1e6),
@@ -357,7 +358,7 @@ impl<'a> R<'a> {
     }
 
     fn hash(&self, v: u32) -> Value {
-        (self.names)(v).filter(|n| joaat(n) == v && !n.starts_with("0x")).unwrap_or_else(|| format!("0x{v:08X}")).into()
+        (self.names.0)(v).filter(|n| joaat(n) == v && !n.starts_with("0x")).unwrap_or_else(|| format!("0x{v:08X}")).into()
     }
 
     fn ptr(&self, o: usize) -> Result<Option<usize>> {
@@ -842,7 +843,7 @@ fn half(h: u16) -> f32 {
 }
 
 /// The file, and where its first byte is that is not 0 and belongs to nothing.
-fn read(d: &[u8], virt: usize, names: &dyn Fn(u32) -> Option<String>) -> Result<(Value, Option<usize>)> {
+fn read(d: &[u8], virt: usize, names: &Dict) -> Result<(Value, Option<usize>)> {
     ensure!(virt <= d.len(), "shorter than its virtual block");
     let mut r = R::new(d, virt, names);
     let v = r.file()?;
@@ -850,9 +851,9 @@ fn read(d: &[u8], virt: usize, names: &dyn Fn(u32) -> Option<String>) -> Result<
     Ok((v, left))
 }
 
-pub fn to_json(d: &[u8], virt: usize, dict: &crate::psin::Dict) -> Result<String> {
+pub fn to_json(d: &[u8], virt: usize, dict: &Dict) -> Result<String> {
     let mut out = String::new();
-    let (v, left) = read(d, virt, dict.0)?;
+    let (v, left) = read(d, virt, dict)?;
     ensure!(left.is_none(), "a byte at 0x{:X} belongs to nothing", left.unwrap_or(0));
     crate::movenet::print(&v, 0, &mut out);
     out.push('\n');
@@ -1050,7 +1051,7 @@ fn same(a: &Value, b: &Value) -> bool {
 /// What `text`, the JSON of the file `d` edited, changes in it.
 pub fn edits(d: &[u8], virt: usize, text: &str) -> Result<Vec<Edit>> {
     let new: Value = serde_json::from_str(text).context("it is not JSON")?;
-    let none = |_: u32| None;
+    let none = Dict::short(&|_| None);
     let old = read(d, virt, &none)?.0;
     let mut r = R::new(d, virt, &none);
     r.spots = Some(RefCell::default());
@@ -1066,7 +1067,7 @@ pub fn apply(d: &[u8], virt: usize, edits: &[Edit]) -> Result<Vec<u8>> {
     if edits.is_empty() {
         return Ok(out);
     }
-    let none = |_: u32| None;
+    let none = Dict::short(&|_| None);
     let mut r = R::new(d, virt, &none);
     r.file()?;
     let mut changed = BTreeSet::new();
@@ -1293,7 +1294,7 @@ mod tests {
         m.done()
     }
 
-    const NONE: &dyn Fn(u32) -> Option<String> = &|_| None;
+    const NONE: &Dict = &Dict::short(&|_| None);
 
     #[test]
     fn a_file_reads_to_its_last_byte() {
@@ -1317,7 +1318,7 @@ mod tests {
         let s = &p["shader"];
         assert_eq!((&s["curve_68"], &s["constants"][1]), (&json!([[0.0, 1.0], [1.0, -2.5]]), &json!(2.0)));
         assert_eq!(s["textures"], json!([{ "slot": 1, "texture": "0x0123456789ABCDEF" }]));
-        let text = to_json(&d, virt, &crate::psin::Dict(NONE)).unwrap();
+        let text = to_json(&d, virt, NONE).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), v);
     }
 
@@ -1478,7 +1479,7 @@ mod tests {
         crate::tests::every(&["pt"], |_, d, virt| {
             let (v, left) = read(d, virt, NONE)?;
             ensure!(left.is_none(), "a byte at 0x{:X} belongs to nothing", left.unwrap_or(0));
-            let text = to_json(d, virt, &crate::psin::Dict(NONE))?;
+            let text = to_json(d, virt, NONE)?;
             ensure!(serde_json::from_str::<Value>(&text)? == v, "the text does not read back");
             let len = |v: &Value| v.as_array().map_or(0, Vec::len);
             let of = |k: &str, l: &str| v[k].as_array().map_or(0, |a| a.iter().map(|x| len(&x[l])).sum::<usize>());
@@ -1514,7 +1515,7 @@ mod tests {
             // nothing changed, with and without names
             ensure!(edits(d, virt, &text)?.is_empty(), "its own JSON changes it");
             let of_hash = |h: u32| list.get(&h).cloned();
-            let named = to_json(d, virt, &crate::psin::Dict(&of_hash))?;
+            let named = to_json(d, virt, &Dict::short(&of_hash))?;
             ensure!(edits(d, virt, &named)?.is_empty(), "its own JSON with names changes it");
 
             // every number changed, but for the times of the keys

@@ -1,6 +1,7 @@
 import { app } from './app.svelte';
 import type { NativesResult, ScriptInfo } from './engine';
 import { gameTexts } from './gametexts';
+import type { HashKey } from './hash';
 import { scriptLists, type ScriptList } from './namesources';
 import { Client, FatalError } from './rpc';
 import { entryName, walk, type TreeNode } from './tree';
@@ -185,7 +186,7 @@ export class Scripts {
     if (app.names.status === 'idle' || app.names.status === 'loading') this.say(s, 'Loading the name lists');
     await app.ensureNames();
     this.say(s, 'Writing the code');
-    const list = await s.client.call<number[]>('constants', { i });
+    const list = await s.client.call<HashKey[]>('constants', { i });
     const names = await app.call<Record<string, string>>('hashNames', { list });
     const texts = await gameTexts(list);
     return s.client.call<Uint8Array>('text', { i, names, texts });

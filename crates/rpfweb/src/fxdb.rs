@@ -447,7 +447,7 @@ mod tests {
         assert_eq!(e.passes[0].shaders, vec![(0, "VS_A".to_string())]);
         assert_eq!(e.params.records(), 5);
         let known = |h: u32| (h == 0xC8E8_C282).then(|| "DiffuseTex".to_string());
-        let j = to_json(&f, &Dict(&known));
+        let j = to_json(&f, &Dict::short(&known));
         let p = &j["effects"][0]["parameters"];
         assert_eq!(p[0], json!({ "sampler": "DiffuseSampler", "slot": 0 }));
         assert_eq!(p[1]["vars"][1], json!({ "name": "0x00000004", "type": "float", "offset": 16, "array": 4 }));

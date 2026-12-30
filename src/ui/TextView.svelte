@@ -26,7 +26,8 @@
   import * as csLinks from '../lib/cslinks';
   import { findPanel } from '../lib/findpanel';
   import { wordHover } from '../lib/cswords';
-  import { hashPattern, hashText } from '../lib/hashtext';
+  import type { HashKey } from '../lib/hash';
+  import { hashPattern, hashText, keysOf } from '../lib/hashtext';
   import { languageOf } from '../lib/kinds';
   import { nativeHover } from '../lib/nativehover';
   import { nativeNames } from '../lib/nativelists';
@@ -146,7 +147,7 @@
     if (view === to) to.dispatch({ effects: hovering.reconfigure(nativeHover(names)) });
   }
 
-  async function namesOf(list: number[]): Promise<string[]> {
+  async function namesOf(list: HashKey[]): Promise<string[]> {
     const names = await app.namesOf(list);
     return isCs && view ? [...new Set([...names, ...csLinks.wordsOf(view.state.doc.toString(), list)])] : names;
   }
@@ -154,7 +155,7 @@
   // everything that the C# code can write for what the search found
   async function csPattern(texts: string[]): Promise<RegExp> {
     const h = hashText(texts[0]);
-    if (h?.size === 4) return new RegExp(hashPattern(h, [...texts.slice(1), ...csLinks.wordsOf(view!.state.doc.toString(), h.values.map(Number))]), 'gi');
+    if (h) return new RegExp(hashPattern(h, [...texts.slice(1), ...csLinks.wordsOf(view!.state.doc.toString(), keysOf(h))]), 'gi');
     const [space, name] = texts[0].split('::');
     const row = name ? (await nativeNames('c')).find(space, name) : undefined;
     const words = row ? [row.name, ...row.all.map((x) => x.name.split('::').pop()!)] : texts;

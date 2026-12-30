@@ -299,7 +299,7 @@ pub(crate) mod tests {
     }
 
     fn json(d: &[u8]) -> String {
-        to_json(d, &Dict(&|h| ["skel_r_hand", "skel_l_hand"].iter().find(|n| joaat(n) == h).map(|n| n.to_string()))).unwrap()
+        to_json(d, &Dict::short(&|h| ["skel_r_hand", "skel_l_hand"].iter().find(|n| joaat(n) == h).map(|n| n.to_string()))).unwrap()
     }
 
     #[test]
@@ -405,9 +405,9 @@ pub(crate) mod tests {
             for v in [0, 0xFF, d[i] ^ 0x80] {
                 let mut b = d.clone();
                 b[i] = v;
-                let _ = to_json(&b, &Dict(&|_| None));
+                let _ = to_json(&b, &Dict::short(&|_| None));
             }
-            let _ = to_json(&d[..i], &Dict(&|_| None));
+            let _ = to_json(&d[..i], &Dict::short(&|_| None));
         }
     }
 
@@ -422,7 +422,7 @@ pub(crate) mod tests {
             for f in &f {
                 ensure!(signature(&f.entries) == f.signature, "{}: signature {:08X}, not {:08X}", f.name, signature(&f.entries), f.signature);
             }
-            let text = to_json(d, &Dict(&|_| None))?;
+            let text = to_json(d, &Dict::short(&|_| None))?;
             ensure!(from_json(d, &text)? == d, "other bytes");
             ensure!(parse(&text)? == f, "other filters");
             let new = write(&f)?;

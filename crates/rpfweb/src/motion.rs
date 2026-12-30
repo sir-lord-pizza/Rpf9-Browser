@@ -371,7 +371,7 @@ mod tests {
 
     fn read(d: &[u8]) -> Result<Value> {
         let names = |h: u32| ["speed", "slope", "walk", "run", "clip_made_up"].iter().find(|n| joaat(n) == h).map(|n| n.to_string());
-        Ok(serde_json::from_str(&to_json(d, &Dict(&names))?)?)
+        Ok(serde_json::from_str(&to_json(d, &Dict::short(&names))?)?)
     }
 
     #[test]
@@ -446,7 +446,7 @@ mod tests {
     fn every_motion_file() {
         crate::tests::every(&["pm"], |_, d, virt| {
             ensure!(d.len() == virt, "a physical block of {}", d.len() - virt);
-            serde_json::from_str::<Value>(&to_json(d, &Dict(&|_| None))?)?;
+            serde_json::from_str::<Value>(&to_json(d, &Dict::short(&|_| None))?)?;
             Ok(())
         });
     }

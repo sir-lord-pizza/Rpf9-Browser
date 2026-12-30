@@ -1,6 +1,7 @@
 import { ListKind, type CsEngine, type CsStats } from './csengine';
-import { withTexts } from './cslinks';
+import { withLongNames, withTexts } from './cslinks';
 import type { Engine } from './engine';
+import { long, name64, type HashKey } from './hash';
 import type { ScriptNames } from './namesources';
 import { NativeNames, openRageFirst } from './natives';
 
@@ -40,6 +41,8 @@ export class CsReader {
   // the place of each program when all scripts were added at once
   private indexes = new Map<number, number>();
   private scanned = false;
+  // names for hashes of 64 bits from the lists for scripts
+  private longNames = new Map<string, string>();
 
   constructor(
     private engine: Engine,
@@ -58,6 +61,12 @@ export class CsReader {
       try {
         if (kind === 'natives') natives.add(new TextDecoder().decode(bytes), label);
         else this.cs.addList(kind === 'labels' ? ListKind.Labels : ListKind.Names, file, bytes);
+        if (file === 'names-text64.tsv') {
+          for (const line of new TextDecoder().decode(bytes).split('\n').slice(1)) {
+            const [hash, text] = line.split('\t');
+            if (text && long(name64(text)) === hash) this.longNames.set(hash, text);
+          }
+        }
         if (file === 'names-programs.tsv') {
           for (const line of new TextDecoder().decode(bytes).split('\n').slice(1)) {
             const [program, hash] = line.split('\t');
@@ -120,7 +129,7 @@ export class CsReader {
   }
 
   // the numbers in a script that can be a hash
-  numbers(entry: number, bytes?: Uint8Array): number[] {
+  numbers(entry: number, bytes?: Uint8Array): HashKey[] {
     return this.engine.constantsOf(bytes ?? this.read(entry));
   }
 
@@ -186,8 +195,11 @@ export class CsReader {
   }
 
   text(index: number, names: Record<string, string>, texts: Record<string, string> = {}): CsWritten {
-    const { links, ...out } = this.cs.text(index, names);
-    if (Object.keys(texts).length) out.data = new TextEncoder().encode(withTexts(new TextDecoder().decode(out.data), texts));
+    const isLong = ([hash]: [string, string]) => hash.startsWith('0x');
+    const all = Object.entries(names);
+    const { links, ...out } = this.cs.text(index, Object.fromEntries(all.filter((x) => !isLong(x))));
+    const longNames = new Map([...this.longNames, ...all.filter(isLong)]);
+    if (longNames.size || Object.keys(texts).length) out.data = new TextEncoder().encode(withTexts(withLongNames(new TextDecoder().decode(out.data), longNames), texts));
     const inArchive = (list: Record<string, number>) => Object.entries(list).flatMap(([name, program]) => (this.entries.has(program) ? [[name, this.entries.get(program)!] as [string, number]] : []));
     return { ...out, modules: inArchive(links.modules), types: inArchive(links.types), memory: this.cs.memory };
   }

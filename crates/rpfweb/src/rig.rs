@@ -280,7 +280,7 @@ mod tests {
         assert_eq!(r.steps, [Step { op: 0x20, registers: vec![3], numbers: vec![1.5] }, Step { op: 0x40, registers: vec![4, 3, 1], numbers: vec![] }]);
         let known = ["elbow", "sleeve", "ped", "float"];
         let find = |h: u32| known.iter().find(|n| joaat(n) == h).map(|n| n.to_string());
-        let text = to_json(&d, &Dict(&find)).unwrap();
+        let text = to_json(&d, &Dict::short(&find)).unwrap();
         assert!(text.contains(r#"{"name": "elbow", "type": "0x301", "register": 1}"#), "{text}");
         assert!(text.contains(r#"["20", 3, 1.5]"#) && text.contains(r#"["40", 4, 3, 1]"#), "{text}");
         let v: Value = serde_json::from_str(&text).unwrap();
@@ -297,7 +297,7 @@ mod tests {
             for v in [0, 1, 0x7F, 0xFF, d[at] ^ 0x80] {
                 let mut b = d.clone();
                 b[at] = v;
-                let _ = to_json(&b, &Dict(&|_| None));
+                let _ = to_json(&b, &Dict::short(&|_| None));
             }
         }
     }
@@ -310,7 +310,7 @@ mod tests {
             let d = d.get(..virt).context("shorter than its virtual block")?;
             let (_, rigs) = read(d)?;
             ensure!(!rigs.is_empty(), "no rigs");
-            let v: Value = serde_json::from_str(&to_json(d, &Dict(&|_| None))?)?;
+            let v: Value = serde_json::from_str(&to_json(d, &Dict::short(&|_| None))?)?;
             for (r, j) in rigs.iter().zip(v["rigs"].as_array().context("no rigs in the JSON")?) {
                 let n = |key: &str| j[key].as_array().map_or(0, Vec::len);
                 ensure!((n("inputs"), n("outputs"), n("links"), n("program")) == (r.inputs.len(), r.outputs.len(), r.links.len(), r.steps.len()), "{} lost something", r.path);

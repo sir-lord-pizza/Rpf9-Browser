@@ -285,7 +285,7 @@ mod tests {
         assert_eq!((s.items[2].uses.clone(), s.items[2].groups.clone()), (vec![(8, joaat("a_sound"), 0x82)], vec![(4, 1)]));
         let known = ["one", "two", "a_float", "a_slot", "a_number", "a_sound"];
         let find = |h: u32| known.iter().find(|n| joaat(n) == h).map(|n| n.to_string());
-        let v: Value = serde_json::from_str(&to_json(&d, &Dict(&find)).unwrap()).unwrap();
+        let v: Value = serde_json::from_str(&to_json(&d, &Dict::short(&find)).unwrap()).unwrap();
         assert_eq!(v["items"][0]["name"], "a_number");
         assert_eq!(v["items"][0]["value"], -5);
         assert_eq!(v["items"][1]["value"], 1.5);
@@ -306,7 +306,7 @@ mod tests {
                 let mut b = d.clone();
                 b[at] = v;
                 if read(&b).is_ok() {
-                    to_json(&b, &Dict(&|_| None)).unwrap();
+                    to_json(&b, &Dict::short(&|_| None)).unwrap();
                 }
             }
         }
@@ -328,7 +328,7 @@ mod tests {
                 let d = a.read(&ctx.exe, e).unwrap();
                 if is(&d) {
                     let s = read(&d).unwrap_or_else(|err| panic!("{}/{}: {err:#}", a.label, ctx.name(e)));
-                    let v: Value = serde_json::from_str(&to_json(&d, &Dict(&|_| None)).unwrap()).unwrap();
+                    let v: Value = serde_json::from_str(&to_json(&d, &Dict::short(&|_| None)).unwrap()).unwrap();
                     assert_eq!((v["items"].as_array().unwrap().len(), v["groups"].as_array().unwrap().len()), (s.items.len(), s.groups.len()));
                     println!("{}/{}: {} {}", a.label, ctx.name(e), s.kind, s.items.len());
                     files += 1;

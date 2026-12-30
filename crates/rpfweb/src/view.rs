@@ -23,7 +23,6 @@ fn json_part(s: String) -> Part {
 pub struct Ctx<'a> {
     pub platform: &'static Platform,
     pub dict: &'a Dict<'a>,
-    pub names64: &'a dyn Fn(u64) -> Option<String>,
     pub all_names: &'a dyn Fn() -> Vec<String>,
     pub context: Vec<String>,
 }
@@ -63,7 +62,7 @@ pub fn parts(c: &Ctx, data: &[u8], name: &str, virt: u64) -> Result<Vec<Part>> {
         out.push(text("Facts", "", heightmap::facts(&h)));
         out
     } else if tables::contents(data).is_some() {
-        vec![json_part(tables::to_json(data, c.names64)?)]
+        vec![json_part(tables::to_json(data, dict.1)?)]
     } else if is("asd") {
         vec![json_part(crate::zasd::to_json(data, dict)?)]
     } else if is("rd") && has_virt {

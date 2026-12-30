@@ -248,6 +248,8 @@ pub fn find(d: &[u8], w: &Wanted, natives: &HashMap<u32, String>, most: usize) -
         let hit = match op {
             46 if w.hashes.contains(&word(&o, 0)) => Some(("number", (word(&o, 0) as i32).to_string())),
             50 => (0..4).map(|k| word(&o, 4 * k)).find(|v| w.hashes.contains(v)).map(|v| ("number", (v as i32).to_string())),
+            235 => (0..2).map(|k| word(&o, 4 * k)).find(|v| w.hashes.contains(v)).map(|v| ("number", (v as i32).to_string())),
+            236 => [0, 8].map(|k| u64::from(word(&o, k)) | u64::from(word(&o, k + 4)) << 32).into_iter().find(|v| w.hashes64.contains(v)).map(|v| ("number", v.to_string())),
             48 if w.hashes64.contains(&u64::from_le_bytes(o[..8].try_into()?)) => Some(("number", u64::from_le_bytes(o[..8].try_into()?).to_string())),
             NATIVE if w.natives.contains(&word(&o, 0)) => Some(("native", natives.get(&word(&o, 0)).cloned().unwrap_or_else(|| format!("native_{:x}", word(&o, 0))))),
             52 if !w.text.is_empty() => crate::decompile::string_at(&p, word(&o, 0) as usize)

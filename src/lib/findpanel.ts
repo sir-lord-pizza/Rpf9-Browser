@@ -2,7 +2,8 @@ import { closeSearchPanel, findNext, findPrevious, getSearchQuery, SearchQuery, 
 import { EditorSelection } from '@codemirror/state';
 import { EditorView, runScopeHandlers, type Panel, type ViewUpdate } from '@codemirror/view';
 import { count } from './format';
-import { hashOther, hashPattern, hashText } from './hashtext';
+import type { HashKey } from './hash';
+import { hashOther, hashPattern, hashText, keysOf } from './hashtext';
 
 const MOST = 10_000;
 
@@ -13,7 +14,7 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTML
 }
 
 // the search bar in a file: it says how many it found, and finds hashes in every form
-export function findPanel(namesOf: (hashes: number[]) => Promise<string[]>) {
+export function findPanel(namesOf: (hashes: HashKey[]) => Promise<string[]>) {
   return (view: EditorView): Panel => {
     let found: number[] = [];
     let more = false;
@@ -86,10 +87,9 @@ export function findPanel(namesOf: (hashes: number[]) => Promise<string[]>) {
       if (!hash) return run(new SearchQuery({ search: text, caseSensitive: upper.b.checked, regexp: regex.b.checked, wholeWord: word.b.checked, literal: true }), go);
       const forHash = (names: string[]) => new SearchQuery({ search: hashPattern(hash, names), regexp: true });
       run(forHash([]), go);
-      if (hash.size === 4)
-        void namesOf(hash.values.map(Number)).then((names) => {
-          if (my === turn && names.length) run(forHash(names), go && !found.length);
-        });
+      void namesOf(keysOf(hash)).then((names) => {
+        if (my === turn && names.length) run(forHash(names), go && !found.length);
+      });
     }
 
     input.oninput = () => {

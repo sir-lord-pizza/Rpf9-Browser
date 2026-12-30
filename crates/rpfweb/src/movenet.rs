@@ -1390,7 +1390,7 @@ pub(crate) mod tests {
     }
 
     fn text(d: &[u8], names: &dyn Fn(u32) -> Option<String>) -> String {
-        to_json(d, &crate::psin::Dict(names)).unwrap()
+        to_json(d, &crate::psin::Dict::short(names)).unwrap()
     }
 
     #[test]

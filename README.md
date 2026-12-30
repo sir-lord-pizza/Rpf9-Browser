@@ -67,6 +67,15 @@ The page also finds names inside the archives themselves. Audio packs have a fil
 
 Files whose name is still not known show as their hash, for example `3f2ac1d97e0b55a1.ztd`. Because the folders of an archive only come from the paths in the names, the page cannot know which folder such a file belongs in. So these files are listed in the top level of their archive, after the named files. Field names that are not known show as their hash too, like `_0xACECE396`.
 
+The game uses two kinds of hashes, and one name gives a different number in each:
+
+| Hash | Example for `kamacho` | Where the game uses it |
+|---|---|---|
+| The long one, 64 bits, 16 characters. It is called MurmurHash3 | `0x42DC813EB4C33611` | Names of files, and models (vehicles, peds and objects) in scripts and game data |
+| The short one, 32 bits, 8 characters. It is called joaat | `0xF8C2E0E7` | Weapons, names of fields, bones, animations, texts and most other things |
+
+Natives, the functions of the game itself, also have a long number. That number is not calculated from the name in a way that is known, so those names only come from lists.
+
 ### Searching for hashes and natives
 
 Choose **In file contents** on the search page, and type one of these:
@@ -75,7 +84,7 @@ Choose **In file contents** on the search page, and type one of these:
 |---|---|
 | Any text, for example `Stranger` | Files that hold this text |
 | A hash, for example `0x24E4B541`, `24E4B541` or `618968385` | Files and scripts that use this hash. It does not matter how you write it: as hex (with letters) or as a normal number, short (8 characters) or long (16 characters). Scripts show hashes as normal numbers |
-| A full name, for example `kamacho` | Files that hold this name as text, and scripts that use its hash |
+| A full name, for example `kamacho` | Files that hold this name as text, and scripts that use its long or short hash |
 | A part of the name of a native, for example `SET_ENTITY_COORDS` | Every place in the scripts that calls such a native |
 
 Click a result to go to that place. For a script, the page opens the readable code at that spot.
@@ -124,9 +133,10 @@ A model is a thing in the game that you can see, such as a car, a person or a we
 
 ```json
 {
-  "0xF8C2E0E7": {
+  "0x42DC813EB4C33611": {
     "ModelName": "kamacho",
     "ActualName": "Kamacho",
+    "Joaat": "0xF8C2E0E7",
     "Files": [
       "levels.rpf/levels/americas/vehicles/vehicles_cars_pickup.rpf/kamacho.zft"
     ]
@@ -136,9 +146,10 @@ A model is a thing in the game that you can see, such as a car, a person or a we
 
 | Part | What it means |
 |---|---|
-| `0xF8C2E0E7` | The hash of the model |
+| `0x42DC813EB4C33611` | The hash of the model, as scripts use it. For vehicles, peds and objects this is the long hash. For weapons and attachments it is the short one, because the game uses that one for them |
 | `ModelName` | The name that the makers of the game use. It is empty when nobody knows the name yet |
 | `ActualName` | The name that players see in the game, in English. It is empty when the game has none, or when the page cannot find it |
+| `Joaat` | The short hash of the same model. Some game data uses this one. Weapons and attachments do not have it, because it is already in front |
 | `Files` | The 3D model files, with all their parts. You only get this when you tick **Also list the model files of each one** |
 | `Variants` | Only for weapons. One weapon can have more versions, such as a hunting knife and a diving knife |
 
@@ -146,6 +157,7 @@ Good to know:
 
 * You need `packs.rpf` and `data.rpf` for most lists. For objects, and for some model files, you need `levels.rpf` too. The window tells you which files are missing. The easy way is to open the whole game folder.
 * No model is left out because its name is unknown. The game has its own lists of vehicles, peds and weapons, and the page reads those. More than half of the peds have no known model name yet, so you only see their hash.
+* A vehicle needs a known name, because the game data has no long hash for it. All 327 vehicles have one when the name lists are on. If one is left out, the page tells you.
 * Most peds have no name that players see. Animals and people from the story often do.
 * Objects never have a name that players see.
 * The files of a vehicle are found by their name. Parts that many vehicles share, such as wheels, are not in the list.
@@ -168,7 +180,8 @@ Click a `.zscript` file and you see two buttons. **Code** shows the readable cod
 | `other_script.f_1a2b(...)` | A call to a function in another script |
 | `native.f_2b015(...)` | Also a call to another script: one of the scripts of the game is called `native`. It has small helpers that all scripts share. It is not a native, those are written like `PED::SOME_NAME(...)`. This one puts a hash in a value |
 | `String.Concat(...)`, `new Random(...)` | A built-in function of the script system. Most of them have the same names as in .NET, the system behind the language C# |
-| `joaat("picador")` | A hash (a number calculated from a name) whose name is known. A few of these can be random matches |
+| `murmur64("kamacho")` | The long hash of a name, mostly of a model. In C# code this is `Hash64("kamacho")` |
+| `joaat("weapon_unarmed")` | The short hash of a name. A few of these can be random matches. In C# code this is `Hash("weapon_unarmed")` |
 | `618968385 /* "Stranger" */` | The hash of a text that players see, with the English text next to it. Long texts are cut off. You only get these when `data.rpf` is open too, and for the texts of the story also `story000.rpf`. The easy way is to open the whole game folder |
 
 **Links.** Hold Ctrl and move your mouse over the code: names that you can follow get a line under them. Click one to go to where it comes from.
@@ -248,7 +261,7 @@ These are the tools that the assistant gets:
 | `list_functions`, `read_script` | Read a script as code, one function at a time |
 | `search_scripts` | Find who uses something, in the code of every script |
 | `find_natives` | Find a native, with what it takes and returns |
-| `look_up_hash` | Turn a hash into its name, or a name into its hashes |
+| `look_up_hash` | Turn a long or short hash into its name, or a name into both hashes |
 
 Good to know:
 

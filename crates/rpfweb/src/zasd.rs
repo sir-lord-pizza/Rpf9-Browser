@@ -261,7 +261,7 @@ mod tests {
     fn script_objects_read() {
         let d = made();
         assert_eq!(read(&d).unwrap().len(), 2);
-        let json = to_json(&d, &Dict(&known)).unwrap();
+        let json = to_json(&d, &Dict::short(&known)).unwrap();
         let v: Value = serde_json::from_str(&json).unwrap();
         let root = &v["objects"][0];
         assert_eq!((root["name"].as_str(), root["flag"].as_i64()), (Some("car"), Some(-1)));
@@ -274,14 +274,14 @@ mod tests {
     fn script_objects_cut_short() {
         let d = made();
         for n in 0..d.len() {
-            assert!(to_json(&d[..n], &Dict(&known)).is_err(), "{n} bytes");
+            assert!(to_json(&d[..n], &Dict::short(&known)).is_err(), "{n} bytes");
         }
         // any changed byte is read or refused, without a panic
         for i in 0..d.len() {
             for v in [0, 1, 0x7F, 0xFF] {
                 let mut d = d.clone();
                 d[i] = v;
-                let _ = to_json(&d, &Dict(&known));
+                let _ = to_json(&d, &Dict::short(&known));
             }
         }
     }
@@ -292,7 +292,7 @@ mod tests {
         let total = std::sync::Mutex::new((0, 0, 0));
         crate::tests::every(&["asd"], |_, d, _| {
             let o = read(d)?;
-            let json = to_json(d, &Dict(&|_| None))?;
+            let json = to_json(d, &Dict::short(&|_| None))?;
             let v: Value = serde_json::from_str(&json)?;
             let roots = v["objects"].as_array().context("no list")?.len();
             for k in [Kind::Int, Kind::Float, Kind::Hash] {

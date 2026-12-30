@@ -1,6 +1,11 @@
 const M = (1n << 64n) - 1n;
 const rot = (x: bigint, r: bigint) => ((x << r) | (x >> (64n - r))) & M;
 
+// a hash of 32 bits as a number, or one of 64 bits as 0x and 16 digits, because a number here is not that exact
+export type HashKey = number | string;
+
+export const long = (hash: bigint): string => `0x${hash.toString(16).toUpperCase().padStart(16, '0')}`;
+
 export function joaat(s: string): number {
   let h = 0;
   for (const c of new TextEncoder().encode(s.toLowerCase())) {

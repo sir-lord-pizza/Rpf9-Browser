@@ -1,6 +1,7 @@
 import { Engine } from '../lib/engine';
 import { Archives } from '../lib/open';
 import { serve } from '../lib/rpc';
+import type { HashKey } from '../lib/hash';
 import type { ArchiveRef } from '../lib/types';
 
 let engine: Engine;
@@ -47,7 +48,7 @@ serve({
   namesReset: () => engine.namesReset(),
   loadNameSource: ({ text, format }: { text: Uint8Array; format: number }) => engine.loadNameSource(text, format),
   namesFinish: () => engine.namesFinish(),
-  hashNames: ({ list }: { list: number[] }) => engine.hashNames(list),
+  hashNames: ({ list }: { list: HashKey[] }) => engine.hashNames(list),
   loadTexts: ({ ref }: { ref: ArchiveRef }) => engine.loadTexts(archives.open(ref).h),
   textsOf: ({ list }: { list: number[] }) => engine.textsOf(list),
   addFile({ id, blob, name }: { id: number; blob: Blob; name: string }) {

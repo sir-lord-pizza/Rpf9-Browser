@@ -14,6 +14,7 @@ class ModelExport {
   error = $state('');
   private cancelled = false;
   private skipped = new Set<string>();
+  private leftOut = new Set<string>();
 
   missing(groups: ModelGroup[], withFiles: boolean): string[] {
     const paths = groups.flatMap((g) => archivesFor(g, withFiles));
@@ -25,10 +26,12 @@ class ModelExport {
     this.running = true;
     this.error = '';
     this.skipped.clear();
+    this.leftOut.clear();
     const source: ModelSource<TreeNode> = {
       files: (path) => this.files(path),
       matches: async (f, pattern) => (await this.orSkip(f.path, () => app.metaMatches(f.item, pattern))) ?? [],
       texts: async (f) => (await this.orSkip(f.path, () => this.texts(f.item))) ?? {},
+      leaveOut: (model) => this.leftOut.add(model),
       progress: (what, done, total) => {
         this.stopIfCancelled();
         this.what = what;
@@ -58,7 +61,9 @@ class ModelExport {
       const skipped = this.skipped.size;
       if (skipped) console.warn('Skipped, could not be read:', [...this.skipped]);
       const incomplete = skipped ? ` ${count(skipped)} ${skipped === 1 ? 'file' : 'files'} could not be read, so something may be missing.` : '';
-      if (lists.length) app.toast(skipped ? 'info' : 'success', `Saved ${count(models)} models in ${lists.length === 1 ? 'one list' : `${lists.length} lists`}.${incomplete}`);
+      const unnamed = this.leftOut.size;
+      const left = unnamed ? ` ${count(unnamed)} ${unnamed === 1 ? 'vehicle is' : 'vehicles are'} left out, because the page needs the name of a vehicle to calculate its hash. Check that the name lists are on.` : '';
+      if (lists.length) app.toast(skipped || unnamed ? 'info' : 'success', `Saved ${count(models)} models in ${lists.length === 1 ? 'one list' : `${lists.length} lists`}.${incomplete}${left}`);
       if (failed.length) this.fail(failed.join(' '));
       else if (app.dialog === 'models') app.dialog = null;
     } catch (e) {

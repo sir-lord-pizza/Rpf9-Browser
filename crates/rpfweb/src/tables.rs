@@ -372,9 +372,9 @@ mod tests {
     fn the_two_kinds_of_type_14_read() {
         let names = |h: u32| (h == 7).then(|| "shop".to_string());
         assert_eq!(datb(&made_texts()).unwrap().rows(), 2);
-        assert!(datb_json(&made_texts(), &Dict(&names)).unwrap().contains(r#"{"key": "PART_B", "text": "Left door"}"#));
+        assert!(datb_json(&made_texts(), &Dict::short(&names)).unwrap().contains(r#"{"key": "PART_B", "text": "Left door"}"#));
         assert_eq!(datb(&made_world()).unwrap().rows(), 2);
-        let text = datb_json(&made_world(), &Dict(&names)).unwrap();
+        let text = datb_json(&made_world(), &Dict::short(&names)).unwrap();
         let first = r#"{"page": 18, "slot": 0, "id": "0000000000000001", "id2": "0000000000000002", "name": "shop", "kind": "0x00000008", "place": {"name": "shop", "index": -1, "position": [1.5, -2, 3.25], "value": 2}}"#;
         assert!(text.contains(first), "{text}");
         assert!(text.contains(r#""kind": "0x00000008", "0x01020304": "ab01"}"#), "{text}");
@@ -387,7 +387,7 @@ mod tests {
         for d in [made_duplicates(), made_presets(), made_extents(), made_texts(), made_world()] {
             let read = |d: &[u8]| {
                 let _ = to_json(d, &none64);
-                let _ = datb_json(d, &Dict(&|_| None));
+                let _ = datb_json(d, &Dict::short(&|_| None));
             };
             for i in 0..d.len().min(0x900) {
                 for v in [0, 0xFF, d[i] ^ 0x80] {
@@ -431,7 +431,7 @@ mod tests {
         crate::tests::every(&["datb"], |_, d, _| {
             let rows = datb(d)?.rows();
             ensure!(rows == 8 || rows == 4456, "{rows} rows");
-            let v: Value = serde_json::from_str(&datb_json(d, &Dict(&|_| None))?)?;
+            let v: Value = serde_json::from_str(&datb_json(d, &Dict::short(&|_| None))?)?;
             let n = match v["tables"].as_array() {
                 Some(t) => t.iter().map(|t| t.as_array().map_or(0, Vec::len)).sum(),
                 None => v["texts"].as_array().context("no texts")?.len(),

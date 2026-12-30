@@ -1,3 +1,5 @@
+import { long, type HashKey } from './hash';
+
 export interface HashText {
   // 4 or 8 bytes
   size: number;
@@ -25,6 +27,8 @@ export function hashText(text: string): HashText | null {
   }
   return values.length ? { size, values } : null;
 }
+
+export const keysOf = (h: HashText): HashKey[] => h.values.map((v) => (h.size === 4 ? Number(v) : long(v)));
 
 const bytesOf = (hex: string) => hex.match(/../g)!;
 

@@ -233,10 +233,11 @@ enum Slot {
     Builtin,
 }
 
-/// Names for 32-bit constants: the joaat hash of a known string, and text labels with their text.
+/// Names for constants: the joaat and the 64-bit MurmurHash3 of a known string, and text labels with their text.
 #[derive(Default)]
 pub struct Consts {
     pub joaat: HashMap<u32, String>,
+    pub murmur64: HashMap<u64, String>,
     pub labels: HashMap<u32, String>,
 }
 
@@ -300,19 +301,55 @@ fn may_be_hash(v: i32) -> bool {
     v.unsigned_abs() >= 0x10000
 }
 
-fn constants(p: &Program) -> BTreeSet<u32> {
-    walk(p, 0, p.size).iter().flatten().filter(|i| i.op == 46 && may_be_hash(i.d(0) as i32)).map(|i| i.d(0)).collect()
+/// Numbers that can be a hash.
+#[derive(Debug, Default, PartialEq)]
+pub struct Constants {
+    pub short: BTreeSet<u32>,
+    pub long: BTreeSet<u64>,
 }
 
-/// The numbers in the code of a program that can be a hash.
-pub fn constants_of(d: &[u8]) -> Result<BTreeSet<u32>> {
+fn constants(p: &Program) -> Constants {
+    let mut out = Constants::default();
+    for i in walk(p, 0, p.size).iter().flatten() {
+        match i.op {
+            46 if may_be_hash(i.d(0) as i32) => drop(out.short.insert(i.d(0))),
+            235 => out.short.extend([i.d(0), i.d(4)].into_iter().filter(|v| may_be_hash(*v as i32))),
+            48 => drop(out.long.insert(long(&i.o))),
+            236 => out.long.extend([long(&i.o), long(&i.o[8..])]),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Whether an expression does something: the name of a hash looks like a call, but is only a number.
+fn calls(t: &str) -> bool {
+    t.replace("joaat(\"", "").replace("murmur64(\"", "").contains('(')
+}
+
+fn long(o: &[u8]) -> u64 {
+    u64::from_le_bytes(o[..8].try_into().unwrap())
+}
+
+/// A 64-bit constant: `murmur64("name")` when it is the hash of a known name, else the number.
+fn konst64(v: u64, c: &Consts) -> String {
+    c.murmur64.get(&v).map_or_else(|| format!("0x{v:x}"), |n| format!("murmur64(\"{n}\")"))
+}
+
+/// The numbers in the code of a program that can be a hash, of 32 bits and of 64.
+pub fn constants_of(d: &[u8]) -> Result<Constants> {
     Ok(constants(&Program::new(d)?))
+}
+
+/// Whether `name` reads as one that a script can use.
+pub fn is_name(name: &str) -> bool {
+    name.len() >= 3 && name.bytes().any(|b| b.is_ascii_alphabetic()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_@.:-".contains(&b))
 }
 
 /// Whether `name` can stand for the constant `h`: it reads as a name and has that hash. Name lists also hold other
 /// hashes, and names no one checked.
 pub fn names_constant(h: u32, name: &str) -> bool {
-    name.len() >= 3 && name.len() < 64 && name.bytes().any(|b| b.is_ascii_alphabetic()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_@.:-".contains(&b)) && joaat(name) == h
+    name.len() < 64 && is_name(name) && joaat(name) == h
 }
 
 /// A 32-bit constant as it reads best: `joaat("name")` when it is the hash of a known name, else the number, and with its
@@ -518,7 +555,7 @@ impl<'a> Package<'a> {
     }
 
     /// The constants of the program of entry `i` that may be the hash of a name.
-    pub fn constants(&self, i: usize) -> Result<BTreeSet<u32>> {
+    pub fn constants(&self, i: usize) -> Result<Constants> {
         Ok(constants(&self.progs[self.at(i)?]))
     }
 
@@ -1793,7 +1830,7 @@ impl Func<'_, '_> {
             45 => s.push(atom(b(0).to_string()), 1),
             46 => s.push(atom(konst(i.d(0) as i32, Some(&self.pk.consts))), 1),
             47 => s.push(atom(float(i.d(0))), 1),
-            48 => s.push(atom(format!("0x{:x}", u64::from_le_bytes(i.o[..8].try_into().unwrap()))), 1),
+            48 => s.push(atom(konst64(long(&i.o), &self.pk.consts)), 1),
             51 => s.push(atom((1u64 << (b(0) & 63)).to_string()), 1),
             49 => {
                 for k in 0..4 {
@@ -1883,11 +1920,11 @@ impl Func<'_, '_> {
                 s.push(ex(format!("{} ? {} : {}", c.at(2), yes.at(2), no.at(2)), 1, c.fx, &[&c, &no, &yes]), 1);
             }
             234..=236 => {
-                let long = |k: usize| i64::from_le_bytes(i.o[k..k + 8].try_into().unwrap()).to_string();
+                let either = |v: u64| if self.pk.consts.murmur64.contains_key(&v) { konst64(v, &self.pk.consts) } else { (v as i64).to_string() };
                 let (no, yes) = match op {
                     234 => (b(0).to_string(), b(1).to_string()),
                     235 => (konst(i.d(0) as i32, Some(&self.pk.consts)), konst(i.d(4) as i32, Some(&self.pk.consts))),
-                    _ => (long(0), long(8)),
+                    _ => (either(long(&i.o)), either(long(&i.o[8..]))),
                 };
                 let c = pop!(1);
                 s.push(ex(format!("{} ? {yes} : {no}", c.at(2)), 1, c.fx, &[&c]), 1);
@@ -2458,7 +2495,7 @@ impl Package<'_> {
             let succ = b[&s].succ.clone();
             for (k, t) in slots {
                 let line = if !succ.is_empty() && succ.iter().all(|x| b[x].dead_in.contains(&k)) {
-                    if t.contains('(') { Some(format!("{t};")) } else { None }
+                    if calls(&t) { Some(format!("{t};")) } else { None }
                 } else {
                     Some(format!("s{k} = {t};"))
                 };
@@ -3029,7 +3066,7 @@ fn unread_slots(lines: Vec<String>) -> Vec<String> {
         word(body, sl)
     })).collect();
     lines.into_iter().filter_map(|l| match slot(&l) {
-        Some((lhs, rhs)) if unread.contains(&lhs) => rhs.contains('(').then(|| format!("{}{rhs}", &l[..l.len() - l.trim_start().len()])),
+        Some((lhs, rhs)) if unread.contains(&lhs) => calls(&rhs).then(|| format!("{}{rhs}", &l[..l.len() - l.trim_start().len()])),
         _ => Some(l),
     }).collect()
 }
@@ -3143,15 +3180,23 @@ pub(crate) mod tests {
 
     #[test]
     fn constants_read_as_names_labels_or_floats() {
-        let c = Consts { joaat: HashMap::from([(vicerpf_core::hash::joaat("jason"), "Jason".to_string())]), labels: HashMap::from([(0x1234_5678, "Easter Egg VH".to_string())]) };
+        let c = Consts { joaat: HashMap::from([(vicerpf_core::hash::joaat("jason"), "Jason".to_string())]), labels: HashMap::from([(0x1234_5678, "Easter Egg VH".to_string())]), ..Default::default() };
         assert_eq!(konst(vicerpf_core::hash::joaat("jason") as i32, Some(&c)), "joaat(\"Jason\")");
-        let both = Consts { labels: HashMap::from([(vicerpf_core::hash::joaat("jason"), format!("Jason */\n{}", "x".repeat(80)))]), joaat: c.joaat.clone() };
+        let both = Consts { labels: HashMap::from([(vicerpf_core::hash::joaat("jason"), format!("Jason */\n{}", "x".repeat(80)))]), joaat: c.joaat.clone(), ..Default::default() };
         assert_eq!(konst(vicerpf_core::hash::joaat("jason") as i32, Some(&both)), format!("joaat(\"Jason\") /* \"Jason * / {}...\" */", "x".repeat(51)));
         assert_eq!(konst(0x1234_5678, Some(&c)), "305419896 /* \"Easter Egg VH\" */");
         assert_eq!(konst(-1_082_130_432, Some(&c)), "-1.0f");
         assert_eq!(konst(1_127_481_344, None), "180.0f");
         assert_eq!(konst(20000, Some(&c)), "20000", "a small number stays a number");
         assert_eq!(konst(-1_292_674_011, Some(&c)), "-1292674011", "a hash nothing names stays the number");
+    }
+
+    #[test]
+    fn a_64_bit_constant_reads_as_its_name() {
+        let c = Consts { murmur64: HashMap::from([(murmur3_lo(b"kamacho"), "kamacho".to_string())]), ..Default::default() };
+        assert_eq!(konst64(murmur3_lo(b"kamacho"), &c), "murmur64(\"kamacho\")");
+        assert_eq!(konst64(0x1234_5678_9ABC, &c), "0x123456789abc");
+        assert!(!calls("murmur64(\"kamacho\")") && !calls("joaat(\"jason\")") && calls("f_10(joaat(\"jason\"))"));
     }
 
     #[test]
@@ -3335,9 +3380,9 @@ pub(crate) mod tests {
     fn constants_that_may_be_hashes_are_listed() {
         use A::*;
         let c = |v: i32| I(46, v.to_le_bytes().to_vec());
-        let progs = [("t.zscript".to_string(), program(1, asm(&[I(131, vec![0x00]), c(7), c(-7), c(0x12345678), c(-2), c(0x12345678), c(-1_292_674_011), I(129, vec![6]), I(144, vec![])]), &[]))];
+        let progs = [("t.zscript".to_string(), program(1, asm(&[I(131, vec![0x00]), c(7), c(-7), c(0x12345678), c(-2), c(0x12345678), I(48, 0xF57B_B1C9_7ED1_48F6u64.to_le_bytes().to_vec()), I(236, [5u64.to_le_bytes(), 0x42DC_813E_B4C3_3611u64.to_le_bytes()].concat()), c(-1_292_674_011), I(129, vec![6]), I(144, vec![])]), &[]))];
         let pk = Package::new(&progs);
-        assert_eq!(pk.constants(0).unwrap().into_iter().collect::<Vec<_>>(), [0x12345678, -1_292_674_011i32 as u32]);
+        assert_eq!(pk.constants(0).unwrap(), Constants { short: [0x12345678, -1_292_674_011i32 as u32].into(), long: [5, 0x42DC_813E_B4C3_3611, 0xF57B_B1C9_7ED1_48F6].into() });
         assert!(pk.constants(1).is_err());
     }
 

@@ -19,6 +19,7 @@
 //! | 66 | text: a u64 reference to characters that a zero byte ends (`Doc::pointed`) |
 //! | 68 | text, 16 bytes: up to 14 bytes in place, longer in the block of characters (`Doc::string`) |
 //! | 74, 75 | 32-bit name hash (joaat) |
+//! | 79 | 64-bit name hash (MurmurHash3) |
 //! | 77 | 32-bit hash of a name in a namespace, the low 6 bits of sub (29: a text label in the item catalogs) |
 //! | 96, 97, 98 | enum of 1, 2, 4 bytes; extra = the enum's hash (LENM) |
 //! | 5 | struct inside this one; extra = its hash |
@@ -29,7 +30,7 @@
 //! | 113 | map { u8 1, 7 bytes, u64 ref, u16 count, u16 capacity }: count structs of the type of the block ref points into |
 //! | 117 | hash map { u32 groups, u32 count, u64 ref } (`Doc::hash_map`); each pair an `<Item key="...">` with its `<value>`, an empty one `n="0"` |
 //!
-//! Other types (8, 12, 79, 83, 99, 101, ...) are shown as hex. The XML holds
+//! Other types (8, 12, 83, 99, 101, ...) are shown as hex. The XML holds
 //! one element per value, in order; converting back walks the same order and writes only the values
 //! whose text changed, in place, so an unedited file gives the same bytes. References can not change;
 //! items may be added to an array or a map, anywhere in it (`grown`). XML whose root element has no `block` attribute was written before the
@@ -44,7 +45,7 @@ use anyhow::{bail, ensure, Context, Result};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::rc::Rc;
-use vicerpf_core::hash::joaat;
+use vicerpf_core::hash::{joaat, name64};
 
 #[derive(Clone, Copy)]
 struct Member {
@@ -129,7 +130,7 @@ fn width(ty: u8) -> Option<usize> {
         1 | 16 | 17 | 96 => 1,
         18 | 19 | 32 | 97 => 2,
         20 | 21 | 33 | 74 | 75 | 98 | 48..=54 => 4,
-        22 | 23 => 8,
+        22 | 23 | 79 => 8,
         _ => return None,
     })
 }
@@ -207,11 +208,7 @@ impl MapKey {
                 Some(h) => ((1..=8).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_hexdigit())).then(|| i128::from_str_radix(h, 16).ok())?,
                 None => Some(joaat(t) as i128),
             },
-            // a 64-bit hash, shown as its bytes
-            79 if t.len() == 16 && t.bytes().all(|b| b.is_ascii_hexdigit()) => {
-                let v = u64::from_str_radix(t, 16).ok()?;
-                Some(if self.be { v } else { v.swap_bytes() } as i128)
-            }
+            79 => hash64(t).ok().map(|h| h as i128),
             96..=98 => t.parse().ok().or_else(|| {
                 let h = joaat(t);
                 self.values.iter().find(|x| x.1 == h).map(|x| x.0 as i128)
@@ -307,7 +304,7 @@ fn size(ty: u8) -> Option<usize> {
         77 if BEFORE.get() < 3 => 4,
         66 if BEFORE.get() < 1 => 8,
         68 if BEFORE.get() < 1 => 16,
-        22 | 23 | 48 | 7 => 8,
+        22 | 23 | 48 | 7 | 79 => 8,
         50 => 12,
         49 | 51 | 52 | 82 | 92 => 16,
         53 => 48,
@@ -330,6 +327,15 @@ fn is_long(b: &[u8]) -> bool {
 fn unhex(t: &str) -> Option<Vec<u8>> {
     let t = Some(t).filter(|t| t.len() % 2 == 0 && t.bytes().all(|b| b.is_ascii_hexdigit()))?;
     (0..t.len() / 2).map(|i| u8::from_str_radix(&t[2 * i..2 * i + 2], 16).ok()).collect()
+}
+
+/// The 64-bit hash that a text in XML stands for: `0x` and its digits, or a name.
+fn hash64(t: &str) -> Result<u64> {
+    match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        Some(h) if (1..=16).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_hexdigit()) => Ok(u64::from_str_radix(h, 16)?),
+        Some(_) => bail!("{t:?}: a hash is 0x and up to 16 hex digits"),
+        None => Ok(name64(t)),
+    }
 }
 
 /// The 16 bytes that 32 hex digits stand for.
@@ -661,23 +667,6 @@ impl<'a> Doc<'a> {
         (k.off == 0 && voff >= klen && voff + long <= pair && *size as usize == 16 + 16 * pair).then_some((pair, voff))
     }
 
-    /// A hash map's key as text: a 64-bit hash as 0x and 16 digits, any other as a value of its type.
-    fn show_key(&self, k: &Leaf, dict: Option<&Dict>) -> String {
-        if k.ty != 79 {
-            return self.show(k.at, k.ty, k.len, k.extra, dict);
-        }
-        format!("0x{:016X}", self.num(k.at, 8).unwrap_or(0))
-    }
-
-    /// Text back to the bytes of a key like `k`.
-    fn parse_key(&self, text: &str, k: &Leaf) -> Result<Vec<u8>> {
-        if k.ty != 79 {
-            return self.parse_value(text, k);
-        }
-        let h = text.trim().strip_prefix("0x").filter(|h| h.len() == 16).and_then(|h| u64::from_str_radix(h, 16).ok());
-        Ok(h.with_context(|| format!("{text:?}: 0x and 16 hex digits expected"))?.to_le_bytes().to_vec())
-    }
-
     /// Where new items of block `bi` may start: a multiple of its struct's size, where the game steps
     /// through a block one struct at a time, in a PSIN file and a PSO resource's region alike (stock blocks
     /// are whole structs: the copy of an item 8 bytes off in catalog_sp's 0x102B3CF2 block had its array's
@@ -915,7 +904,7 @@ impl<'a> Doc<'a> {
                     for &s in &p.slots {
                         // the key is shown, not a value: its control byte and group go with it
                         let k = Leaf { at: s, ty: p.key.ty, len: p.klen, extra: p.key.extra };
-                        let key = match &out.xml { Some((_, dict)) => esc(&self.show_key(&k, Some(dict))), None => String::new() };
+                        let key = match &out.xml { Some((_, dict)) => esc(&self.show(k.at, k.ty, k.len, k.extra, Some(dict))), None => String::new() };
                         out.keys.push(k);
                         self.open(out, d + 1, "Item", &format!(" key=\"{key}\""));
                         self.walk_value(&p.value, mems, s + p.voff, p.pair - p.voff, "value", d + 1, out)?;
@@ -968,6 +957,10 @@ impl<'a> Doc<'a> {
             74 | 75 | 77 => {
                 let h = u32::from_le_bytes(b.try_into().unwrap());
                 dict.and_then(|dict| (dict.0)(h)).filter(|_| h != 0).unwrap_or_else(|| format!("0x{h:08X}"))
+            }
+            79 => {
+                let h = u64::from_le_bytes(b.try_into().unwrap());
+                dict.map_or_else(|| format!("0x{h:016X}"), |dict| dict.text64(h))
             }
             96..=98 => {
                 let v = int(true) as i64;
@@ -1036,6 +1029,7 @@ impl<'a> Doc<'a> {
                 Some(_) => bail!("{t:?}: a hash is 0x and up to 8 hex digits"),
                 None => joaat(t).to_le_bytes().to_vec(),
             },
+            79 => hash64(t)?.to_le_bytes().to_vec(),
             96..=98 => match t.parse::<i128>() {
                 // a number as it is shown: signed
                 Ok(_) => int(true)?,
@@ -1151,7 +1145,7 @@ enum NewText {
 /// `to_xml` without names, as earlier builds showed the entry: `level` as in `BEFORE`, 1 to 3.
 pub fn to_xml_before(d: &[u8], virt: u64, level: u8) -> Result<Option<String>> {
     BEFORE.set(level);
-    let xml = to_xml(d, virt, &Dict(&|_: u32| None));
+    let xml = to_xml(d, virt, &Dict::short(&|_: u32| None));
     BEFORE.set(0);
     xml
 }
@@ -1182,7 +1176,7 @@ pub fn apply(d: &[u8], virt: u64, xml: &str) -> Result<Vec<u8>> {
     let back = |e: Vec<u8>| {
         if e != d {
             let virt = if virt > 0 { (virt + e.len() as u64).saturating_sub(d.len() as u64) } else { 0 };
-            to_xml(&e, virt, &Dict(&|_| None)).context("the changed file would not read back")?;
+            to_xml(&e, virt, &Dict::short(&|_| None)).context("the changed file would not read back")?;
         }
         Ok(e)
     };
@@ -1235,7 +1229,7 @@ fn own_arrays(doc: &Doc) -> Result<(String, Vec<Option<Arr>>)> {
 /// `own_arrays`, and the entry's hash maps in that XML's order.
 fn own_all(doc: &Doc) -> Result<(String, Vec<Option<Arr>>, Vec<Pairs>)> {
     let none = |_: u32| None;
-    let dict = Dict(&none);
+    let dict = Dict::short(&none);
     let (t, at, _) = doc.root.context("this PSIN file is not of the kind whose data converts")?;
     let tn = xml_name(&dict, t);
     let mut out = Out { xml: Some((format!("<{tn} type=\"{tn}\">\n"), &dict)), leaves: Vec::new(), cost: 0, old: false, #[cfg(test)] seen: Vec::new(), arrays: Some(Vec::new()), maps: Vec::new(), keys: Vec::new(), links: 0, texts: 0, reads: HashMap::new() };
@@ -1365,7 +1359,7 @@ fn paired(d: &[u8], virt: u64, xml: &str) -> Result<Option<(Vec<u8>, u64, String
     }
     let src = m.slots[from];
     let (klen, pair, voff) = (m.klen, m.pair, m.voff);
-    let key = doc.parse_key(text, &Leaf { at: src, ty: m.key.ty, len: klen, extra: m.key.extra }).with_context(|| format!("line {line}: the key"))?;
+    let key = doc.parse_value(text, &Leaf { at: src, ty: m.key.ty, len: klen, extra: m.key.extra }).with_context(|| format!("line {line}: the key"))?;
     ensure!(!m.slots.iter().any(|&s| d[s..s + klen] == key[..]), "line {line}: the map has the key {text} already");
     // after the key's checks: the larger map has its items in another order, so later lines are not the file's
     if (m.slots.len() + 1) * 8 > doc.num(m.at, 4)? as usize * 16 * 7 {
@@ -1969,7 +1963,7 @@ fn values(d: &[u8], virt: u64, x: &roxmltree::Document) -> Result<Vec<u8>> {
     }
     // the entry's own XML without names, which the given one must match but for the values
     let none = |_: u32| None;
-    let dict = Dict(&none);
+    let dict = Dict::short(&none);
     let (t, at) = if block.is_none() { doc.first() } else { doc.root.map(|r| (r.0, r.1)) }.context("this PSIN file is not of the kind whose data converts")?;
     let tn = xml_name(&dict, t);
     let mut out = Out { xml: Some((format!("<{tn} type=\"{tn}\">\n"), &dict)), leaves: Vec::new(), cost: 0, old: block.is_none(), #[cfg(test)] seen: Vec::new(), arrays: None, maps: Vec::new(), keys: Vec::new(), links: 0, texts: 0, reads: HashMap::new() };
@@ -1984,7 +1978,7 @@ fn values(d: &[u8], virt: u64, x: &roxmltree::Document) -> Result<Vec<u8>> {
     ensure!(keys.len() == out.keys.len(), "the XML has {} keys of hash maps, the entry {}: convert the entry again", keys.len(), out.keys.len());
     for (n, k) in keys.iter().zip(&out.keys) {
         let text = n.attribute("key").unwrap();
-        ensure!(doc.show_key(k, None) == text || doc.parse_key(text, k).is_ok_and(|b| b == d[k.at..k.at + k.len]), "line {}: the entry has the key {} here, not {text}: a pair's key cannot change (add a pair with new=\"1\" instead)", x.text_pos_at(n.range().start).row, doc.show_key(k, None));
+        ensure!(doc.show(k.at, k.ty, k.len, k.extra, None) == text || doc.parse_value(text, k).is_ok_and(|b| b == d[k.at..k.at + k.len]), "line {}: the entry has the key {} here, not {text}: a pair's key cannot change (add a pair with new=\"1\" instead)", x.text_pos_at(n.range().start).row, doc.show(k.at, k.ty, k.len, k.extra, None));
     }
     let texts: Vec<(String, roxmltree::Node)> = x
         .descendants()

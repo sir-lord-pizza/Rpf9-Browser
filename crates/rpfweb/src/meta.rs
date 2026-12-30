@@ -176,13 +176,16 @@ fn attr(s: &str) -> String {
 /// `to_xml`, then again with names made from the texts in the file and the folders it is in: a hash value often is
 /// the hash of a path that the same file holds as text.
 pub fn to_xml_local(d: &[u8], virt: u64, dict: &Dict, context: &[&str]) -> Result<String> {
-    let first = to_xml(d, virt, dict)?;
+    // without the long names, because those are no texts of the file itself
+    let first = to_xml(d, virt, &Dict::short(dict.0))?;
     let local = local_names(&first, context);
     if local.is_empty() {
-        return Ok(first);
+        return to_xml(d, virt, dict);
     }
+    let local64: HashMap<u64, &String> = local.values().map(|n| (hash::name64(n), n)).collect();
     let both = |h: u32| (dict.0)(h).or_else(|| local.get(&h).cloned());
-    to_xml(d, virt, &Dict(&both))
+    let both64 = |h: u64| (dict.1)(h).or_else(|| local64.get(&h).map(|n| n.to_string()));
+    to_xml(d, virt, &Dict(&both, &both64))
 }
 
 fn local_names(xml: &str, context: &[&str]) -> HashMap<u32, String> {

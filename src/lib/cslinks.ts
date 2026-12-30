@@ -1,5 +1,5 @@
 import type { Link } from './codelinks';
-import { joaat } from './hash';
+import { joaat, long, name64, type HashKey } from './hash';
 import type { CodePlace } from './types';
 
 const PART = /\w/;
@@ -159,10 +159,19 @@ export function codePlace(text: string, code: CodePlace, what: RegExp): { from: 
 }
 
 // the words in the code that stand for these hashes
-export function wordsOf(text: string, hashes: number[]): string[] {
+export function wordsOf(text: string, hashes: HashKey[]): string[] {
   const out = new Set<string>();
-  for (const m of text.matchAll(/\bHash\("([^"\\\n]+)"\)/g)) if (hashes.includes(joaat(m[1]))) out.add(m[1]);
+  for (const m of text.matchAll(/\bHash(64)?\("([^"\\\n]+)"\)/g)) if (hashes.includes(m[1] ? long(name64(m[2])) : joaat(m[2]))) out.add(m[2]);
   return [...out];
+}
+
+// the decompiler only names hashes of 32 bits, and writes the longer ones as numbers
+export function withLongNames(code: string, names: Map<string, string>): string {
+  return code.replace(/^ *\/\/.*$|"(?:[^"\\\n]|\\.)*"|(?<![\w.])(?:0x([0-9A-F]{9,16})|(-?\d{10,20})(?:UL|L)?)(?![\w.])/gm, (all, hex?: string, number?: string) => {
+    const hash = hex ? BigInt(`0x${hex}`) : number ? BigInt.asUintN(64, BigInt(number)) : null;
+    const name = hash !== null && names.get(long(hash));
+    return name ? `Hash64("${name}")` : all;
+  });
 }
 
 const LONGEST = 60;

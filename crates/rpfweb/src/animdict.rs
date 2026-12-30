@@ -188,7 +188,7 @@ pub(crate) mod tests {
         let dict = read(&d, 0).unwrap();
         assert_eq!((dict.name.as_str(), dict.anims.len()), ("cin@made_up_t01", 1));
         let names = |h: u32| (h == joaat("skel_head")).then(|| "SKEL_Head".to_string());
-        let v: serde_json::Value = serde_json::from_str(&to_json(&d, &[dict], &Dict(&names)).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&to_json(&d, &[dict], &Dict::short(&names)).unwrap()).unwrap();
         let a = &v["dictionaries"][0]["animations"][0];
         assert_eq!((a["name"].as_str(), a["frames"].as_u64()), (Some("pack:/cinematic@made_up@60_0.anim"), Some(5)));
         assert_eq!(a["tracks"][0]["bone"], "SKEL_Head");
@@ -222,7 +222,7 @@ pub(crate) mod tests {
         d[0xB0..0xB8].copy_from_slice(&0x5000_00A0u64.to_le_bytes());
         assert!(read(&d, 0).is_err());
         for n in 0..good.len() {
-            let _ = read(&good[..n], 0).and_then(|x| to_json(&good[..n], &[x], &Dict(&|_| None)));
+            let _ = read(&good[..n], 0).and_then(|x| to_json(&good[..n], &[x], &Dict::short(&|_| None)));
         }
     }
 
@@ -282,7 +282,7 @@ pub(crate) mod tests {
                         bump(format!("{ext}: tracks of kind {kind:08X} format {format}{}", if unset { ", a value not set" } else { "" }), 1);
                     }
                 }
-                let json = to_json(d, &dicts, &Dict(&|_| None))?;
+                let json = to_json(d, &dicts, &Dict::short(&|_| None))?;
                 serde_json::from_str::<serde_json::Value>(&json)?;
                 bump(format!("{ext}: bytes in"), data.len());
                 bump(format!("{ext}: bytes of JSON"), json.len());

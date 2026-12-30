@@ -533,7 +533,7 @@ pub fn scheme_json(d: &[u8], names: &Dict) -> Result<String> {
 mod tests {
     use super::*;
 
-    const NONE: Dict = Dict(&|_| None);
+    const NONE: Dict = Dict::short(&|_| None);
     const V: u64 = 0x5000_0000;
 
     fn put(d: &mut Vec<u8>, o: usize, b: &[u8]) {
@@ -676,7 +676,7 @@ mod tests {
     fn a_scheme_says_what_each_value_is() {
         let d = made_up_scheme();
         assert_eq!(scheme_count(&d).unwrap(), 6);
-        let text = scheme_json(&d, &Dict(&|h| (h == joaat("smile")).then(|| "smile".into()))).unwrap();
+        let text = scheme_json(&d, &Dict::short(&|h| (h == joaat("smile")).then(|| "smile".into()))).unwrap();
         let v: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(v["inputs"], json!([
             { "track": "smile", "kind": "0x364D3BDB", "values": [0, 1] },

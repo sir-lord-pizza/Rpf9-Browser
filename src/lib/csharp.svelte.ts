@@ -1,4 +1,5 @@
 import { app } from './app.svelte';
+import type { HashKey } from './hash';
 import type { CsStats } from './csengine';
 import type { CsList, CsWritten, Gathered } from './csreader';
 import { OWN_NOTES } from './cswords';
@@ -389,7 +390,7 @@ export class CSharp {
       }
       if (app.names.status === 'idle' || app.names.status === 'loading') say('Loading the name lists');
       await app.ensureNames();
-      const list = await s.client.call<number[]>('hashes', { entry: n.disk ? -1 : n.row![0], bytes });
+      const list = await s.client.call<HashKey[]>('hashes', { entry: n.disk ? -1 : n.row![0], bytes });
       const members = await s.client.call<number[]>('members', { index });
       const names = await app.call<Record<string, string>>('hashNames', { list: [...new Set([...list, ...members])] });
       const texts = await gameTexts(list);

@@ -16,10 +16,17 @@
 use anyhow::{bail, Result};
 use std::fmt;
 
-/// Names of 32-bit hashes, for XML: a known name, else `_0x` and the hash.
-pub struct Dict<'a>(pub &'a dyn Fn(u32) -> Option<String>);
+/// Names of 32-bit hashes, for XML: a known name, else `_0x` and the hash. Then names of 64-bit hashes.
+pub struct Dict<'a>(pub &'a dyn Fn(u32) -> Option<String>, pub &'a dyn Fn(u64) -> Option<String>);
 
-impl Dict<'_> {
+impl<'a> Dict<'a> {
+    /// With names for 32-bit hashes only.
+    pub const fn short(names: &'a dyn Fn(u32) -> Option<String>) -> Dict<'a> {
+        Dict(names, &|_| None)
+    }
+    pub fn text64(&self, h: u64) -> String {
+        (self.1)(h).filter(|_| h != 0).unwrap_or_else(|| format!("0x{h:016X}"))
+    }
     fn xml_name(&self, h: u32) -> String {
         (self.0)(h).unwrap_or_else(|| format!("_0x{h:08X}"))
     }

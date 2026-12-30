@@ -1,3 +1,4 @@
+import type { HashKey } from './hash';
 import type { ArchiveInfo, EntryRow, KeyInfo, ScriptFound, ScriptQuery, StoreTexture, TextureInfo } from './types';
 
 interface Exports {
@@ -353,14 +354,14 @@ export class Engine {
     return this.json(this.w.script_shown());
   }
 
-  scriptConstants(i: number): number[] {
+  scriptConstants(i: number): HashKey[] {
     return this.json(this.w.script_constants(i));
   }
 
   // the numbers in a script that can be a hash
-  constantsOf(b: Uint8Array): number[] {
+  constantsOf(b: Uint8Array): HashKey[] {
     const [p, len] = this.put(b);
-    const out = this.json<number[]>(this.w.constants_of(p, len));
+    const out = this.json<HashKey[]>(this.w.constants_of(p, len));
     this.w.dealloc(p, len);
     return out;
   }
@@ -377,7 +378,7 @@ export class Engine {
     return this.json(this.w.texts_of(...this.putText(JSON.stringify(list))));
   }
 
-  hashNames(list: number[]): Record<string, string> {
+  hashNames(list: HashKey[]): Record<string, string> {
     return this.json(this.w.hash_names(...this.putText(JSON.stringify(list))));
   }
 }

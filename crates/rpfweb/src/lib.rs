@@ -39,11 +39,12 @@ mod zasd;
 use anyhow::{Context, Result};
 use rpfscript::{decompile, script};
 use serde_json::{json, Value};
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use vicerpf_core::exe::Exe;
+use vicerpf_core::hash;
 use vicerpf_core::names::Names;
 use vicerpf_core::rpf::{Archive, Entry, Source};
 
@@ -90,6 +91,8 @@ struct State {
     exe_strings: HashMap<u32, String>,
     hash_names: HashMap<u32, String>,
     listed: HashMap<u32, String>,
+    /// The 64-bit hash of every name above with its place there, made when it is needed.
+    by_hash64: OnceCell<Vec<(u64, u32)>>,
     wanted: script::Wanted,
     native_names: HashMap<u32, String>,
     texts: HashMap<u32, String>,
@@ -98,13 +101,27 @@ struct State {
 
 impl Default for State {
     fn default() -> State {
-        State { exe: None, plain: Exe::with_exts(XBOX_EXTS), names: Names::default(), archives: Vec::new(), stores: Vec::new(), videos: Vec::new(), textures: None, exe_strings: HashMap::new(), hash_names: HashMap::new(), listed: HashMap::new(), wanted: Default::default(), native_names: HashMap::new(), texts: HashMap::new(), out: Vec::new() }
+        State { exe: None, plain: Exe::with_exts(XBOX_EXTS), names: Names::default(), archives: Vec::new(), stores: Vec::new(), videos: Vec::new(), textures: None, exe_strings: HashMap::new(), hash_names: HashMap::new(), listed: HashMap::new(), by_hash64: OnceCell::new(), wanted: Default::default(), native_names: HashMap::new(), texts: HashMap::new(), out: Vec::new() }
     }
 }
 
 impl State {
     fn exe(&self) -> &Exe {
         self.exe.as_ref().unwrap_or(&self.plain)
+    }
+    fn name32(&self, h: u32) -> Option<&String> {
+        [&self.exe_strings, &self.hash_names, &self.listed].into_iter().find_map(|m| m.get(&h))
+    }
+    fn name64(&self, h: u64) -> Option<String> {
+        let maps = [&self.exe_strings, &self.hash_names, &self.listed];
+        let all = self.by_hash64.get_or_init(|| {
+            let mut all: Vec<_> = maps.iter().flat_map(|m| m.iter()).map(|(k, n)| (hash::name64(n), *k)).collect();
+            all.sort_unstable();
+            all.dedup_by_key(|x| x.0);
+            all
+        });
+        let listed = all.binary_search_by_key(&h, |x| x.0).ok().and_then(|i| maps.iter().filter_map(|m| m.get(&all[i].1)).find(|n| hash::name64(n) == h));
+        listed.cloned().or_else(|| self.names.get(h).map(str::to_string))
     }
     fn archive(&self, h: u32) -> Result<&Archive> {
         self.archives.get(h as usize).and_then(Option::as_ref).context("this archive is closed")
@@ -189,6 +206,7 @@ pub extern "C" fn load_exe(file: u32, size: f64) -> u32 {
         let exe = Exe::load_with(&|off, len| read(file, off, len)).context("reading the game executable")?;
         let info = keys_info(&exe);
         s.exe = Some(exe);
+        s.by_hash64.take();
         s.exe_strings = meta::exe_strings(&|off, len| read(file, off, len), size as u64);
         Ok(info)
     }))
@@ -206,6 +224,7 @@ pub extern "C" fn field_names_export() -> u32 {
 pub unsafe extern "C" fn field_names_import(p: *const u8, len: u32) -> u32 {
     let text = String::from_utf8_lossy(slice(p, len)).into_owned();
     finish_json(with(|s| {
+        s.by_hash64.take();
         s.exe_strings = meta::split(&text);
         Ok(json!({ "fieldNames": s.exe_strings.len() }))
     }))
@@ -218,17 +237,17 @@ pub extern "C" fn meta_xml(h: u32, i: u32) -> u32 {
         let a = s.archive(h)?;
         let e = a.entries.get(i as usize).context("no such entry")?;
         let d = a.read(s.exe(), e)?;
-        let lookup = |k: u32| s.exe_strings.get(&k).or_else(|| s.hash_names.get(&k)).or_else(|| s.listed.get(&k)).cloned();
-        Ok(meta::to_xml_local(&d, e.virt, &psin::Dict(&lookup), &[&a.label, &display_name(s, e)])?.into_bytes())
+        let lookup = |k: u32| s.name32(k).cloned();
+        Ok(meta::to_xml_local(&d, e.virt, &psin::Dict(&lookup, &|h| s.name64(h)), &[&a.label, &display_name(s, e)])?.into_bytes())
     }))
 }
 
 fn view_of(s: &State, platform: &'static vicerpf_core::platform::Platform, d: &[u8], name: &str, virt: u64, label: &str) -> Result<Vec<u8>> {
-    let lookup = |k: u32| s.exe_strings.get(&k).or_else(|| s.hash_names.get(&k)).or_else(|| s.listed.get(&k)).cloned();
-    let dict = psin::Dict(&lookup);
-    let names64 = |h: u64| s.names.get(h).map(str::to_string);
+    let lookup = |k: u32| s.name32(k).cloned();
+    let names64 = |h: u64| s.name64(h);
+    let dict = psin::Dict(&lookup, &names64);
     let all = || s.names.all().map(str::to_string).collect::<Vec<_>>();
-    let c = view::Ctx { platform, dict: &dict, names64: &names64, all_names: &all, context: vec![label.to_string(), name.to_string()] };
+    let c = view::Ctx { platform, dict: &dict, all_names: &all, context: vec![label.to_string(), name.to_string()] };
     Ok(view::pack(view::parts(&c, d, name, virt)?))
 }
 
@@ -260,8 +279,8 @@ pub unsafe extern "C" fn view_bytes(p: *const u8, len: u32, name: *const u8, nam
 pub unsafe extern "C" fn bytes_xml(p: *const u8, len: u32) -> u32 {
     let d = slice(p, len).to_vec();
     finish(with(|s| {
-        let lookup = |k: u32| s.exe_strings.get(&k).or_else(|| s.hash_names.get(&k)).or_else(|| s.listed.get(&k)).cloned();
-        Ok(meta::to_xml(&d, 0, &psin::Dict(&lookup))?.into_bytes())
+        let lookup = |k: u32| s.name32(k).cloned();
+        Ok(meta::to_xml(&d, 0, &psin::Dict(&lookup, &|h| s.name64(h)))?.into_bytes())
     }))
 }
 
@@ -316,6 +335,7 @@ pub extern "C" fn names_reset() {
         s.names = Names::default();
         s.hash_names = HashMap::new();
         s.listed = HashMap::new();
+        s.by_hash64.take();
     })
 }
 
@@ -327,6 +347,7 @@ pub extern "C" fn names_reset() {
 pub unsafe extern "C" fn load_name_source(p: *const u8, len: u32, format: u32) -> u32 {
     let text = String::from_utf8_lossy(slice(p, len)).into_owned();
     finish_json(with(|s| {
+        s.by_hash64.take();
         let State { names, hash_names, .. } = s;
         let (files, hashes) = meta::load_source(&text, meta::Format::of(format), names, hash_names)?;
         Ok(json!({ "files": files, "hashes": hashes }))
@@ -337,6 +358,7 @@ pub unsafe extern "C" fn load_name_source(p: *const u8, len: u32, format: u32) -
 #[no_mangle]
 pub extern "C" fn names_finish() -> u32 {
     finish_json(with(|s| {
+        s.by_hash64.take();
         s.listed = meta::listed(&s.names);
         Ok(json!({ "names": s.names.len(), "hashes": s.hash_names.len() + s.listed.len() }))
     }))
@@ -941,18 +963,27 @@ pub extern "C" fn script_shown() -> u32 {
     finish_json(package(|pk| Ok(json!(pk.shown_names()))))
 }
 
+/// Hashes for the page: 32-bit ones as numbers, and 64-bit ones as texts, because a number in JSON is not that exact.
+fn hash_list(c: decompile::Constants) -> Value {
+    c.short.into_iter().map(Value::from).chain(c.long.into_iter().map(|h| format!("0x{h:016X}").into())).collect()
+}
+
+fn hash64(text: &str) -> Option<u64> {
+    text.strip_prefix("0x").filter(|h| h.len() == 16).and_then(|h| u64::from_str_radix(h, 16).ok())
+}
+
 /// The numbers in a script that can be a hash, without the package.
 ///
 /// # Safety
 /// `p` must point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn constants_of(p: *const u8, len: u32) -> u32 {
-    finish_json(decompile::constants_of(slice(p, len)).map(|c| json!(c)))
+    finish_json(decompile::constants_of(slice(p, len)).map(hash_list))
 }
 
 #[no_mangle]
 pub extern "C" fn script_constants(i: u32) -> u32 {
-    finish_json(package(|pk| Ok(json!(pk.constants(i as usize)?))))
+    finish_json(package(|pk| Ok(hash_list(pk.constants(i as usize)?))))
 }
 
 /// Program `i` of the package as C-like text. `names` is a JSON object of constant to name, `texts` one of constant to text.
@@ -963,13 +994,16 @@ pub extern "C" fn script_constants(i: u32) -> u32 {
 pub unsafe extern "C" fn script_text(i: u32, names: *const u8, len: u32, texts: *const u8, texts_len: u32) -> u32 {
     let (names, texts) = (slice(names, len), slice(texts, texts_len));
     finish(package(|pk| {
-        let read = |d: &[u8]| if d.is_empty() { Ok(HashMap::new()) } else { serde_json::from_slice(d) };
-        pk.set_consts(decompile::Consts { joaat: read(names)?, labels: read(texts)? });
+        let read = |d: &[u8]| if d.is_empty() { Ok(HashMap::new()) } else { serde_json::from_slice::<HashMap<String, String>>(d) };
+        let short = |all: &HashMap<String, String>| all.iter().filter_map(|(h, n)| Some((h.parse().ok()?, n.clone()))).collect();
+        let names = read(names)?;
+        let murmur64 = names.iter().filter_map(|(h, n)| Some((hash64(h)?, n.clone()))).collect();
+        pk.set_consts(decompile::Consts { joaat: short(&names), murmur64, labels: short(&read(texts)?) });
         Ok(pk.program(i as usize, None)?.into_bytes())
     }))
 }
 
-/// Names for the constants in a JSON list, as a JSON object of constant to name.
+/// Names for the hashes in a JSON list as `hash_list` makes it, as a JSON object of hash to name.
 ///
 /// # Safety
 /// `p` must point to `len` readable bytes.
@@ -977,8 +1011,12 @@ pub unsafe extern "C" fn script_text(i: u32, names: *const u8, len: u32, texts: 
 pub unsafe extern "C" fn hash_names(p: *const u8, len: u32) -> u32 {
     let list = slice(p, len);
     finish_json(with(|s| {
-        let list: Vec<u32> = serde_json::from_slice(list)?;
+        let list: Vec<Value> = serde_json::from_slice(list)?;
         let name = |h: u32| [&s.exe_strings, &s.hash_names, &s.listed].into_iter().filter_map(|m| m.get(&h)).find(|n| decompile::names_constant(h, n));
-        Ok(list.into_iter().filter_map(|h| Some((h.to_string(), json!(name(h)?)))).collect::<serde_json::Map<_, _>>().into())
+        let named = |h: &Value| match h {
+            Value::String(t) => Some((t.clone(), s.name64(hash64(t)?).filter(|n| decompile::is_name(n))?.into())),
+            h => u32::try_from(h.as_u64()?).ok().and_then(|h| Some((h.to_string(), name(h)?.clone().into()))),
+        };
+        Ok(list.iter().filter_map(named).collect::<serde_json::Map<_, _>>().into())
     }))
 }

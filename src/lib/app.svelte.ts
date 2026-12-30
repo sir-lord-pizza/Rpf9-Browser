@@ -1,5 +1,6 @@
 import { download } from './format';
-import { hashText } from './hashtext';
+import { hashText, keysOf } from './hashtext';
+import type { HashKey } from './hash';
 import { loadWorkers, startWorker, wasmModule } from './workers';
 import { isMenu } from './kinds';
 import { Client } from './rpc';
@@ -597,14 +598,14 @@ class App {
     this.file = n;
   }
 
-  async namesOf(hashes: number[]): Promise<string[]> {
+  async namesOf(hashes: HashKey[]): Promise<string[]> {
     return Object.values(await this.call<Record<string, string>>('hashNames', { list: hashes }));
   }
 
   // a hash that has a known name shows as that name, and on another line than the search saw it
   async openSearchResult(n: TreeNode, line: number, column: number, length: number, hash = '', nth = 0, code?: CodePlace) {
     const h = hashText(hash || code?.text || '');
-    const names = h?.size === 4 ? await this.namesOf(h.values.map(Number)) : [];
+    const names = h ? await this.namesOf(keysOf(h)) : [];
     this.show(n);
     this.jumpTo = line > 0 ? { node: n, line, column, length, code, find: hash || code ? { texts: [hash || code!.text, ...names], nth } : undefined } : null;
   }

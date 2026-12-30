@@ -8,7 +8,8 @@ import { Budget } from './budget';
 import { csFunctions } from './csharp';
 import { readable } from './files';
 import { Game } from './game';
-import { joaat, name64 } from '../src/lib/hash';
+import { joaat, long, name64 } from '../src/lib/hash';
+import { hashText, keysOf } from '../src/lib/hashtext';
 import { natives, type Native } from './natives';
 import { functionsOf, Scripts } from './scripts';
 
@@ -159,7 +160,7 @@ tool(
   'Search the code of all scripts',
   'Searches the decompiled code of every script in the game: who calls a native, uses a name or calls a function of another script. Gives the script, the function and the line. When not everything fits in one answer it says how to go on.',
   {
-    query: z.string().min(2).describe('For example SET_ENTITY_COORDS, or joaat("picador")'),
+    query: z.string().min(2).describe('For example SET_ENTITY_COORDS, joaat("weapon_unarmed") or, for a model, murmur64("kamacho")'),
     regex: z.boolean().default(false),
     match_case: z.boolean().default(false),
     from_script: start.describe('Where to go on, as the last answer said'),
@@ -199,17 +200,17 @@ tool(
 tool(
   'look_up_hash',
   'Look up a hash or a name',
-  'Gives the known name of a 32 bit hash (joaat), as hex or as a number like scripts show it. For any other text it gives the hashes that the game uses for it.',
-  { value: z.string().min(1).describe('For example 0x1B7C6163, -1478936411 or picador') },
+  'Gives the known name of a hash, as hex or as a number like scripts show it. That can be a short one of 32 bits (joaat) or a long one of 64 bits (the low half of MurmurHash3 x64 128). For any other text it gives both hashes. Scripts use the long one for models (vehicles, peds and objects), and the short one for weapons and most other things.',
+  { value: z.string().min(1).describe('For example 0x1B7C6163, -1478936411, 0xF57BB1C97ED148F6 or kamacho') },
   async ({ value }) => {
     const v = value.trim();
-    const n = /^0x[0-9a-f]{1,8}$/i.test(v) || /^-?\d{1,10}$/.test(v) ? Number(v) : null;
-    if (n !== null && Math.abs(n) <= 0xffffffff) {
-      const name = game.engine.hashNames([n >>> 0])[n >>> 0];
-      return `0x${(n >>> 0).toString(16).toUpperCase().padStart(8, '0')} (${n | 0}) is ${name ? `the hash of "${name}"` : 'not the hash of a name in the lists'}.`;
+    const hash = hashText(v);
+    if (hash) {
+      const names = game.engine.hashNames(keysOf(hash));
+      return hash.values.map((n, i) => `0x${n.toString(16).toUpperCase().padStart(hash.size * 2, '0')} (${BigInt.asIntN(hash.size * 8, n)}) is ${names[keysOf(hash)[i]] ? `the hash of "${names[keysOf(hash)[i]]}"` : 'not the hash of a name in the lists'}.`).join('\n');
     }
     const h = joaat(v);
-    return `"${v}"\n  joaat: 0x${h.toString(16).toUpperCase().padStart(8, '0')} (${h | 0})\n  file name hash: ${name64(v).toString(16).padStart(16, '0')}`;
+    return `"${v}"\n  joaat (32 bits): 0x${h.toString(16).toUpperCase().padStart(8, '0')} (${h | 0})\n  MurmurHash3 (64 bits): ${long(name64(v))}`;
   },
 );
 

@@ -1,5 +1,6 @@
 import { app } from './app.svelte';
 import { childrenOf, openArchive } from './archives';
+import type { HashKey } from './hash';
 import type { TreeNode } from './tree';
 import { refKey } from './types';
 
@@ -18,7 +19,8 @@ async function find(archive: string, name: string): Promise<TreeNode | null> {
 }
 
 // the English texts that belong to these hashes, from the game files that are open
-export async function gameTexts(list: number[]): Promise<Record<string, string>> {
+export async function gameTexts(hashes: HashKey[]): Promise<Record<string, string>> {
+  const list = hashes.filter((h) => typeof h === 'number');
   if (!list.length) return {};
   for (const [archive, name] of PLACES) {
     try {

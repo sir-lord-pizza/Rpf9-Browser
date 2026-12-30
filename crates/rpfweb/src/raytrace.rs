@@ -303,7 +303,7 @@ pub fn dictionary(d: &[u8]) -> Result<Vec<(u32, u64)>> {
 pub fn dictionary_json(d: &[(u32, u64)], dict: &crate::psin::Dict) -> String {
     let line = |&(hash, name): &(u32, u64)| {
         let drawable = (dict.0)(hash).unwrap_or_else(|| format!("0x{hash:08X}"));
-        format!("    {{\"drawable\": {}, \"trees\": \"{name:016x}\"}}", serde_json::Value::from(drawable))
+        format!("    {{\"drawable\": {}, \"trees\": {}}}", serde_json::Value::from(drawable), serde_json::Value::from(dict.text64(name)))
     };
     format!("{{\n  \"drawables\": [\n{}\n  ]\n}}\n", d.iter().map(line).collect::<Vec<_>>().join(",\n"))
 }
@@ -459,7 +459,7 @@ mod tests {
         let list = dictionary(&d).unwrap();
         assert_eq!(list, [(0x10, 5), (0x20, 6)]);
         let names = |h: u32| (h == 0x10).then(|| "a_door".to_string());
-        let v: serde_json::Value = serde_json::from_str(&dictionary_json(&list, &crate::psin::Dict(&names))).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&dictionary_json(&list, &crate::psin::Dict::short(&names))).unwrap();
         assert_eq!(v["drawables"][0], serde_json::json!({"drawable": "a_door", "trees": "0000000000000005"}));
         assert_eq!(v["drawables"][1]["drawable"], "0x00000020");
         for (o, v) in [(0x28, 3u32), (0x58, 0x30), (0x70, 1), (0x80, 0), (0xB4, 1), (0x68, 0x5000_0070)] {
@@ -507,7 +507,7 @@ mod tests {
         crate::tests::every(&["bdd"], |_, d, virt| {
             ensure!(d.len() == virt, "a physical block");
             let list = dictionary(d)?;
-            serde_json::from_str::<serde_json::Value>(&dictionary_json(&list, &crate::psin::Dict(&|_| None)))?;
+            serde_json::from_str::<serde_json::Value>(&dictionary_json(&list, &crate::psin::Dict::short(&|_| None)))?;
             drawables.fetch_add(list.len() as u64, Relaxed);
             Ok(())
         });

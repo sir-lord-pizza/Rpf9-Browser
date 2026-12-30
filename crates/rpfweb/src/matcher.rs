@@ -628,7 +628,7 @@ mod tests {
 
     #[test]
     fn a_matcher_reads() {
-        let text = to_json(&made_up(false), &Dict(&name), ALL.into_iter()).unwrap();
+        let text = to_json(&made_up(false), &Dict::short(&name), ALL.into_iter()).unwrap();
         for line in [
             r#""name": "pack:/male.motionmatcher""#,
             r#""rows": 6, "numbers": 9, "search": "all rows""#,
@@ -641,7 +641,7 @@ mod tests {
             assert!(text.contains(line), "{line}: {text}");
         }
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["name"], "test_set");
-        let text = to_json(&made_up(true), &Dict(&|_| None), [].into_iter()).unwrap();
+        let text = to_json(&made_up(true), &Dict::short(&|_| None), [].into_iter()).unwrap();
         assert!(text.contains(r#""search": "boxes""#) && text.contains(r#""measured_from": {"line_between": {"SKEL_Pelvis": 0.75, "SKEL_L_Hand": 0.25}}"#), "{text}");
         assert!(text.contains(&format!(r#"{{"dictionary": "0x{:08X}", "clip": "0x{:08X}", "#, joaat_from(DICTIONARY, "move@slow"), joaat("idle"))), "{text}");
         assert_eq!(count(&made_up(true)).unwrap(), 1);
@@ -649,7 +649,7 @@ mod tests {
 
     #[test]
     fn a_pose_set_reads() {
-        let text = poses_json(&made_up_poses(), &Dict(&name), ALL.into_iter()).unwrap();
+        let text = poses_json(&made_up_poses(), &Dict::short(&name), ALL.into_iter()).unwrap();
         let v: Value = serde_json::from_str(&text).unwrap();
         let set = &v["pose_sets"][0];
         assert_eq!((&set["name"], &set["weights"]["SKEL_L_Hand"]), (&"pack:/male.pmdb".into(), &0.5.into()));
@@ -660,7 +660,7 @@ mod tests {
 
     #[test]
     fn a_matcher_file_cut_short() {
-        let all = |d: &[u8]| (to_json(d, &Dict(&name), ALL.into_iter()).is_ok(), poses_json(d, &Dict(&name), ALL.into_iter()).is_ok());
+        let all = |d: &[u8]| (to_json(d, &Dict::short(&name), ALL.into_iter()).is_ok(), poses_json(d, &Dict::short(&name), ALL.into_iter()).is_ok());
         for d in [made_up(false), made_up(true), made_up_poses()] {
             for i in 0..d.len() {
                 for v in [0, 0xFF, d[i] ^ 0x80] {
@@ -679,7 +679,7 @@ mod tests {
     fn game_matchers() {
         crate::tests::every(&["mmd", "pmd"], |name, d, virt| {
             let d = d.get(..virt).context("shorter than its virtual block")?;
-            let dict = Dict(&|_| None);
+            let dict = Dict::short(&|_| None);
             if name.ends_with("pmd") {
                 let v: Value = serde_json::from_str(&poses_json(d, &dict, [].into_iter())?)?;
                 ensure!(v["pose_sets"][0]["poses"].as_array().is_some_and(|l| l.len() == 17) && pose_count(d)? == 17, "other poses");

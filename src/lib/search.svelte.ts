@@ -1,6 +1,6 @@
 import { app } from './app.svelte';
 import { patterns, type Matcher } from './glob';
-import { joaat } from './hash';
+import { joaat, name64 } from './hash';
 import { buildRegex, hashIn } from './match';
 import { nativeNames } from './nativelists';
 import { isScript } from './scripts.svelte';
@@ -171,9 +171,11 @@ class Search {
   private async scriptQuery(q: SearchQuery, needed: boolean): Promise<ScriptQuery> {
     const text = q.text.trim();
     const hash = hashIn(q);
-    const name = /^(?:joaat\(")?([\w@.:-]{3,63})(?:"\))?$/.exec(text)?.[1];
+    const name = /^(?:(?:joaat|murmur64|Hash|Hash64)\(")?([\w@.:-]{3,})(?:"\))?$/.exec(text)?.[1];
+    // scripts have models by the long hash, and most other things by the short one
     const hashes = hash?.size === 4 ? hash.values.map(Number) : name && !hash && !q.regex ? [joaat(name)] : [];
-    const out: ScriptQuery = { hashes, hashes64: hash?.size === 8 ? hash.values.map(String) : [], natives: [], text: q.regex ? '' : q.matchCase ? text : text.toLowerCase(), exact: q.matchCase, table: '' };
+    const hashes64 = hash?.size === 8 ? hash.values.map(String) : name && !hash && !q.regex ? [String(name64(name))] : [];
+    const out: ScriptQuery = { hashes, hashes64, natives: [], text: q.regex ? '' : q.matchCase ? text : text.toLowerCase(), exact: q.matchCase, table: '' };
     if (!needed) return out;
     this.phase = 'Loading the names of natives';
     const all = await nativeNames('c');
