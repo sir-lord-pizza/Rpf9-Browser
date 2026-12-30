@@ -62,7 +62,7 @@ fn every_script_becomes_csharp() {
         for _ in 0..THREADS {
             let work = || while let Some(&(_, at)) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
                 let program = session.program(at).unwrap().program;
-                match std::panic::catch_unwind(|| session.text(at).unwrap()) {
+                match std::panic::catch_unwind(|| session.text(at, &[]).unwrap()) {
                     Ok(Text { code, stats, .. }) => {
                         functions.fetch_add(stats.functions, Ordering::Relaxed);
                         let why = code.lines().filter(|l| l.contains("not lifted: ")).map(|l| format!("{program:08X} {}", l.trim()));
@@ -120,11 +120,13 @@ fn saved_work_gives_the_same_text() {
     assert!((0..smallest.len()).all(|i| smallest.contains(&session.program(i).unwrap().program)) && session.program(smallest.len()).is_none());
     deep(move || {
         session.library(1).unwrap();
-        let before = session.text(closure.index).unwrap();
+        let before = session.text(closure.index, &[]).unwrap();
         let saved = session.save().unwrap();
         session.tables().unwrap();
         session.load(&saved).unwrap();
-        let after = session.text(closure.index).unwrap();
+        let after = session.text(closure.index, &[]).unwrap();
+        assert!(session.modules().unwrap().iter().any(|(_, program)| *program == start));
+        assert!(before.types.values().all(|program| *program != start));
         assert!(before.stats.functions > before.stats.incomplete);
         assert_eq!(before.stats, after.stats);
         assert!(before.code == after.code && before.about == after.about);

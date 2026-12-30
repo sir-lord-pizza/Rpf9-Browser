@@ -941,6 +941,15 @@ pub extern "C" fn script_shown() -> u32 {
     finish_json(package(|pk| Ok(json!(pk.shown_names()))))
 }
 
+/// The numbers in a script that can be a hash, without the package.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn constants_of(p: *const u8, len: u32) -> u32 {
+    finish_json(decompile::constants_of(slice(p, len)).map(|c| json!(c)))
+}
+
 #[no_mangle]
 pub extern "C" fn script_constants(i: u32) -> u32 {
     finish_json(package(|pk| Ok(json!(pk.constants(i as usize)?))))

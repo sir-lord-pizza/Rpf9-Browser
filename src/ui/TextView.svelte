@@ -20,13 +20,23 @@
   import { onDestroy } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { codeBack } from '../lib/codeback.svelte';
-  import { codeLinks, functionPlace, valuePlaces, type Link } from '../lib/codelinks';
+  import * as cLinks from '../lib/codelinks';
+  import { codeLinks, type Link } from '../lib/codelinks';
+  import { csharp as csharpCode } from '../lib/csharp.svelte';
+  import * as csLinks from '../lib/cslinks';
   import { findPanel } from '../lib/findpanel';
+  import { hashPattern, hashText } from '../lib/hashtext';
   import { languageOf } from '../lib/kinds';
+  import { nativeHover } from '../lib/nativehover';
+  import { nativeNames } from '../lib/nativelists';
   import { scripts } from '../lib/scripts.svelte';
   import type { TreeNode } from '../lib/tree';
+  import type { CodeTab } from '../lib/types';
 
-  let { data, node, lang: forced = '', links = false }: { data: Uint8Array; node: TreeNode; lang?: string; links?: boolean } = $props();
+  let { data, node, lang: forced = '', code }: { data: Uint8Array; node: TreeNode; lang?: string; code?: CodeTab } = $props();
+
+  let links = $derived(!!code);
+  let isCs = $derived(code === 'cs');
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
@@ -36,6 +46,7 @@
   let choices = $state.raw<{ x: number; y: number; name: string; from: number; list: { pos: number; line: number; text: string }[] } | null>(null);
   const wrapping = new Compartment();
   const linking = new Compartment();
+  const hovering = new Compartment();
 
   const style = HighlightStyle.define([
     { tag: [t.tagName, t.keyword], color: '#ff79b4' },
@@ -66,6 +77,11 @@
       '.find-status.none': { color: 'var(--red)' },
       '.find-gap': { flex: '1' },
       '.cm-link, .cm-link *': { textDecoration: 'underline', color: 'var(--accent-2) !important', cursor: 'pointer' },
+      '.cm-native': { textDecoration: 'underline wavy #6cb6ff', textDecorationThickness: '1px', textUnderlineOffset: '3px' },
+      '.cm-tooltip': { backgroundColor: 'var(--bg-2)', color: 'var(--fg)', border: '1px solid var(--line-2)', borderRadius: '8px', boxShadow: '0 12px 40px rgba(0, 0, 0, 0.5)' },
+      '.cm-native-box': { padding: '8px 12px', fontSize: '12px', fontFamily: 'var(--font)', lineHeight: '1.6' },
+      '.cm-native-box .row': { display: 'flex', gap: '12px', justifyContent: 'space-between' },
+      '.cm-native-box code': { fontFamily: 'var(--mono)' },
       '.cm-foldGutter span': { color: 'var(--fg-3)' },
       '.cm-cursor': { borderLeftColor: 'var(--accent)' },
     },
@@ -108,17 +124,39 @@
           drawSelection(),
           bracketMatching(),
           highlightSelectionMatches(),
-          search({ top: true, createPanel: findPanel((list) => app.namesOf(list)) }),
+          search({ top: true, createPanel: findPanel(namesOf) }),
           keymap.of([...searchKeymap, ...defaultKeymap]),
           syntaxHighlighting(style),
           theme,
           language(lang),
           wrapping.of(wrap ? EditorView.lineWrapping : []),
           linking.of(linkExtension()),
+          hovering.of([]),
         ],
       }),
     });
     view.contentDOM.tabIndex = 0;
+    if (code) void showNatives(view, code);
+  }
+
+  async function showNatives(to: EditorView, tab: CodeTab) {
+    const names = await nativeNames(tab === 'cs' ? 'cs' : 'c');
+    if (view === to) to.dispatch({ effects: hovering.reconfigure(nativeHover(names)) });
+  }
+
+  async function namesOf(list: number[]): Promise<string[]> {
+    const names = await app.namesOf(list);
+    return isCs && view ? [...new Set([...names, ...csLinks.wordsOf(view.state.doc.toString(), list)])] : names;
+  }
+
+  // everything that the C# code can write for what the search found
+  async function csPattern(texts: string[]): Promise<RegExp> {
+    const h = hashText(texts[0]);
+    if (h?.size === 4) return new RegExp(hashPattern(h, [...texts.slice(1), ...csLinks.wordsOf(view!.state.doc.toString(), h.values.map(Number))]), 'gi');
+    const [space, name] = texts[0].split('::');
+    const row = name ? (await nativeNames('c')).find(space, name) : undefined;
+    const words = row ? [row.name, ...row.all.map((x) => x.name.split('::').pop()!)] : texts;
+    return new RegExp(words.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi');
   }
 
   function decode(): string {
@@ -144,17 +182,31 @@
 
   $effect(() => {
     const j = app.jumpTo;
-    if (!j || j.node !== node || owner !== node || !view || built !== data || j.line < 1) return;
+    if (!j || j.node !== node || owner !== node || !view || built !== data || j.line < 1 || (j.tab && j.tab !== code)) return;
     const { doc } = view.state;
     let line = doc.line(Math.min(j.line, doc.lines));
     let from = Math.min(line.from + j.column - 1, line.to);
     let { length } = j;
     if (j.exact) {
       const x = j.exact;
-      const place = 'pos' in x ? x.pos : 'fn' in x ? functionPlace(doc.toString(), x.fn) : (valuePlaces(doc.toString(), x.value, 0)[0] ?? -1);
-      if (place < 0) app.toast('info', `${'value' in x ? 'This value' : 'This function'} is not in the code of this script.`);
+      const { functionPlace, valuePlaces } = isCs ? csLinks : cLinks;
+      const text = doc.toString();
+      const place = 'pos' in x ? x.pos : 'fn' in x ? functionPlace(text, x.fn) : 'type' in x ? csLinks.typePlace(text, x.type) : (valuePlaces(text, x.value, 0)[0] ?? -1);
+      if (place < 0) app.toast('info', `${'value' in x ? 'This value' : 'type' in x ? 'This type' : 'This function'} is not in the code of this script.`);
       from = Math.min(Math.max(place, 0), doc.length);
       line = doc.lineAt(from);
+    }
+    if (j.find && j.code && isCs) {
+      const { find, code: place } = j;
+      app.jumpTo = null;
+      const at = view;
+      void csPattern(find.texts).then((what) => {
+        if (view !== at) return;
+        const found = csLinks.codePlace(doc.toString(), place, what);
+        if (!found) return app.toast('info', 'This place is not in the C# code of this script.');
+        at.dispatch({ selection: EditorSelection.range(found.from, found.from + found.length), effects: EditorView.scrollIntoView(found.from, { y: 'center' }) });
+      });
+      return;
     }
     if (j.find) {
       let text = doc.toString().toLowerCase();
@@ -196,7 +248,9 @@
   }
 
   function linkExtension(): Extension {
-    return links && linksOn ? codeLinks((name) => scripts.knows(name), follow) : [];
+    if (!links || !linksOn) return [];
+    if (isCs) return codeLinks((line, column) => csLinks.linkAt(line, column, (name) => csharpCode.knows(name), (name) => csharpCode.isType(name)), follow);
+    return codeLinks((line, column) => cLinks.linkAt(line, column, (name) => scripts.knows(name)), follow);
   }
 
   function toggleLinks() {
@@ -208,14 +262,24 @@
 
   function follow(link: Link, pos: number, e: MouseEvent) {
     choices = null;
+    const text = view!.state.doc.toString();
+    if (link.kind === 'type') {
+      const place = csLinks.typePlace(text, link.name);
+      if (place >= 0) return goTo(pos, place);
+      const target = csharpCode.withType(node, link.name);
+      if (!target) return app.toast('info', `The code of ${link.name} is not in this script or in the scripts it uses.`);
+      codeBack.leave(node, pos, code!);
+      return app.openAt(target, { type: link.name }, code);
+    }
     if (link.kind === 'function' || link.script) {
-      const target = link.script ? scripts.named(node, link.script) : node;
+      const target = link.script ? (isCs ? csharpCode : scripts).named(node, link.script) : node;
       if (!target) return app.toast('info', `The script "${link.script}" is not in this archive.`);
-      codeBack.leave(node, pos);
-      return app.openAt(target, link.kind === 'function' ? { fn: link.at } : { value: link.name });
+      if (target === node && link.kind === 'function' && (isCs ? csLinks : cLinks).functionPlace(text, link.at) < 0) return app.toast('info', 'This function is not in the code of this script.');
+      codeBack.leave(node, pos, code!);
+      return app.openAt(target, link.kind === 'function' ? { fn: link.at } : { value: link.name }, code);
     }
     const { doc } = view!.state;
-    const places = valuePlaces(doc.toString(), link.name, pos).filter((x) => x !== link.from);
+    const places = (isCs ? csLinks : cLinks).valuePlaces(text, link.name, pos).filter((x) => x !== link.from);
     if (!places.length) return app.toast('info', `This is the only place that shows where ${link.name} comes from.`);
     if (places.length === 1) return goTo(pos, places[0]);
     const list = places.map((at) => {
@@ -227,8 +291,8 @@
 
   function goTo(from: number, to: number) {
     choices = null;
-    codeBack.leave(node, from);
-    app.openAt(node, { pos: to });
+    codeBack.leave(node, from, code!);
+    app.openAt(node, { pos: to }, code);
   }
 
   function keydown(e: KeyboardEvent) {

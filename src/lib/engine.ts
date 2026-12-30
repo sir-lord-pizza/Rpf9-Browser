@@ -3,6 +3,7 @@ import type { ArchiveInfo, EntryRow, KeyInfo, ScriptFound, ScriptQuery, StoreTex
 interface Exports {
   memory: WebAssembly.Memory;
   alloc(len: number): number;
+  dealloc(p: number, len: number): void;
   out_ptr(): number;
   out_len(): number;
   out_free(): void;
@@ -51,6 +52,7 @@ interface Exports {
   script_names(p: number, len: number): number;
   script_shown(): number;
   script_constants(i: number): number;
+  constants_of(p: number, len: number): number;
   script_text(i: number, names: number, len: number, texts: number, textsLen: number): number;
   load_texts(h: number): number;
   texts_of(p: number, len: number): number;
@@ -353,6 +355,14 @@ export class Engine {
 
   scriptConstants(i: number): number[] {
     return this.json(this.w.script_constants(i));
+  }
+
+  // the numbers in a script that can be a hash
+  constantsOf(b: Uint8Array): number[] {
+    const [p, len] = this.put(b);
+    const out = this.json<number[]>(this.w.constants_of(p, len));
+    this.w.dealloc(p, len);
+    return out;
   }
 
   scriptText(i: number, names: Record<string, string>, texts: Record<string, string> = {}): Uint8Array {

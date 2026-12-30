@@ -10,7 +10,8 @@ interface Exports {
   cs_program(file: bigint, p: number, len: number): number;
   cs_closure(program: number): number;
   cs_tables(): number;
-  cs_text(i: number): number;
+  cs_text(i: number, names: number, namesLen: number): number;
+  cs_links(): number;
   cs_about(): number;
   cs_stats(): number;
 }
@@ -27,6 +28,12 @@ export interface CsStats {
   gotos: number;
   nativeCalls: number;
   nativesNamed: number;
+}
+
+// other scripts and their types, by the name in the code, with the program that has them
+export interface CsLinks {
+  modules: Record<string, number>;
+  types: Record<string, number>;
 }
 
 export interface Closure {
@@ -77,8 +84,8 @@ export class CsEngine {
   }
 
   // file is the hash of the name of the file, or 0
-  addProgram(file: bigint, bytes: Uint8Array): number {
-    return this.json<{ program: number }>(this.with([bytes], (p, len) => this.w.cs_program(file, p, len))).program;
+  addProgram(file: bigint, bytes: Uint8Array): { index: number; program: number } {
+    return this.json(this.with([bytes], (p, len) => this.w.cs_program(file, p, len)));
   }
 
   closure(program: number): Closure {
@@ -89,8 +96,8 @@ export class CsEngine {
     return this.json<{ refused: string[] }>(this.w.cs_tables()).refused;
   }
 
-  text(i: number): { data: Uint8Array; about: string; stats: CsStats } {
-    const data = this.bytes(this.w.cs_text(i));
-    return { data, about: new TextDecoder().decode(this.bytes(this.w.cs_about())), stats: this.json(this.w.cs_stats()) };
+  text(i: number, names: Record<string, string>): { data: Uint8Array; about: string; stats: CsStats; links: CsLinks } {
+    const data = this.bytes(this.with([new TextEncoder().encode(JSON.stringify(names))], (p, len) => this.w.cs_text(i, p, len)));
+    return { data, links: this.json(this.w.cs_links()), about: new TextDecoder().decode(this.bytes(this.w.cs_about())), stats: this.json(this.w.cs_stats()) };
   }
 }

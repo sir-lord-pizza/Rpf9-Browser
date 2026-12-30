@@ -4,7 +4,8 @@ use or_gta6_script::program::Program;
 use or_gta6_script::project::{index, signatures, Project};
 use or_gta6_script::{lift, Context, Options, Pass, Profile, Stats};
 use or_io::gta5::script::natives::NativeDb;
-use std::collections::BTreeSet;
+use or_io::hash::string_hash_str;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::builtins;
 
@@ -46,6 +47,22 @@ pub struct Text {
     /// The long explanation of the words in the code, which OpenRage puts above it.
     pub about: String,
     pub stats: Stats,
+    /// The type names in the code whose type is in another script, with the program of that script.
+    pub types: BTreeMap<String, u32>,
+}
+
+const TEXTS: &str = "hash32\ttext\n";
+
+/// Other names for hashes, as a list that `Names` reads. Where a list already has a name, that one stays: two names for
+/// one hash would leave it without any.
+fn more_names(names: &Names, more: &[(u32, String)]) -> String {
+    let good = |hash: u32, name: &str| !name.contains(['\t', '\n', '\r', '"', '\\']) && string_hash_str(name) == hash && names.text(hash).is_none();
+    let rows = more.iter().filter(|(hash, name)| good(*hash, name)).map(|(hash, name)| format!("0x{hash:08X}\t{name}\n"));
+    rows.fold(TEXTS.to_owned(), |list, row| list + &row)
+}
+
+fn module(names: &Names, program: u32) -> String {
+    names.program(program.into()).map_or(format!("program_{program:08X}"), str::to_owned)
 }
 
 struct Ready {
@@ -268,18 +285,53 @@ impl Session {
         out
     }
 
-    pub fn text(&self, at: usize) -> Result<Text> {
+    /// Every script that is there: how the code of another script writes its name, and its program.
+    pub fn modules(&self) -> Result<Vec<(String, u32)>> {
+        let names = &self.ready()?.names;
+        Ok(self.scripts.iter().map(|s| (module(names, s.program.program), s.program.program)).collect())
+    }
+
+    /// Where the types of other scripts are that `code` names.
+    fn types_in(&self, code: &str, own: usize, names: &Names) -> BTreeMap<String, u32> {
+        let words: HashSet<&str> = code.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').filter(|w| w.starts_with(|c: char| c.is_ascii_uppercase()) || w.starts_with("type_")).collect();
+        let mut out = BTreeMap::new();
+        let others = self.scripts.iter().enumerate().filter(|(i, _)| *i != own).map(|(_, s)| s);
+        for script in std::iter::once(&self.scripts[own]).chain(others) {
+            for ty in &script.program.types {
+                let name = match names.type_name(ty.name) {
+                    Some(name) => name.rsplit(['.', '+']).next().unwrap_or(name).to_owned(),
+                    None => format!("type_{:016X}", ty.name),
+                };
+                if words.contains(name.as_str()) {
+                    out.entry(name).or_insert(script.program.program);
+                }
+            }
+        }
+        out.retain(|_, program| *program != self.scripts[own].program.program);
+        out
+    }
+
+    /// Script `at` as C#. `more` has names for hashes that the lists may not know.
+    pub fn text(&self, at: usize, more: &[(u32, String)]) -> Result<Text> {
         let ready = self.ready()?;
         let script = self.scripts.get(at).context("there is no such script")?;
         let program = lift::read_with(&script.bytes, &ready.index)?;
-        let context = Context::new(&ready.names, &ready.project, self.options);
+        let list = more_names(&ready.names, more);
+        let named = (list.len() > TEXTS.len()).then(|| {
+            let mut names = ready.names.clone();
+            names.read_list("your name lists", &list).ok().map(|_| names)
+        });
+        let names = named.flatten();
+        let names = names.as_ref().unwrap_or(&ready.names);
+        let context = Context::new(names, &ready.project, self.options);
         let out = lift::functions_with(&program, &program.functions, &context, &ready.index);
         let mut files = out.files.into_iter().map(|f| f.text);
         let mut text = files.next().unwrap_or_default();
         files.for_each(|more| text += &more);
         let (about, code) = split_header(&text);
-        let code = self.header(&program, &ready.names, &out.stats) + "\n" + code.trim_start();
-        Ok(Text { code, about: about.to_owned(), stats: out.stats })
+        let types = self.types_in(code, at, names);
+        let code = self.header(&program, names, &out.stats) + "\n" + code.trim_start();
+        Ok(Text { code, about: about.to_owned(), stats: out.stats, types })
     }
 }
 
@@ -302,7 +354,8 @@ mod tests {
         let mut session = Session::default();
         assert!(session.tables().is_err());
         assert!(session.library(1).is_err());
-        assert!(session.text(0).is_err());
+        assert!(session.text(0, &[]).is_err());
+        assert!(session.modules().is_err());
         assert!(session.save().is_err());
     }
 
@@ -311,6 +364,20 @@ mod tests {
         assert_eq!(split_header("// a\n// b\n\nusing System;\n// c\n"), ("// a\n// b\n", "\nusing System;\n// c\n"));
         assert_eq!(split_header("using System;"), ("", "using System;"));
         assert_eq!(split_header("// a"), ("// a", ""));
+    }
+
+    #[test]
+    fn a_name_is_only_used_for_its_own_hash() {
+        let mut names = Names::default();
+        names.read_list("known", &format!("{TEXTS}0x{:08X}\tknown_name\n", string_hash_str("known_name"))).unwrap();
+        let more = |hash: u32, name: &str| more_names(&names, &[(hash, name.to_owned())]);
+        assert_eq!(more(string_hash_str("my_name"), "my_name"), format!("{TEXTS}0x{:08X}\tmy_name\n", string_hash_str("my_name")));
+        assert_eq!(more(5, "my_name"), TEXTS);
+        assert_eq!(more(string_hash_str("known_name"), "known_name"), TEXTS);
+        assert_eq!(more(string_hash_str("a\"b"), "a\"b"), TEXTS);
+        let mut with = names.clone();
+        with.read_list("more", &more(string_hash_str("my_name"), "my_name")).unwrap();
+        assert_eq!(with.text(string_hash_str("my_name")), Some("my_name"));
     }
 
     #[test]

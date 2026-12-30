@@ -70,10 +70,10 @@
     }
   });
 
-  // places from the search and from links are places in the other code
+  // the way back can go to a place in the other tab
   $effect.pre(() => {
     const j = app.jumpTo;
-    if (j?.node === node && (j.code || j.exact) && untrack(() => tab) === 'cs') tab = 'code';
+    if (j?.node === node && j.tab && untrack(() => tab) !== j.tab) pick(j.tab);
   });
 
   onDestroy(() => {
@@ -117,7 +117,7 @@
   {#if tab === 'asm'}
     <TextView data={listing.data} {node} lang="asm" />
   {:else if now}
-    {#key tab}<TextView data={now.data} {node} lang={tab === 'cs' ? 'c#' : 'c'} links={tab === 'code'} />{/key}
+    {#key tab}<TextView data={now.data} {node} lang={tab === 'cs' ? 'c#' : 'c'} code={tab === 'cs' ? 'cs' : 'code'} />{/key}
   {:else if error}
     <div class="blank">
       <Icon name="alert" size={24} />

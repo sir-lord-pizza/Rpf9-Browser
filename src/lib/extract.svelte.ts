@@ -1,5 +1,6 @@
 import { downloadZip } from 'client-zip';
 import { app } from './app.svelte';
+import { CSharp } from './csharp.svelte';
 import { download } from './format';
 import { isScript, Scripts } from './scripts.svelte';
 import { isContainer, type ExtractItem, type ExtractTarget, type TreeNode } from './tree';
@@ -12,7 +13,11 @@ interface Out {
   data: Uint8Array;
 }
 
-export type ExtractWhat = 'all' | 'sounds' | 'converted' | 'scripts';
+export type ExtractWhat = 'all' | 'sounds' | 'converted' | 'scripts' | 'csharp';
+
+// from this number on, it is faster to connect all scripts of an archive once
+const MANY = 12;
+const isCode = (what: ExtractWhat) => what === 'scripts' || what === 'csharp';
 
 const SOUND_EXT: Record<string, string> = { 'audio/ogg': 'opus', 'audio/wav': 'wav' };
 
@@ -30,7 +35,7 @@ class Extract {
   private what: ExtractWhat = 'all';
   private notice = '';
   private cancelled = false;
-  private scripts = $state.raw<Scripts | null>(null);
+  private scripts = $state.raw<Scripts | CSharp | null>(null);
 
   ask(target: ExtractTarget) {
     this.failed = [];
@@ -86,8 +91,8 @@ class Extract {
     this.saved = 0;
     this.notice = '';
     this.what = what;
-    this.scripts = what === 'scripts' ? new Scripts() : null;
-    const kind = what === 'scripts' ? 'script' : 'sound';
+    this.scripts = null;
+    const kind = isCode(what) ? 'script' : 'sound';
     try {
       let dir: FileSystemDirectoryHandle | null = null;
       if (to === 'folder') {
@@ -95,7 +100,9 @@ class Extract {
         dir = await dir.getDirectoryHandle(clean(target.name), { create: true });
       }
       let items = await this.collect(target, unpackNested || what !== 'all');
-      if (what === 'scripts') items = byArchive(items.filter((x) => isScript(x.node)));
+      if (isCode(what)) items = byArchive(items.filter((x) => isScript(x.node)));
+      if (what === 'scripts') this.scripts = new Scripts();
+      if (what === 'csharp') this.scripts = new CSharp(items.length > MANY);
       this.total = items.length;
       if (dir) await this.toFolder(dir, items);
       else await this.toZip(target.name, items);
@@ -128,10 +135,10 @@ class Extract {
     }
   }
 
-  private async code(item: ExtractItem, scripts: Scripts): Promise<Out[]> {
+  private async code(item: ExtractItem, scripts: Scripts | CSharp): Promise<Out[]> {
     const { data, notice } = await scripts.export(item.node);
     this.notice ||= notice;
-    return [{ path: item.path.replace(/\.zscript$/i, '') + '.c', data }];
+    return [{ path: item.path.replace(/\.zscript$/i, '') + (this.what === 'csharp' ? '.cs' : '.c'), data }];
   }
 
   private async outputs(item: ExtractItem, data: Uint8Array): Promise<Out[]> {
@@ -181,7 +188,7 @@ class Extract {
       }
     }
     const blob = await downloadZip(files()).blob();
-    if (!this.cancelled && this.saved) download(`${name}${this.what === 'all' ? '' : this.what === 'scripts' ? '_scripts' : '_sounds'}.zip`, blob, 'application/zip');
+    if (!this.cancelled && this.saved) download(`${name}${this.what === 'all' ? '' : isCode(this.what) ? '_scripts' : '_sounds'}.zip`, blob, 'application/zip');
   }
 
   get step(): string {

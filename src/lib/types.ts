@@ -120,7 +120,10 @@ export interface ScriptFound {
   does: string;
 }
 
-export type ExactPlace = { pos: number } | { fn: number } | { value: string };
+export type ExactPlace = { pos: number } | { fn: number } | { value: string } | { type: string };
+
+// the tab with the code of a script
+export type CodeTab = 'code' | 'cs';
 
 export interface CodePlace {
   at: number;

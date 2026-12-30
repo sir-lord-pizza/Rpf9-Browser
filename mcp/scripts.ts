@@ -7,6 +7,7 @@ import { Archives } from '../src/lib/open';
 import { entryName } from '../src/lib/tree';
 import { refKey, type ArchiveRef } from '../src/lib/types';
 import { breathe, type Budget } from './budget';
+import { CsScripts } from './csharp';
 import { newEngine, type Found, type Game } from './game';
 import { download } from './lists';
 
@@ -36,12 +37,14 @@ export class ScriptSet {
   private texts = new Map<number, Buffer>();
   private errors = new Map<number, string>();
   private ready: Promise<void> | null = null;
+  readonly csharp: CsScripts;
 
   constructor(
     private game: Game,
     private ref: ArchiveRef,
     readonly at: string,
   ) {
+    this.csharp = new CsScripts(game, ref);
     for (const r of game.rows(ref)) if (r[4] === SCRIPT && !r[14]) this.scripts.push({ path: `${at}/${entryName(r)}`, entry: r[0] });
   }
 

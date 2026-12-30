@@ -4,7 +4,10 @@ import { Decoration, EditorView, ViewPlugin, type DecorationSet } from '@codemir
 export type Link =
   | { kind: 'function'; from: number; to: number; script: string; at: number }
   // a local, an argument or a static, which can be one of another script
-  | { kind: 'value'; from: number; to: number; script: string; name: string };
+  | { kind: 'value'; from: number; to: number; script: string; name: string }
+  | { kind: 'type'; from: number; to: number; name: string };
+
+export type Look = (line: string, column: number) => Link | null;
 
 const VALUE = /^(?:arg|local_|static_|t|s)[0-9a-f]+$/;
 const FUNCTION = /^f_([0-9a-f]+)(?:_\w+)?$/;
@@ -92,20 +95,20 @@ const shown = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
-function linkIn(doc: Text, pos: number, isScript: (name: string) => boolean): Link | null {
+function linkIn(doc: Text, pos: number, linkAt: Look): Link | null {
   const line = doc.lineAt(pos);
-  const link = linkAt(line.text, pos - line.from, isScript);
+  const link = linkAt(line.text, pos - line.from);
   return link && { ...link, from: line.from + link.from, to: line.from + link.to };
 }
 
-export function codeLinks(isScript: (name: string) => boolean, open: (link: Link, pos: number, event: MouseEvent) => void): Extension {
+export function codeLinks(linkAt: Look, open: (link: Link, pos: number, event: MouseEvent) => void): Extension {
   const plugin = ViewPlugin.define(
     (view) => {
       let mouse: { x: number; y: number } | null = null;
       let now: Link | null = null;
       const look = (on: boolean) => {
         const pos = on && mouse ? view.posAtCoords(mouse) : null;
-        const link = pos === null ? null : linkIn(view.state.doc, pos, isScript);
+        const link = pos === null ? null : linkIn(view.state.doc, pos, linkAt);
         if (link?.from === now?.from && link?.to === now?.to) return;
         now = link;
         view.dispatch({ effects: setLink.of(link && { from: link.from, to: link.to }) });
@@ -141,7 +144,7 @@ export function codeLinks(isScript: (name: string) => boolean, open: (link: Link
         mousedown(e, view) {
           if (e.button !== 0 || !(e.ctrlKey || e.metaKey)) return false;
           const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
-          const link = pos === null ? null : linkIn(view.state.doc, pos, isScript);
+          const link = pos === null ? null : linkIn(view.state.doc, pos, linkAt);
           if (!link) return false;
           e.preventDefault();
           open(link, pos!, e);

@@ -300,6 +300,15 @@ fn may_be_hash(v: i32) -> bool {
     v.unsigned_abs() >= 0x10000
 }
 
+fn constants(p: &Program) -> BTreeSet<u32> {
+    walk(p, 0, p.size).iter().flatten().filter(|i| i.op == 46 && may_be_hash(i.d(0) as i32)).map(|i| i.d(0)).collect()
+}
+
+/// The numbers in the code of a program that can be a hash.
+pub fn constants_of(d: &[u8]) -> Result<BTreeSet<u32>> {
+    Ok(constants(&Program::new(d)?))
+}
+
 /// Whether `name` can stand for the constant `h`: it reads as a name and has that hash. Name lists also hold other
 /// hashes, and names no one checked.
 pub fn names_constant(h: u32, name: &str) -> bool {
@@ -510,8 +519,7 @@ impl<'a> Package<'a> {
 
     /// The constants of the program of entry `i` that may be the hash of a name.
     pub fn constants(&self, i: usize) -> Result<BTreeSet<u32>> {
-        let p = &self.progs[self.at(i)?];
-        Ok(walk(p, 0, p.size).iter().flatten().filter(|i| i.op == 46 && may_be_hash(i.d(0) as i32)).map(|i| i.d(0)).collect())
+        Ok(constants(&self.progs[self.at(i)?]))
     }
 
     /// Names constants with `c` (see [`konst`]).

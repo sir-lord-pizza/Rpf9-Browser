@@ -6,12 +6,14 @@ use or_gta6_script::{Profile, Stats};
 use serde_json::{json, Value};
 use session::{ListKind, Session, OPENRAGE};
 use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Default)]
 struct State {
     session: Session,
     stats: Stats,
     about: String,
+    types: BTreeMap<String, u32>,
     out: Vec<u8>,
 }
 
@@ -155,13 +157,21 @@ pub unsafe extern "C" fn cs_load(p: *const u8, len: u32) -> u32 {
     finish_json(|s| Ok(json!({ "refused": s.session.load(bytes)? })))
 }
 
-/// Script `i` as C#.
+/// Script `i` as C#. `names` is a JSON object of hash to name, with names that the lists may not have.
+///
+/// # Safety
+/// `names` must point to `len` readable bytes.
 #[no_mangle]
-pub extern "C" fn cs_text(i: u32) -> u32 {
+pub unsafe extern "C" fn cs_text(i: u32, names: *const u8, len: u32) -> u32 {
+    let names = slice(names, len);
     finish(|s| {
-        let text = s.session.text(i as usize)?;
+        let names: HashMap<u32, String> = if names.is_empty() { HashMap::new() } else { serde_json::from_slice(names)? };
+        let mut names: Vec<_> = names.into_iter().collect();
+        names.sort_unstable();
+        let text = s.session.text(i as usize, &names)?;
         s.stats = text.stats;
         s.about = text.about;
+        s.types = text.types;
         Ok(text.code.into_bytes())
     })
 }
@@ -170,6 +180,13 @@ pub extern "C" fn cs_text(i: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn cs_about() -> u32 {
     finish(|s| Ok(s.about.clone().into_bytes()))
+}
+
+/// What the last `cs_text` names in other scripts: `modules` are the scripts themselves, `types` their types. Each has the
+/// program that it is in.
+#[no_mangle]
+pub extern "C" fn cs_links() -> u32 {
+    finish_json(|s| Ok(json!({ "modules": s.session.modules()?.into_iter().collect::<BTreeMap<_, _>>(), "types": s.types })))
 }
 
 /// The numbers of the last `cs_text`.

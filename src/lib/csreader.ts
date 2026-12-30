@@ -1,0 +1,151 @@
+import { ListKind, type CsEngine, type CsStats } from './csengine';
+import { withTexts } from './cslinks';
+import type { Engine } from './engine';
+import type { ScriptNames } from './namesources';
+import { NativeNames, openRageFirst } from './natives';
+
+export interface CsList {
+  label: string;
+  file: string;
+  kind: ScriptNames;
+  bytes: Uint8Array;
+}
+
+export interface CsWritten {
+  data: Uint8Array;
+  about: string;
+  stats: CsStats;
+  // the entry of other scripts, and of the scripts that have a type, by their names in the code
+  modules: [name: string, entry: number][];
+  types: [name: string, entry: number][];
+  memory: number;
+}
+
+// writes the scripts of one archive as C#, or one loose script
+export class CsReader {
+  private hashes: Map<number, string>;
+  // where the list of OpenRage says that a program is, by the hash of its file
+  private hints = new Map<number, string>();
+  // the program of each script that was read, and the other way around
+  private programs = new Map<number, number>();
+  private entries = new Map<number, number>();
+  private kept = new Set<number>();
+  // the place of each program when all scripts were added at once
+  private indexes = new Map<number, number>();
+  private scanned = false;
+
+  constructor(
+    private engine: Engine,
+    private cs: CsEngine,
+    private handle: number,
+    scripts: [entry: number, hash: string][],
+  ) {
+    this.hashes = new Map(scripts);
+  }
+
+  // gives the labels of the lists that could not be read
+  addLists(lists: CsList[]): string[] {
+    const refused = new Set<string>();
+    const natives = new NativeNames();
+    for (const { label, file, kind, bytes } of openRageFirst(lists)) {
+      try {
+        if (kind === 'natives') natives.add(new TextDecoder().decode(bytes), label);
+        else this.cs.addList(kind === 'labels' ? ListKind.Labels : ListKind.Names, file, bytes);
+        if (file === 'names-programs.tsv') {
+          for (const line of new TextDecoder().decode(bytes).split('\n').slice(1)) {
+            const [program, hash] = line.split('\t');
+            if (hash) this.hints.set(parseInt(program, 16), hash.replace(/^0x/, '').toLowerCase());
+          }
+        }
+      } catch {
+        refused.add(label);
+      }
+    }
+    if (natives.text) this.cs.addList(ListKind.Natives, 'the lists of native names', new TextEncoder().encode(natives.text));
+    return [...refused];
+  }
+
+  private read(entry: number): Uint8Array {
+    const b = this.engine.read(this.handle, entry);
+    if (b.length < 20) throw new Error('This script is too short to be one.');
+    const program = new DataView(b.buffer, b.byteOffset).getUint32(16, true);
+    this.programs.set(entry, program);
+    this.entries.set(program, entry);
+    return b;
+  }
+
+  // the list is made for one version of the game, so another version can have a program in another file
+  private find(program: number): Uint8Array | null {
+    let entry = this.entries.get(program);
+    if (entry === undefined) {
+      const hint = this.hints.get(program);
+      const [likely] = [...this.hashes].find(([, hash]) => hash === hint) ?? [];
+      if (likely !== undefined) {
+        const b = this.read(likely);
+        if (this.programs.get(likely) === program) return b;
+      }
+      if (!this.scanned) this.scan();
+      entry = this.entries.get(program);
+    }
+    return entry === undefined ? null : this.read(entry);
+  }
+
+  private scan() {
+    for (const e of this.hashes.keys()) {
+      if (this.programs.has(e)) continue;
+      try {
+        this.read(e);
+      } catch {
+        // a script that can not be read can not be the one either
+      }
+    }
+    this.scanned = true;
+  }
+
+  private add(bytes: Uint8Array, entry: number | undefined) {
+    return this.cs.addProgram(BigInt(`0x${(entry !== undefined && this.hashes.get(entry)) || '0'}`), bytes);
+  }
+
+  // for many scripts it is faster to connect all of them once
+  addOne(entry: number) {
+    const { index, program } = this.add(this.read(entry), entry);
+    this.indexes.set(program, index);
+  }
+
+  // the numbers in a script that can be a hash
+  numbers(entry: number, bytes?: Uint8Array): number[] {
+    return this.engine.constantsOf(bytes ?? this.read(entry));
+  }
+
+  // reads the script and all scripts that it needs
+  gather(entry: number, bytes?: Uint8Array): { index: number; missing: number; ready: boolean } {
+    let program = this.programs.get(entry);
+    const known = program === undefined ? undefined : this.indexes.get(program);
+    if (known !== undefined) return { index: known, missing: 0, ready: true };
+    if (program === undefined || !this.kept.has(program)) ({ program } = this.add(bytes ?? this.read(entry), entry));
+    if (bytes) this.programs.set(entry, program);
+    const absent = new Set<number>();
+    for (;;) {
+      const c = this.cs.closure(program);
+      this.kept = new Set(c.kept);
+      const next = c.missing.filter((p) => !absent.has(p));
+      if (!next.length) return { index: c.index, missing: c.missing.length, ready: c.ready };
+      for (const p of next) {
+        const found = this.find(p);
+        if (found) this.add(found, this.entries.get(p));
+        else absent.add(p);
+      }
+    }
+  }
+
+  connect(): string[] {
+    return this.cs.tables();
+  }
+
+  text(index: number, names: Record<string, string>, texts: Record<string, string> = {}): CsWritten {
+    const { links, ...out } = this.cs.text(index, names);
+    if (Object.keys(texts).length) out.data = new TextEncoder().encode(withTexts(new TextDecoder().decode(out.data), texts));
+    const inArchive = (list: Record<string, number>) => Object.entries(list).flatMap(([name, program]) => (this.entries.has(program) ? [[name, this.entries.get(program)!] as [string, number]] : []));
+    return { ...out, modules: inArchive(links.modules), types: inArchive(links.types), memory: this.cs.memory };
+  }
+}

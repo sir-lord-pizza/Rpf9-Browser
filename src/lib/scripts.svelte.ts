@@ -2,7 +2,6 @@ import { app } from './app.svelte';
 import type { NativesResult, ScriptInfo } from './engine';
 import { gameTexts } from './gametexts';
 import { scriptLists, type ScriptList } from './namesources';
-import { nativeRows } from './natives';
 import { Client, FatalError } from './rpc';
 import { entryName, walk, type TreeNode } from './tree';
 import { refKey, type EntryRow } from './types';
@@ -30,6 +29,16 @@ interface Session {
 
 function entryOf(n: TreeNode): number {
   return n.disk ? -1 : n.row![0];
+}
+
+// another script of the same archive
+export function scriptNode(from: TreeNode, entry: number): TreeNode | null {
+  if (from.disk) return null;
+  let archive = from.parent;
+  while (archive && archive.kind === 'dir') archive = archive.parent;
+  let found: TreeNode | null = null;
+  if (archive) walk(archive, (n) => (found || (n !== archive && n.kind === 'archive') ? false : void (n.row?.[0] === entry && n.kind === 'file' && (found = n))));
+  return found;
 }
 
 export class Scripts {
@@ -74,12 +83,7 @@ export class Scripts {
   // the script with this name in the code of another one
   named(from: TreeNode, name: string): TreeNode | null {
     const entry = this.session?.shown.get(name);
-    if (entry === undefined || from.disk) return null;
-    let archive = from.parent;
-    while (archive && archive.kind === 'dir') archive = archive.parent;
-    let found: TreeNode | null = null;
-    if (archive) walk(archive, (n) => (found || (n !== archive && n.kind === 'archive') ? false : void (n.row?.[0] === entry && n.kind === 'file' && (found = n))));
-    return found;
+    return entry === undefined ? null : scriptNode(from, entry);
   }
 
   knows(name: string): boolean {
@@ -149,20 +153,6 @@ export class Scripts {
     this.say(s, 'Loading the names for scripts');
     s.notice = await this.nameAll(s, await lists, info.called > 0);
     s.done = true;
-  }
-
-  // the names of all natives by address. The first list goes first, except where it only has a made up number
-  async natives(): Promise<Map<number, string>> {
-    const out = new Map<number, string>();
-    for (const x of await this.lists()) {
-      if (!x.bytes || x.kind !== 'natives') continue;
-      for (const { space, name: own, native } of nativeRows(new TextDecoder().decode(x.bytes))) {
-        const at = parseInt(native?.rva ?? '', 16);
-        const name = space ? `${space}::${own}` : own;
-        if (at && (!out.has(at) || out.get(at)!.includes('::_0x'))) out.set(at, name);
-      }
-    }
-    return out;
   }
 
   private lists(): Promise<ScriptList[]> {

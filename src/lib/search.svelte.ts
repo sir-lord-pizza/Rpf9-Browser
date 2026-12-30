@@ -2,7 +2,8 @@ import { app } from './app.svelte';
 import { patterns, type Matcher } from './glob';
 import { joaat } from './hash';
 import { buildRegex, hashIn } from './match';
-import { isScript, scripts } from './scripts.svelte';
+import { nativeNames } from './nativelists';
+import { isScript } from './scripts.svelte';
 import { startWorker, wasmModule } from './workers';
 import { isContainer, pathOf, type ExtractTarget, type TreeNode } from './tree';
 import type { ArchiveRef, ScriptQuery, SearchHit, SearchQuery, SearchTask } from './types';
@@ -175,12 +176,18 @@ class Search {
     const out: ScriptQuery = { hashes, hashes64: hash?.size === 8 ? hash.values.map(String) : [], natives: [], text: q.regex ? '' : q.matchCase ? text : text.toLowerCase(), exact: q.matchCase, table: '' };
     if (!needed) return out;
     this.phase = 'Loading the names of natives';
-    const all = await scripts.natives();
+    const all = await nativeNames('c');
     const re = buildRegex({ ...q, text });
-    for (const [at, n] of all) {
+    const fits = (name: string) => {
       re.lastIndex = 0;
-      if (text.length > 2 && re.test(n)) out.natives.push(at);
-      out.table += `${at.toString(16)}\t${n}\n`;
+      return re.test(name);
+    };
+    for (const n of all.all()) {
+      if (!n.at) continue;
+      const name = n.space ? `${n.space}::${n.name}` : n.name;
+      // the C# code can have the name of another list
+      if (text.length > 2 && (fits(name) || n.all.some((x) => fits(x.name)))) out.natives.push(n.at);
+      out.table += `${n.at.toString(16)}\t${name}\n`;
     }
     this.phase = 'Searching';
     return out;

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { patterns } from '../src/lib/glob';
 import { version } from '../package.json';
 import { Budget } from './budget';
+import { csFunctions } from './csharp';
 import { readable } from './files';
 import { Game } from './game';
 import { joaat, name64 } from '../src/lib/hash';
@@ -26,7 +27,7 @@ const server = new McpServer(
   {
     instructions:
       'Reads the game archives (RPF9) of GTA VI on this computer. It cannot change anything. Paths look like pack/story000/story000_script.rpf/<nested>.rpf/acthub.zscript, and archives act like folders. ' +
-      'Scripts (.zscript) are decompiled to C-like code: use list_functions first, since a whole script can be many megabytes, then read_script for one function. ' +
+      'Scripts (.zscript) are decompiled to C-like code: use list_functions first, since a whole script can be many megabytes, then read_script for one function. Both can also give C#, which is easier to read. ' +
       'Function names are code offsets (f_34ad), the game does not store the real ones. Many native names are guesses of the community, so treat them as hints. ' +
       'The first use of scripts takes up to a minute. When a tool says it is still busy, call it again with the same arguments.',
   },
@@ -100,13 +101,24 @@ tool(
   },
 );
 
-async function script(path: string, budget: Budget): Promise<{ code: string; warnings: string[]; path: string }> {
+async function script(path: string, language: Language, budget: Budget): Promise<{ code: string; warnings: string[]; path: string }> {
   const place = game.find(path);
   if (place.kind !== 'file') throw new Error(`${place.path} is not a script.`);
   const { set, i } = scripts.of(place);
+  if (language === 'csharp') {
+    await budget.wait(set.csharp.start(), 'the C# decompiler and its lists of names are being loaded');
+    return { code: set.csharp.code(place.row[0]), warnings: set.csharp.warnings, path: place.path };
+  }
   await budget.wait(set.start(), 'the scripts of this archive are being read and connected');
   return { code: set.code(i), warnings: set.warnings, path: place.path };
 }
+
+type Language = 'c' | 'csharp';
+const language = z
+  .enum(['c', 'csharp'])
+  .default('c')
+  .describe('c is close to the instructions and the same as what search_scripts searches. csharp is closer to the original code, with classes, types, enums and names for variables');
+const functions = (code: string, language: Language) => (language === 'csharp' ? csFunctions(code) : functionsOf(code));
 
 const scriptPath = z.string().describe('Path of a .zscript file, as find_files gives it');
 
@@ -114,26 +126,27 @@ tool(
   'list_functions',
   'List the functions of a script',
   'Lists the functions of a script (.zscript) with how many lines each has. Functions that start with // could not be decompiled and are a listing of instructions.',
-  { path: scriptPath, offset: start, limit: z.number().int().min(1).max(2000).default(300) },
-  async ({ path, offset, limit }, budget) => {
-    const s = await script(path, budget);
-    const all = functionsOf(s.code);
+  { path: scriptPath, language, offset: start, limit: z.number().int().min(1).max(2000).default(300) },
+  async ({ path, language, offset, limit }, budget) => {
+    const s = await script(path, language, budget);
+    const all = functions(s.code, language);
     const more = offset + limit < all.length ? `\n\n[${all.length} functions, call again with offset ${offset + limit} for more]` : '';
-    return [s.code.slice(0, s.code.indexOf('\n')), ...s.warnings.map((w) => `// ${w}`), ...all.slice(offset, offset + limit).map((f) => `${f.head.replace(/\s*\/\/ \+0x.*/, '')}  [${f.text.split('\n').length} lines]`)].join('\n') + more;
+    return [s.code.slice(0, s.code.indexOf('\n')), ...s.warnings.map((w) => `// ${w}`), ...all.slice(offset, offset + limit).map((f) => `${language === 'csharp' ? `${f.name}: ` : ''}${f.head.replace(/\s*\/\/ (?:\+0x|func_).*/, '')}  [${f.text.split('\n').length} lines]`)].join('\n') + more;
   },
 );
 
 tool(
   'read_script',
   'Read a script as code',
-  'Decompiles a script (.zscript) to C-like code. Give a function name to read only that one, which is best: a whole script can be many megabytes.',
-  { path: scriptPath, function: z.string().optional().describe('For example f_34ad'), offset: start, max_characters: z.number().int().min(100).max(200_000).default(20_000) },
-  async ({ path, function: fn, offset, max_characters }, budget) => {
-    const s = await script(path, budget);
+  'Decompiles a script (.zscript) to C-like code, or to C# with language csharp. Give a function name to read only that one, which is best: a whole script can be many megabytes.',
+  { path: scriptPath, language, function: z.string().optional().describe('For example f_34ad, in both languages. In C# code the same function is func_0034AD'), offset: start, max_characters: z.number().int().min(100).max(200_000).default(20_000) },
+  async ({ path, language, function: fn, offset, max_characters }, budget) => {
+    const s = await script(path, language, budget);
     let text = s.code;
     if (fn) {
-      const at = /^(f_[0-9a-f]+)/i.exec(fn.trim())?.[1].toLowerCase();
-      const found = functionsOf(s.code).find((f) => f.name === fn.trim() || (at && /^f_[0-9a-f]+/.exec(f.name)![0] === at));
+      const place = /^f(?:unc)?_0*([0-9a-f]+)/i.exec(fn.trim())?.[1].toLowerCase();
+      const at = place && `f_${place}`;
+      const found = functions(s.code, language).find((f) => f.name === fn.trim() || (at && /^f_[0-9a-f]+/.exec(f.name)![0] === at));
       if (!found) throw new Error(`${s.path} has no function ${fn}. Use list_functions to see which it has.`);
       text = found.text;
     }

@@ -202,12 +202,13 @@
           <label class="check"><input type="radio" bind:group={what} value="sounds" disabled={extract.running} />Only sound files, as they are (<code>.awc</code>)</label>
           <label class="check"><input type="radio" bind:group={what} value="converted" disabled={extract.running} />Only sound files, converted so normal players can play them</label>
           <label class="check"><input type="radio" bind:group={what} value="scripts" disabled={extract.running} />Only scripts, as readable code (<code>.c</code>)</label>
+          <label class="check"><input type="radio" bind:group={what} value="csharp" disabled={extract.running} />Only scripts, as C# (<code>.cs</code>)</label>
         </div>
         {#if what === 'all'}
           <label class="check"><input type="checkbox" bind:checked={unpack} disabled={extract.running} />Unpack nested archives into folders</label>
           <p class="muted small">When this is off, nested archives are saved as <code>.rpf</code> files.</p>
-        {:else if what === 'scripts'}
-          <p class="muted small">Every folder and nested archive inside is searched for scripts. Each script becomes one <code>.c</code> file. The first script of an archive takes about 10 to 15 seconds. All scripts of the story together are more than 500 MB of text, so save those to a folder if your browser can.</p>
+        {:else if what === 'scripts' || what === 'csharp'}
+          <p class="muted small">Every folder and nested archive inside is searched for scripts. Each script becomes one <code>{what === 'csharp' ? '.cs' : '.c'}</code> file. {what === 'csharp' ? 'All scripts of the story together take about 5 minutes.' : 'The first script of an archive takes about 10 to 15 seconds.'} All scripts of the story together are more than 500 MB of text, so save those to a folder if your browser can.</p>
         {:else}
           <p class="muted small">Every folder and nested archive inside is searched for sound files.{what === 'converted' ? ' A sound file can hold many sounds, so each one becomes a folder with one file for each sound. Most sounds become .opus files. Xbox XMA2 sounds and a few others become .wav files.' : ''}</p>
         {/if}
