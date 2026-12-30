@@ -4,3 +4,13 @@ target/
 src/wasm/*.wasm
 src/wasm/*.wasm.gz
 *.vrpfkey
+
+# notes and plans
+.claude/*
+!.claude/reviews/
+
+# files of the game, and what is made from them
+*.exe
+*.rpf
+*.zscript
+*.log
