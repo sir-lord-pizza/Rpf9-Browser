@@ -1,7 +1,7 @@
 {
   "name": "rpf-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.0.0",
   "type": "module",
   "scripts": {
     "wasm": "cargo build -p rpfweb -p rpfcs --target wasm32-unknown-unknown --release && node scripts/copy-wasm.mjs",

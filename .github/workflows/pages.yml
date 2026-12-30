@@ -28,6 +28,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm version 0.0.${{ github.run_number }} --no-git-tag-version
       - run: npm run build
         env:
           BASE_PATH: ./

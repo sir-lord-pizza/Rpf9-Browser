@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { version } from '../package.json';
   import { app } from './lib/app.svelte';
   import { closeDialog } from './lib/dialogs';
   import { count } from './lib/format';
@@ -183,6 +184,8 @@
       {/if}
     </main>
   {/if}
+
+  <footer inert={!!app.menu}>Version {version}</footer>
 
   {#if dragging}
     <div class="drop"><div><Icon name="upload" size={32} /><b>Drop archives or folders to open them</b><span class="muted">Nothing is uploaded</span></div></div>
@@ -389,6 +392,16 @@
     background: var(--green-bg);
     color: var(--green);
   }
+  footer {
+    flex: none;
+    margin-top: auto;
+    padding: 3px 14px;
+    border-top: 1px solid var(--line);
+    background: var(--bg-1);
+    color: var(--fg-2);
+    font-size: 11px;
+    text-align: right;
+  }
   .fatal {
     margin: 40px auto;
     display: flex;
@@ -427,7 +440,7 @@
   .toasts {
     position: fixed;
     right: 16px;
-    bottom: 16px;
+    bottom: 38px;
     display: flex;
     flex-direction: column;
     gap: 8px;
