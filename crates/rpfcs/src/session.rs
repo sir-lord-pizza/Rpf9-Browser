@@ -4,6 +4,7 @@ use or_gta6_script::program::Program;
 use or_gta6_script::project::{index, signatures, Project};
 use or_gta6_script::{lift, Context, Options, Pass, Profile, Stats};
 use or_io::gta5::script::natives::NativeDb;
+use std::collections::BTreeSet;
 
 use crate::builtins;
 
@@ -31,6 +32,22 @@ struct Script {
     bytes: Vec<u8>,
 }
 
+/// What is still needed for a script, after `Session::closure`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Closure {
+    pub index: usize,
+    /// The programs that were not added.
+    pub missing: Vec<u32>,
+}
+
+pub struct Text {
+    /// The code, under a few lines that say what it is.
+    pub code: String,
+    /// The long explanation of the words in the code, which OpenRage puts above it.
+    pub about: String,
+    pub stats: Stats,
+}
+
 struct Ready {
     names: Names,
     project: Project,
@@ -56,6 +73,11 @@ fn read_script(bytes: &[u8]) -> Result<Program> {
     let mut program = Program::read(bytes)?;
     program.code = Vec::new();
     Ok(program)
+}
+
+fn split_header(text: &str) -> (&str, &str) {
+    let end = text.split_inclusive('\n').take_while(|line| line.starts_with("//")).map(str::len).sum();
+    text.split_at(end)
 }
 
 impl Session {
@@ -100,6 +122,32 @@ impl Session {
                 Ok(self.scripts.len() - 1)
             }
         }
+    }
+
+    /// Lets go of every script that `program` does not need, so that its text does not depend on what was open before.
+    pub fn closure(&mut self, program: u32) -> Result<Closure> {
+        let (mut needed, mut missing, mut todo) = (BTreeSet::new(), BTreeSet::new(), vec![program]);
+        while let Some(next) = todo.pop() {
+            match self.scripts.iter().find(|s| s.program.program == next) {
+                Some(script) if needed.insert(next) => todo.extend(script.program.imports.iter().map(|i| i.program)),
+                Some(_) => {}
+                None => {
+                    missing.insert(next);
+                }
+            }
+        }
+        ensure!(!missing.contains(&program), "program {program:08X} was not added");
+        if needed.len() != self.scripts.len() || !self.scripts.is_sorted_by_key(|s| s.program.program) {
+            self.scripts.retain(|s| needed.contains(&s.program.program));
+            self.scripts.sort_by_key(|s| s.program.program);
+            self.ready = None;
+        }
+        let index = self.scripts.iter().position(|s| s.program.program == program).context("there is no such script")?;
+        Ok(Closure { index, missing: missing.into_iter().collect() })
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.ready.is_some()
     }
 
     pub fn program(&self, at: usize) -> Option<&Program> {
@@ -205,7 +253,22 @@ impl Session {
         Ok(refused)
     }
 
-    pub fn text(&self, at: usize) -> Result<(String, Stats)> {
+    fn header(&self, program: &Program, names: &Names, stats: &Stats) -> String {
+        let name = |program: u32| names.program(program.into()).map_or(format!("0x{program:08X}"), str::to_owned);
+        let failed = match stats.incomplete {
+            0 => String::new(),
+            n => format!(", {n} of them could not be written"),
+        };
+        let mut out = format!("// Script {}, program 0x{:08X}\n", name(program.program), program.program);
+        out += &format!("// {} functions{failed}. Written by the C# decompiler of OpenRage, version {}\n", stats.functions, &OPENRAGE[..8]);
+        let uses: Vec<String> = program.imports.iter().filter(|i| i.program != program.program).map(|i| name(i.program)).collect();
+        if !uses.is_empty() {
+            out += &format!("// Uses {}\n", uses.join(", "));
+        }
+        out
+    }
+
+    pub fn text(&self, at: usize) -> Result<Text> {
         let ready = self.ready()?;
         let script = self.scripts.get(at).context("there is no such script")?;
         let program = lift::read_with(&script.bytes, &ready.index)?;
@@ -214,7 +277,9 @@ impl Session {
         let mut files = out.files.into_iter().map(|f| f.text);
         let mut text = files.next().unwrap_or_default();
         files.for_each(|more| text += &more);
-        Ok((text, out.stats))
+        let (about, code) = split_header(&text);
+        let code = self.header(&program, &ready.names, &out.stats) + "\n" + code.trim_start();
+        Ok(Text { code, about: about.to_owned(), stats: out.stats })
     }
 }
 
@@ -239,6 +304,13 @@ mod tests {
         assert!(session.library(1).is_err());
         assert!(session.text(0).is_err());
         assert!(session.save().is_err());
+    }
+
+    #[test]
+    fn only_the_first_comment_is_the_header() {
+        assert_eq!(split_header("// a\n// b\n\nusing System;\n// c\n"), ("// a\n// b\n", "\nusing System;\n// c\n"));
+        assert_eq!(split_header("using System;"), ("", "using System;"));
+        assert_eq!(split_header("// a"), ("// a", ""));
     }
 
     #[test]

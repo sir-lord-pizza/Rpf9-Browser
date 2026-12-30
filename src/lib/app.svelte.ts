@@ -3,6 +3,7 @@ import { hashText } from './hashtext';
 import { loadWorkers, startWorker, wasmModule } from './workers';
 import { isMenu } from './kinds';
 import { Client } from './rpc';
+import { csharp, stopScripts } from './csharp.svelte';
 import { scripts } from './scripts.svelte';
 import type { VideoInfo } from './engine';
 import { detect, fetchSource, sources, type Format } from './namesources';
@@ -125,7 +126,7 @@ class App {
   async loadExe(file: File) {
     try {
       this.keys = await this.call<KeyInfo>('loadExe', { blob: file });
-      scripts.stop();
+      stopScripts();
       await this.saveKey();
       await storage.setFieldNames(new Uint8Array(await this.call<ArrayBuffer>('exportFieldNames'))).catch(() => undefined);
       this.toast('success', 'Keys loaded from the game executable. They are saved in this browser.');
@@ -139,7 +140,7 @@ class App {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       this.keys = await this.call<KeyInfo>('importKey', { bytes });
-      scripts.stop();
+      stopScripts();
       await storage.setKey(bytes);
       this.toast('success', 'Key file loaded. It is saved in this browser.');
       await this.retryFailed();
@@ -265,7 +266,7 @@ class App {
     }
     this.file = null;
     // only now all names are there, and script names go into the code
-    scripts.stop();
+    stopScripts();
     const top = tops.find((t) => this.isInside(this.dir, t));
     if (top) this.dir = top;
     for (const n of tops) await this.load(n);
@@ -457,6 +458,7 @@ class App {
 
   closeRoot(n: TreeNode) {
     scripts.closed(n);
+    csharp.closed(n);
     walk(n, (c) => {
       if (c.fileId && !c.row && (c.kind === 'archive' || c.kind === 'store')) {
         void this.call('removeFile', { id: c.fileId });

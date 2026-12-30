@@ -80,6 +80,7 @@
       javascript: () => javascript(),
       css: () => css(),
       c: () => StreamLanguage.define(csharp),
+      'c#': () => StreamLanguage.define(csharp),
       actionscript: () => StreamLanguage.define(typescript),
       lua: () => StreamLanguage.define(lua),
       ini: () => StreamLanguage.define(properties),

@@ -11,6 +11,7 @@ use std::cell::RefCell;
 struct State {
     session: Session,
     stats: Stats,
+    about: String,
     out: Vec<u8>,
 }
 
@@ -115,6 +116,17 @@ pub unsafe extern "C" fn cs_program(file: u64, p: *const u8, len: u32) -> u32 {
     })
 }
 
+/// Keeps only the scripts that `program` needs. Says which are left, the new place of `program`, which programs are still
+/// missing, and if `cs_text` can already be used.
+#[no_mangle]
+pub extern "C" fn cs_closure(program: u32) -> u32 {
+    finish_json(|s| {
+        let c = s.session.closure(program)?;
+        let kept: Vec<u32> = (0..).map_while(|i| s.session.program(i)).map(|p| p.program).collect();
+        Ok(json!({ "index": c.index, "kept": kept, "missing": c.missing, "ready": s.session.is_ready() }))
+    })
+}
+
 /// Gets the scripts ready for `cs_text` in the quick way, and says which lists were refused.
 #[no_mangle]
 pub extern "C" fn cs_tables() -> u32 {
@@ -147,10 +159,17 @@ pub unsafe extern "C" fn cs_load(p: *const u8, len: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn cs_text(i: u32) -> u32 {
     finish(|s| {
-        let (text, stats) = s.session.text(i as usize)?;
-        s.stats = stats;
-        Ok(text.into_bytes())
+        let text = s.session.text(i as usize)?;
+        s.stats = text.stats;
+        s.about = text.about;
+        Ok(text.code.into_bytes())
     })
+}
+
+/// The explanation of the words in the last `cs_text`.
+#[no_mangle]
+pub extern "C" fn cs_about() -> u32 {
+    finish(|s| Ok(s.about.clone().into_bytes()))
 }
 
 /// The numbers of the last `cs_text`.

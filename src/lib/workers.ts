@@ -1,10 +1,13 @@
 import wasmUrl from '../wasm/rpfweb.wasm?url';
+import csharpUrl from '../wasm/rpfcs.wasm?url';
 import archive from '../workers/archive.worker.ts?worker&url';
+import csharp from '../workers/csharp.worker.ts?worker&url';
 import script from '../workers/script.worker.ts?worker&url';
 import search from '../workers/search.worker.ts?worker&url';
 
-const urls = { archive, script, search };
+const urls = { archive, csharp, script, search };
 let wasm: Promise<WebAssembly.Module>;
+let csharpWasm: Promise<WebAssembly.Module> | null = null;
 
 // a new version of the website removes the files of the one before, so a page that is open keeps its own
 export async function loadWorkers() {
@@ -19,5 +22,14 @@ export async function loadWorkers() {
 }
 
 export const wasmModule = () => wasm;
+
+// large, and only needed for the C# code
+export function csharpModule(): Promise<WebAssembly.Module> {
+  csharpWasm ??= WebAssembly.compileStreaming(fetch(new URL(csharpUrl, import.meta.url))).catch((e: Error) => {
+    csharpWasm = null;
+    throw new Error(`The C# decompiler could not be loaded. If the website was updated a moment ago, reload the page. (${e.message})`);
+  });
+  return csharpWasm;
+}
 
 export const startWorker = (name: keyof typeof urls) => new Worker(urls[name], { type: 'module' });

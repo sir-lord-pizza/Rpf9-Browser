@@ -54,7 +54,7 @@ export class ScriptSet {
   }
 
   private async prepare() {
-    const lists = BUILTIN.filter((x) => x.kind).flatMap((x) => x.urls.map((url) => ({ x, data: download(url).catch((e: Error) => e) })));
+    const lists = BUILTIN.filter((x) => x.kind === 'natives' || x.kind === 'types').flatMap((x) => x.urls.map((url) => ({ x, data: download(url).catch((e: Error) => e) })));
     const e = await newEngine();
     this.game.loadKeys(e);
     const f = this.game.fileOf(this.ref);

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import type { ViewPart } from '../lib/app.svelte';
+  import { app, type ViewPart } from '../lib/app.svelte';
+  import { csharp } from '../lib/csharp.svelte';
   import { bytes, download } from '../lib/format';
   import { scripts } from '../lib/scripts.svelte';
   import type { TreeNode } from '../lib/tree';
@@ -9,51 +10,84 @@
 
   let { listing, node }: { listing: ViewPart; node: TreeNode } = $props();
 
-  let tab = $state<'code' | 'asm'>(localStorage.getItem('scriptTab') === 'asm' ? 'asm' : 'code');
-  let code = $state.raw<Uint8Array | null>(null);
-  let notice = $state('');
-  let error = $state('');
-  let token = 0;
+  type Tab = 'code' | 'cs' | 'asm';
+  type Written = { data: Uint8Array; notices: string[]; about: string[] };
+  const EXTENSION = { code: 'c', cs: 'cs', asm: 'asm' };
 
-  let shown = $derived(tab === 'code' ? code : listing.data);
+  const saved = localStorage.getItem('scriptTab') as Tab;
+  let tab = $state<Tab>(saved in EXTENSION ? saved : 'code');
+  let done = $state.raw<{ code?: Written; cs?: Written }>({});
+  let errors = $state.raw<{ code?: string; cs?: string }>({});
+  let help = $state(false);
+  const tokens = { code: 0, cs: 0 };
 
-  async function load() {
-    const my = ++token;
-    code = null;
-    error = '';
-    try {
-      const r = await scripts.code(node);
-      if (my !== token || !r) return;
-      notice = r.notice;
-      code = r.data;
-    } catch (e) {
-      if (my === token) error = (e as Error).message;
-    }
+  let now = $derived(tab === 'asm' ? undefined : done[tab]);
+  let error = $derived(tab === 'asm' ? undefined : errors[tab]);
+  let shown = $derived(tab === 'asm' ? listing.data : now?.data);
+  let status = $derived(tab === 'cs' ? csharp.status : scripts.status);
+
+  async function write(t: 'code' | 'cs'): Promise<Written | null> {
+    if (t === 'cs') return csharp.code(node);
+    const r = await scripts.code(node);
+    return r && { data: r.data, notices: r.notice ? [r.notice] : [], about: [] };
   }
 
+  async function load(t: 'code' | 'cs') {
+    const my = ++tokens[t];
+    done = { ...done, [t]: undefined };
+    errors = { ...errors, [t]: undefined };
+    try {
+      const r = await write(t);
+      if (my === tokens[t] && r) done = { ...done, [t]: r };
+    } catch (e) {
+      if (my === tokens[t]) errors = { ...errors, [t]: (e as Error).message };
+    }
+    if (my === tokens[t]) busy[t] = false;
+  }
+
+  const busy = { code: false, cs: false };
+
   $effect(() => {
-    void scripts.version;
-    if (tab === 'code') untrack(() => !code && void load());
+    void [scripts.version, csharp.version];
+    const t = tab;
+    if (t === 'asm') return;
+    untrack(() => {
+      if (done[t] || busy[t]) return;
+      busy[t] = true;
+      void load(t);
+    });
   });
 
-  let seen = scripts.version;
+  const seen = { code: scripts.version, cs: csharp.version };
   $effect.pre(() => {
-    if (scripts.version !== seen) {
-      seen = scripts.version;
-      token++;
-      code = null;
+    const versions = { code: scripts.version, cs: csharp.version };
+    for (const t of ['code', 'cs'] as const) {
+      if (versions[t] === seen[t]) continue;
+      seen[t] = versions[t];
+      tokens[t]++;
+      busy[t] = false;
+      done = { ...untrack(() => done), [t]: undefined };
     }
   });
 
-  onDestroy(() => token++);
+  // places from the search and from links are places in the other code
+  $effect.pre(() => {
+    const j = app.jumpTo;
+    if (j?.node === node && (j.code || j.exact) && untrack(() => tab) === 'cs') tab = 'code';
+  });
 
-  function pick(t: 'code' | 'asm') {
+  onDestroy(() => {
+    tokens.code++;
+    tokens.cs++;
+  });
+
+  function pick(t: Tab) {
     tab = t;
     localStorage.setItem('scriptTab', t);
   }
 
   function save() {
-    if (shown) download(`${node.name.replace(/[\\/:*?"<>|]/g, '_')}.${tab === 'code' ? 'c' : 'asm'}`, shown as BlobPart, 'text/plain');
+    if (shown) download(`${node.name.replace(/[\\/:*?"<>|]/g, '_')}.${EXTENSION[tab]}`, shown as BlobPart, 'text/plain');
   }
 </script>
 
@@ -61,30 +95,43 @@
   <div class="bar">
     <div class="pills">
       <button class:on={tab === 'code'} onclick={() => pick('code')}>Code</button>
+      <button class:on={tab === 'cs'} onclick={() => pick('cs')}>C#</button>
       <button class:on={tab === 'asm'} onclick={() => pick('asm')}>Instructions</button>
     </div>
-    {#if shown}<span class="muted">{bytes(shown.length)}</span>{/if}
+    {#if shown}<span class="muted size">{bytes(shown.length)}</span>{/if}
     <span class="grow"></span>
-    <button class="btn small" onclick={save} disabled={!shown}><Icon name="download" size={13} />Save as .{tab === 'code' ? 'c' : 'asm'}</button>
+    {#if now?.about.length}<button class="btn small" onclick={() => (help = !help)} aria-expanded={help} title="What the words in this code mean"><Icon name="info" size={13} />Explain</button>{/if}
+    <button class="btn small" onclick={save} disabled={!shown}><Icon name="download" size={13} />Save as .{EXTENSION[tab]}</button>
   </div>
-  {#if tab === 'code' && notice && code}
+  {#each now?.notices ?? [] as notice (notice)}
     <div class="notice"><Icon name="alert" size={13} />{notice}</div>
+  {/each}
+  {#if help && now?.about.length}
+    <div class="help">
+      <p>The game does not keep everything of its original code. These are the notes of the decompiler of <a href="https://github.com/ragetools/openrage" target="_blank" rel="noreferrer">OpenRage</a> on how to read this script.</p>
+      <ul>
+        {#each now.about as line, i (i)}<li>{line}</li>{/each}
+      </ul>
+    </div>
   {/if}
   {#if tab === 'asm'}
     <TextView data={listing.data} {node} lang="asm" />
-  {:else if code}
-    <TextView data={code} {node} lang="c" links />
+  {:else if now}
+    {#key tab}<TextView data={now.data} {node} lang={tab === 'cs' ? 'c#' : 'c'} links={tab === 'code'} />{/key}
   {:else if error}
     <div class="blank">
       <Icon name="alert" size={24} />
       <p>{error}</p>
-      <button class="btn" onclick={load}>Try again</button>
+      <button class="btn" onclick={() => tab !== 'asm' && load(tab)}>Try again</button>
     </div>
   {:else}
     <div class="blank muted">
       <Icon name="spinner" size={20} />
-      <p>{scripts.status || 'Reading the script'}</p>
-      <p class="small">The first script of an archive takes longer, because scripts use parts of each other. After that, the other scripts open fast.</p>
+      <p>{status || 'Reading the script'}</p>
+      <p class="small">
+        {#if tab === 'cs'}The first time, the decompiler and its lists of names are downloaded. That is about 12 MB.
+        {:else}The first script of an archive takes longer, because scripts use parts of each other. After that, the other scripts open fast.{/if}
+      </p>
     </div>
   {/if}
 </div>
@@ -106,6 +153,9 @@
   }
   .grow {
     flex: 1;
+  }
+  .size {
+    white-space: nowrap;
   }
   .pills {
     display: flex;
@@ -133,6 +183,27 @@
     background: var(--amber-bg);
     color: var(--amber);
     font-size: 12px;
+  }
+  .help {
+    max-height: 40%;
+    overflow: auto;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-2);
+    color: var(--fg-1);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .help p {
+    margin: 0 0 8px;
+  }
+  .help ul {
+    margin: 0;
+    padding-left: 18px;
+  }
+  .help li {
+    margin-bottom: 4px;
+    overflow-wrap: anywhere;
   }
   .blank {
     flex: 1;

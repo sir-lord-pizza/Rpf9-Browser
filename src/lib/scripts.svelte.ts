@@ -1,7 +1,8 @@
 import { app } from './app.svelte';
 import type { NativesResult, ScriptInfo } from './engine';
 import { gameTexts } from './gametexts';
-import { fetchSource, sources, type ScriptNames } from './namesources';
+import { scriptLists, type ScriptList } from './namesources';
+import { nativeRows } from './natives';
 import { Client, FatalError } from './rpc';
 import { entryName, walk, type TreeNode } from './tree';
 import { refKey, type EntryRow } from './types';
@@ -11,13 +12,6 @@ const SCRIPT = 89;
 
 export function isScript(n: TreeNode): boolean {
   return n.disk ? n.name.toLowerCase().endsWith('.zscript') : n.row?.[4] === SCRIPT && !n.row[14];
-}
-
-interface ScriptList {
-  label: string;
-  kind: ScriptNames;
-  bytes: Uint8Array | null;
-  problem: string;
 }
 
 interface Session {
@@ -36,17 +30,6 @@ interface Session {
 
 function entryOf(n: TreeNode): number {
   return n.disk ? -1 : n.row![0];
-}
-
-// ViceHook has one list with a namespace in each native, OpenRage has a list for each namespace
-function* nativesIn(text: string): Generator<[number, string]> {
-  type Native = { rva?: string; name?: string; namespace?: string };
-  const all = JSON.parse(text) as Record<string, unknown>;
-  const own = all.natives as Record<string, Native> | undefined;
-  const list: [string, Native][] = own
-    ? Object.entries(own).map(([name, n]) => [n.namespace ? `${n.namespace}::${name}` : name, n])
-    : Object.entries(all).flatMap(([space, m]) => (m && typeof m === 'object' ? Object.values(m as Record<string, Native>).map((n): [string, Native] => [`${space}::${n?.name}`, n]) : []));
-  for (const [name, n] of list) if (n?.rva) yield [parseInt(n.rva, 16), name];
 }
 
 export class Scripts {
@@ -173,25 +156,17 @@ export class Scripts {
     const out = new Map<number, string>();
     for (const x of await this.lists()) {
       if (!x.bytes || x.kind !== 'natives') continue;
-      for (const [at, name] of nativesIn(new TextDecoder().decode(x.bytes))) if (!out.has(at) || out.get(at)!.includes('::_0x')) out.set(at, name);
+      for (const { space, name: own, native } of nativeRows(new TextDecoder().decode(x.bytes))) {
+        const at = parseInt(native?.rva ?? '', 16);
+        const name = space ? `${space}::${own}` : own;
+        if (at && (!out.has(at) || out.get(at)!.includes('::_0x'))) out.set(at, name);
+      }
     }
     return out;
   }
 
   private lists(): Promise<ScriptList[]> {
-    return Promise.all(
-      sources
-        .all()
-        .filter((x) => x.kind && sources.enabled(x.id))
-        .flatMap((x) => x.urls.map((url) => ({ label: x.label, kind: x.kind!, url })))
-        .map(async ({ label, kind, url }) => {
-          try {
-            return { label, kind, bytes: await fetchSource(url), problem: '' };
-          } catch (e) {
-            return { label, kind, bytes: null, problem: `could not be downloaded (${(e as Error).message})` };
-          }
-        }),
-    );
+    return scriptLists('natives', 'types');
   }
 
   // what went wrong with the names, for above the code

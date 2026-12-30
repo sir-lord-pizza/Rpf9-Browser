@@ -1,7 +1,6 @@
 //! These read the game: VICERPF_GAME_DIR=... OPENRAGE_LISTS=... cargo test --release -p rpfcs -- --ignored --nocapture
 //! OPENRAGE_LISTS is the folder assets/gta6_script_names of OpenRage, and can be left out.
-use or_gta6_script::program::Program;
-use rpfcs::session::{ListKind, Session};
+use rpfcs::session::{ListKind, Session, Text};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -64,9 +63,9 @@ fn every_script_becomes_csharp() {
             let work = || while let Some(&(_, at)) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
                 let program = session.program(at).unwrap().program;
                 match std::panic::catch_unwind(|| session.text(at).unwrap()) {
-                    Ok((text, stats)) => {
+                    Ok(Text { code, stats, .. }) => {
                         functions.fetch_add(stats.functions, Ordering::Relaxed);
-                        let why = text.lines().filter(|l| l.contains("not lifted: ")).map(|l| format!("{program:08X} {}", l.trim()));
+                        let why = code.lines().filter(|l| l.contains("not lifted: ")).map(|l| format!("{program:08X} {}", l.trim()));
                         failed.lock().unwrap().extend(why.take(stats.incomplete));
                     }
                     Err(_) => crashed.lock().unwrap().push(format!("{program:08X}")),
@@ -86,13 +85,21 @@ fn every_script_becomes_csharp() {
 #[ignore = "reads the game"]
 fn saved_work_gives_the_same_text() {
     let Some(scripts) = scripts() else { return };
-    let programs: HashMap<u32, (Program, &(u64, Vec<u8>))> = scripts.iter().map(|s| (Program::read(&s.1).unwrap(), s)).map(|(p, s)| (p.program, (p, s))).collect();
+    let mut every = Session::default();
+    let programs: HashMap<u32, (Vec<u32>, &(u64, Vec<u8>))> = scripts
+        .iter()
+        .map(|s| {
+            let at = every.add_script(s.0, s.1.clone()).unwrap();
+            let program = every.program(at).unwrap();
+            (program.program, (program.imports.iter().map(|i| i.program).collect(), s))
+        })
+        .collect();
     let closure = |start: u32| {
         let (mut seen, mut todo) = (Vec::new(), vec![start]);
         while let Some(at) = todo.pop() {
             if !seen.contains(&at) && programs.contains_key(&at) {
                 seen.push(at);
-                todo.extend(programs[&at].0.imports.iter().map(|i| i.program));
+                todo.extend(&programs[&at].0);
             }
         }
         seen
@@ -104,17 +111,22 @@ fn saved_work_gives_the_same_text() {
         let (file, bytes) = programs[program].1;
         session.add_script(*file, bytes.clone()).unwrap();
     }
-    println!("{smallest:08X?}");
+    // one that is not needed
+    let (file, bytes) = scripts.iter().find(|s| smallest.iter().all(|p| programs[p].1 != *s)).unwrap();
+    session.add_script(*file, bytes.clone()).unwrap();
+    let start = smallest[0];
+    let closure = session.closure(start).unwrap();
+    assert!(closure.missing.is_empty());
+    assert!((0..smallest.len()).all(|i| smallest.contains(&session.program(i).unwrap().program)) && session.program(smallest.len()).is_none());
     deep(move || {
         session.library(1).unwrap();
-        let before = session.text(0).unwrap();
+        let before = session.text(closure.index).unwrap();
         let saved = session.save().unwrap();
         session.tables().unwrap();
         session.load(&saved).unwrap();
-        let after = session.text(0).unwrap();
-        println!("{:?}", before.1);
-        assert!(before.1.functions > before.1.incomplete);
-        assert_eq!(before.1, after.1);
-        assert!(before.0 == after.0);
+        let after = session.text(closure.index).unwrap();
+        assert!(before.stats.functions > before.stats.incomplete);
+        assert_eq!(before.stats, after.stats);
+        assert!(before.code == after.code && before.about == after.about);
     });
 }

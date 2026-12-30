@@ -8,8 +8,8 @@ export enum Format {
   Auto = 9,
 }
 
-// lists that only the script decompiler uses
-export type ScriptNames = 'natives' | 'types';
+// lists that only the script decompilers use, the last two are only for C#
+export type ScriptNames = 'natives' | 'types' | 'csharp' | 'labels';
 
 export interface NameSource {
   id: string;
@@ -22,9 +22,13 @@ export interface NameSource {
   custom?: boolean;
   unconfirmed?: boolean;
   kind?: ScriptNames;
+  // off until someone turns it on
+  optional?: boolean;
 }
 
 const RAW = 'https://raw.githubusercontent.com';
+// the same version as the decompiler in crates/rpfcs, because it has to be able to read them
+const OPENRAGE = `${RAW}/ragetools/openrage/5f5c0d5dd4e38c6938434a289377b9694ededafc/assets/gta6_script_names`;
 
 export const BUILTIN: NameSource[] = [
   {
@@ -139,11 +143,44 @@ export const BUILTIN: NameSource[] = [
     size: '0.2 MB',
     kind: 'types',
   },
+  {
+    id: 'openrage-csharp',
+    label: 'OpenRage: names for C# code',
+    description: 'Names of scripts, fields and texts, and the place of each native in the game. Without this list, C# code has no names for natives. Only downloaded when you open a script as C#.',
+    homepage: 'https://github.com/ragetools/openrage',
+    urls: ['names-programs', 'names-fields', 'names-text', 'names-text64', 'names-native-hash-slots', 'handlers'].map((x) => `${OPENRAGE}/${x}.tsv`),
+    format: Format.Table,
+    size: '8.4 MB',
+    kind: 'csharp',
+  },
+  {
+    id: 'openrage-labels',
+    label: 'OpenRage: guessed native names',
+    description: 'Guesses of what a native does, for natives that no list has a name for. They start with a _ in C# code. Only downloaded when you open a script as C#.',
+    homepage: 'https://github.com/ragetools/openrage',
+    urls: [`${OPENRAGE}/natives-gta6-labels.tsv`],
+    format: Format.Table,
+    size: '0.2 MB',
+    kind: 'labels',
+    unconfirmed: true,
+    optional: true,
+  },
 ];
 
 export interface CustomFile {
   name: string;
   text: Uint8Array;
+}
+
+const isOptional = (id: string) => BUILTIN.some((x) => x.id === id && x.optional);
+
+// the optional lists that are on, or the other lists that are off
+function changed(optional: boolean): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(optional ? 'nameSourcesOn' : 'nameSourcesOff') ?? '[]') as string[];
+  } catch {
+    return [];
+  }
 }
 
 const CACHE_MS = 60 * 60 * 1000;
@@ -169,22 +206,14 @@ export const sources = {
     localStorage.setItem('nameSourcesCustom', JSON.stringify(this.custom().filter((s) => s.id !== id)));
   },
   enabled(id: string): boolean {
-    try {
-      return (JSON.parse(localStorage.getItem('nameSourcesOff') ?? '[]') as string[]).indexOf(id) < 0;
-    } catch {
-      return true;
-    }
+    const optional = isOptional(id);
+    return changed(optional).includes(id) === optional;
   },
   setEnabled(id: string, on: boolean) {
-    let off: string[] = [];
-    try {
-      off = JSON.parse(localStorage.getItem('nameSourcesOff') ?? '[]');
-    } catch {
-      off = [];
-    }
-    off = off.filter((x) => x !== id);
-    if (!on) off.push(id);
-    localStorage.setItem('nameSourcesOff', JSON.stringify(off));
+    const optional = isOptional(id);
+    const list = changed(optional).filter((x) => x !== id);
+    if (on === optional) list.push(id);
+    localStorage.setItem(optional ? 'nameSourcesOn' : 'nameSourcesOff', JSON.stringify(list));
   },
   files: async () => (await get<CustomFile[]>('customNames')) ?? [],
   setFiles: (list: CustomFile[]) => set('customNames', list),
@@ -205,6 +234,30 @@ export async function fetchSource(url: string): Promise<Uint8Array> {
     if (cached) return cached.data;
     throw e;
   }
+}
+
+export interface ScriptList {
+  label: string;
+  file: string;
+  kind: ScriptNames;
+  bytes: Uint8Array | null;
+  problem: string;
+}
+
+export function scriptLists(...kinds: ScriptNames[]): Promise<ScriptList[]> {
+  return Promise.all(
+    sources
+      .all()
+      .filter((x) => x.kind && kinds.includes(x.kind) && sources.enabled(x.id))
+      .flatMap((x) => x.urls.map((url) => ({ label: x.label, kind: x.kind!, file: url.split('/').pop()!, url })))
+      .map(async ({ url, ...x }) => {
+        try {
+          return { ...x, bytes: await fetchSource(url), problem: '' };
+        } catch (e) {
+          return { ...x, bytes: null, problem: `could not be downloaded (${(e as Error).message})` };
+        }
+      }),
+  );
 }
 
 export function detect(text: Uint8Array): Format[] {

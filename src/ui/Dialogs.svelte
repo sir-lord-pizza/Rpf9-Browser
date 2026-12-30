@@ -4,7 +4,7 @@
   import { canPickFolder, extract, type ExtractWhat } from '../lib/extract.svelte';
   import { count } from '../lib/format';
   import { sources, type NameSource } from '../lib/namesources';
-  import { scripts } from '../lib/scripts.svelte';
+  import { stopScripts } from '../lib/csharp.svelte';
   import Icon from './Icon.svelte';
   import ModelLists from './ModelLists.svelte';
 
@@ -25,7 +25,7 @@
   function toggle(x: NameSource & { on: boolean }) {
     x.on = !x.on;
     sources.setEnabled(x.id, x.on);
-    if (x.kind) scripts.stop();
+    if (x.kind) stopScripts();
     else changed = true;
   }
 
