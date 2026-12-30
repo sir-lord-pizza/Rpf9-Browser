@@ -4,6 +4,7 @@ mod animdict;
 mod audiosettings;
 mod awc;
 mod bink;
+pub mod bounds;
 mod clip;
 mod faceshape;
 mod find;

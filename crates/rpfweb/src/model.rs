@@ -978,7 +978,11 @@ pub fn glb(name: &str, ds: &[Drawable], tex: &mut dyn FnMut(u64) -> Option<Vec<u
         doc["textures"] = Value::Array(textures);
         doc["samplers"] = json!([{ "wrapS": 10497, "wrapT": 10497 }]);
     }
-    let mut js = serde_json::to_vec(&doc)?;
+    pack_glb(&doc, bin)
+}
+
+pub(crate) fn pack_glb(doc: &Value, mut bin: Vec<u8>) -> Result<Vec<u8>> {
+    let mut js = serde_json::to_vec(doc)?;
     while js.len() % 4 != 0 {
         js.push(b' ');
     }

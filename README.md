@@ -21,6 +21,7 @@ Everything happens on your own computer. When you "open" a file, the page reads 
   * Height maps and surface masks become images.
 * Show textures (the images the game paints on 3D models) from `.ztd` files and texture stores. You can zoom, look at single color channels, pick smaller versions (mip levels) and save them as PNG or DDS. A `.ztd` file with more images, such as `blips.ztd`, shows them in a grid with a name filter first. There you can also save all of them, or only the ones that the filter shows, in one zip file.
 * Show 3D models (`.zdr`, `.zft`, `.zdd`) that you can turn and zoom with the mouse. The page puts the textures on the model when it can find them, in the same file or in texture stores (`.ttpf`) that you opened. You can switch the textures, a wireframe (the lines of the model) and a floor grid on or off, and save the model as a `.glb` file that other 3D programs can open.
+* Show collision shapes (`.zbn`) in 3D and as text. These are the invisible shapes that stop you from falling through the floor or walking through a wall. In the 3D view, each color is one kind of material, such as stone or wood. The names of the materials are not known yet, so the text shows them as numbers.
 * Open menus (`.gfx`) in their own window, and browse their scripts, pictures, clips, shapes and fonts. See [Looking inside menus](#looking-inside-menus).
 * Play videos (`.bk2`, the Bink 2 format), with their sound. The page decodes them itself, frame by frame, so no plugin is needed. You can pause, step one frame at a time, jump with the slider, watch in full screen, save a frame as PNG, and save the whole video with its sound as an MP4 file that every video player can open. Keys: Space plays or pauses, comma and period step one frame back or forward, the left and right arrow keys jump one second back or forward, L switches looping on or off, M mutes the sound, and F switches full screen on or off. The volume and mute setting are saved for all videos. Effect videos with a see through layer show over a checkerboard.
 * Go straight to a file or folder: press **Go to** (or Ctrl+G) and paste a path like `levels.rpf/levels/americas/vehicles/vehicles_cars_pickup.rpf/kamacho.zft`. The page opens every archive along the way.
@@ -38,7 +39,7 @@ Everything happens on your own computer. When you "open" a file, the page reads 
 * Save lists of all vehicles, peds, weapons, weapon attachments and objects, with their hash and names. See [Model lists](#model-lists).
 * Check the signature of an archive. A valid signature means the archive is exactly as the game made it.
 * Go back and forward. The back and forward buttons of your browser or your mouse go to the file, folder or search that you had open before. Every text and code view also has its own two arrow buttons, which go to the places where your cursor was. The page remembers the last 100 places for each file, also when you look at other files in between. It forgets them when you reload the page.
-* Remember your choices: which preview tab you like (Preview, Details or Hex), whether long lines wrap, and the size of the panels. They are still there after you reload the page.
+* Remember your choices: which preview tab you like (Preview, Details or Hex), whether long lines wrap, the size of the panels, and the switches of the 3D view (Textures, Wireframe and Grid). They are still there after you reload the page.
 
 ## How to use it
 
@@ -217,7 +218,7 @@ Good to know:
 * "Open folder" works in Chrome, Edge and Firefox. "Save to a folder" only works in Chrome and Edge. Other browsers download a zip file instead, which is kept in memory until it is done. So for very big extractions, use Chrome or Edge.
 * Searching inside the files of a large archive means that every file must be unpacked. This can take from a few seconds to a few minutes. The search uses up to 16 background threads, and never unpacks many big files at the same time, to save memory.
 * With all name lists switched on, the page uses about 450 MB of memory for the names. Switch off the big lists if your computer has little memory.
-* Collision shapes (`.zbn`) have no preview yet. They show their details and hex. Vehicle paint is not shown on 3D models yet.
+* Vehicle paint is not shown on 3D models yet.
 * Very heavy videos, such as the one 4K video in `movies.rpf`, cannot be decoded at full speed in a browser, because the decoder can use only one processor core there. The page then plays them slower, with the sound slowed down to match, and tells you so. The MP4 download of such a video plays at full speed.
 * Making an MP4 needs a browser that can encode video (Chrome, Edge or Firefox).
 * A video is read into memory as a whole before it plays. The biggest videos are about 370 MB. Most long videos have few jump points, so jumping back can take a moment, because the page must decode again from the last jump point.

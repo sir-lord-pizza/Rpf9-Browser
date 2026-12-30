@@ -1,5 +1,5 @@
 use crate::psin::Dict;
-use crate::{animdict, audiosettings, awc, faceshape, framefilter, freespace, fxdb, graph, heightmap, jointlimit, matcher, menu, motion, movenet, particles, raytrace, rig, script, surfacemask, tables, texttable};
+use crate::{animdict, audiosettings, awc, bounds, faceshape, framefilter, freespace, fxdb, graph, heightmap, jointlimit, matcher, menu, motion, movenet, particles, raytrace, rig, script, surfacemask, tables, texttable};
 use anyhow::{Context, Result};
 use serde_json::json;
 use vicerpf_core::platform::Platform;
@@ -106,6 +106,14 @@ pub fn parts(c: &Ctx, data: &[u8], name: &str, virt: u64) -> Result<Vec<Part>> {
         vec![json_part(faceshape::normals_json(&faceshape::read_normals(data, virt as usize)?))]
     } else if is("pt") && has_virt {
         vec![json_part(particles::to_json(data, virt as usize, dict)?)]
+    } else if is("bn") {
+        // an extracted file does not say how big its virtual block is, but that is all of it
+        let b = bounds::read(data, if has_virt { virt as usize } else { data.len() })?;
+        let mut out = vec![json_part(bounds::to_json(&b))];
+        if let Ok(bytes) = bounds::glb(name.rsplit('/').next().unwrap_or(name), &b) {
+            out.insert(0, Part { label: "3D view".into(), kind: "model", lang: "", mime: "model/gltf-binary", bytes });
+        }
+        out
     } else if (is("bdr") || is("bft")) && has_virt {
         vec![json_part(raytrace::to_json(&raytrace::read(data, virt as usize)?))]
     } else if is("bdd") && has_virt {

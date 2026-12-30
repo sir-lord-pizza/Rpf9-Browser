@@ -4,11 +4,12 @@
   import { bytes, download } from '../lib/format';
   import type { TreeNode } from '../lib/tree';
   import Icon from './Icon.svelte';
+  import ModelView from './ModelView.svelte';
   import TextView from './TextView.svelte';
 
   let { parts, node }: { parts: ViewPart[]; node: TreeNode } = $props();
 
-  const EXT: Record<string, string> = { json: 'json', xml: 'xml', asm: 'asm', 'audio/ogg': 'opus', 'audio/wav': 'wav', 'image/png': 'png', 'application/x-shockwave-flash': 'swf' };
+  const EXT: Record<string, string> = { json: 'json', xml: 'xml', asm: 'asm', 'audio/ogg': 'opus', 'audio/wav': 'wav', 'image/png': 'png', 'model/gltf-binary': 'glb', 'application/x-shockwave-flash': 'swf' };
 
   let audio = $derived(parts.filter((p) => p.kind === 'audio'));
   let others = $derived(parts.filter((p) => p.kind !== 'audio'));
@@ -18,9 +19,14 @@
   let urls = new Map<ViewPart, string>();
 
   $effect(() => {
-    void parts;
-    active = 0;
+    const text = parts.findIndex((p) => p.kind === 'text');
+    active = parts.some((p) => p.kind === 'model') && localStorage.getItem('boundsText') === '1' ? Math.max(text, 0) : 0;
   });
+
+  function pick(i: number) {
+    active = i;
+    if (parts.some((p) => p.kind === 'model')) localStorage.setItem('boundsText', groups[i].parts[0].kind === 'text' ? '1' : '0');
+  }
 
   function url(p: ViewPart): string {
     let u = urls.get(p);
@@ -53,7 +59,7 @@
   {#if groups.length > 1}
     <div class="pills">
       {#each groups as g, i (g.label + i)}
-        <button class:on={i === active} onclick={() => (active = i)}>{g.label}</button>
+        <button class:on={i === active} onclick={() => pick(i)}>{g.label}</button>
       {/each}
     </div>
   {/if}
@@ -66,6 +72,8 @@
         <button class="btn small" onclick={() => save(first)}><Icon name="download" size={13} />Save as .{EXT[first.lang] ?? 'txt'}</button>
       </div>
       <TextView data={first.data} {node} part={first.label} lang={first.lang} />
+    {:else if first.kind === 'model'}
+      {#key first}<ModelView {node} bounds={first.data} />{/key}
     {:else if first.kind === 'image'}
       <div class="bar">
         <span class="muted">{first.label}</span>
