@@ -8,7 +8,8 @@ const csp = [
   "img-src 'self' blob: data:",
   "media-src 'self' blob:",
   "worker-src 'self' blob:",
-  "connect-src 'self' https:",
+  // blob: is for the pictures inside a 3D model
+  "connect-src 'self' https: blob:",
   "object-src 'none'",
   "base-uri 'self'",
 ].join('; ');

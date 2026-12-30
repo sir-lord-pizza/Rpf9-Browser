@@ -218,7 +218,7 @@ Good to know:
 * "Open folder" works in Chrome, Edge and Firefox. "Save to a folder" only works in Chrome and Edge. Other browsers download a zip file instead, which is kept in memory until it is done. So for very big extractions, use Chrome or Edge.
 * Searching inside the files of a large archive means that every file must be unpacked. This can take from a few seconds to a few minutes. The search uses up to 16 background threads, and never unpacks many big files at the same time, to save memory.
 * With all name lists switched on, the page uses about 450 MB of memory for the names. Switch off the big lists if your computer has little memory.
-* Vehicle paint is not shown on 3D models yet.
+* Vehicle paint is not shown on 3D models yet. Some ground and wall materials are made of two or four layers. The page only shows one of them.
 * Very heavy videos, such as the one 4K video in `movies.rpf`, cannot be decoded at full speed in a browser, because the decoder can use only one processor core there. The page then plays them slower, with the sound slowed down to match, and tells you so. The MP4 download of such a video plays at full speed.
 * Making an MP4 needs a browser that can encode video (Chrome, Edge or Firefox).
 * A video is read into memory as a whole before it plays. The biggest videos are about 370 MB. Most long videos have few jump points, so jumping back can take a moment, because the page must decode again from the last jump point.

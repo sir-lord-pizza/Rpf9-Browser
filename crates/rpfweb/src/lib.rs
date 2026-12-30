@@ -17,7 +17,7 @@ mod jointlimit;
 mod matcher;
 mod menu;
 mod meta;
-mod model;
+pub mod model;
 mod motion;
 mod movenet;
 mod particles;
@@ -764,7 +764,32 @@ pub extern "C" fn model_glb(h: u32, i: u32) -> u32 {
         for b in ds.iter_mut().flat_map(|d| &mut d.bones).filter(|b| b.name.is_empty()) {
             b.name = s.exe_strings.get(&b.hash).or_else(|| s.hash_names.get(&b.hash)).cloned().unwrap_or_default();
         }
+        if e.virt as usize <= d.len() {
+            for (m, names) in ds.iter_mut().zip(model::shader_names(&d, e.virt as usize).unwrap_or_default()) {
+                m.alpha = names.iter().map(|h| s.name32(*h).map_or_else(Default::default, |n| model::Alpha::of(n))).collect();
+            }
+        }
+        // the clothes of a ped get their colour from the game, so their materials name none
+        if let Some(own) = model::part_albedo(&name, &d) {
+            for m in &mut ds {
+                for (colour, bump) in m.diffuse.iter_mut().zip(&m.bump) {
+                    if bump.is_some() && colour.is_none_or(|h| h == model::NO_TEXTURE) {
+                        *colour = Some(own);
+                    }
+                }
+            }
+        }
         let stores: Vec<&ttpf::Store> = s.stores.iter().flatten().collect();
+        let in_stores = |h: u64| stores.iter().any(|st| st.textures.iter().any(|t| t.hash == h));
+        if e.virt as usize <= d.len() {
+            for (m, layers) in ds.iter_mut().zip(model::more_layers(&d, e.virt as usize).unwrap_or_default()) {
+                for (colour, layers) in m.diffuse.iter_mut().zip(layers) {
+                    if let Some(other) = layers.into_iter().find(|&h| in_stores(h)).filter(|_| colour.is_none_or(|h| !in_stores(h))) {
+                        *colour = Some(other);
+                    }
+                }
+            }
+        }
         let checker = vicerpf_core::hash::name64("givemechecker");
         let mut cache: HashMap<u64, Option<Vec<u8>>> = HashMap::new();
         let mut tex = |hash: u64| -> Option<Vec<u8>> {
@@ -779,9 +804,9 @@ pub extern "C" fn model_glb(h: u32, i: u32) -> u32 {
                 .clone()
         };
         let glb = model::glb(&name, &ds, &mut tex)?;
-        let mut wanted: Vec<u64> = ds.iter().flat_map(|d| d.diffuse.iter().chain(&d.bump)).flatten().copied().collect();
+        // only what a part of the model uses: a file can have materials that nothing is made of
+        let mut wanted: Vec<u64> = cache.keys().copied().collect();
         wanted.sort_unstable();
-        wanted.dedup();
         let textures: Vec<Value> = wanted
             .iter()
             .map(|h| {
