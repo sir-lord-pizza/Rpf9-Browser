@@ -31,7 +31,7 @@ export interface NamesState {
 
 export interface ViewPart {
   label: string;
-  kind: 'text' | 'image' | 'audio' | 'file';
+  kind: 'text' | 'image' | 'audio' | 'model' | 'file';
   lang: string;
   mime: string;
   data: Uint8Array;

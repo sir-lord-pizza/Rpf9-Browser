@@ -31,7 +31,7 @@ const TYPES: Record<string, FileType> = {
   },
   zbn: {
     title: 'Collision bounds',
-    text: 'The invisible shapes that the game uses for physics and collisions, like the floor you walk on and the walls you bump into. They are much simpler than the visible model, because the physics needs to check them very often. The shapes are stored as a tree: a root that holds child shapes, each one a mesh of polygons.',
+    text: 'The invisible shapes that the game uses for physics and collisions, like the floor you walk on and the walls you bump into. They are much simpler than the visible model, because the physics needs to check them very often. One file holds one or more groups. Each group is made of triangles and simple shapes: boxes, spheres, capsules (a tube with round ends) and cylinders. The Preview tab shows them in 3D, and as text.',
   },
   zmt: {
     title: 'Meta data',

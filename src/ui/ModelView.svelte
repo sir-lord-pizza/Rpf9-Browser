@@ -5,13 +5,13 @@
   import type { TreeNode } from '../lib/tree';
   import Icon from './Icon.svelte';
 
-  let { node }: { node: TreeNode } = $props();
+  let { node, bounds }: { node: TreeNode; bounds?: Uint8Array } = $props();
 
   let host: HTMLDivElement;
   let loading = $state(true);
   let error = $state('');
-  let wireframe = $state(false);
-  let grid = $state(true);
+  let wireframe = $state(localStorage.getItem('modelWireframe') === '1');
+  let grid = $state(localStorage.getItem('modelGrid') !== '0');
   let textures = $state(localStorage.getItem('modelTextures') !== '0');
   let wanted = $state.raw<ModelTexture[]>([]);
   let storeCount = $state(0);
@@ -35,7 +35,7 @@
         import('three/examples/jsm/loaders/GLTFLoader.js'),
         import('three/examples/jsm/controls/OrbitControls.js'),
       ]);
-      const result = await app.model(node);
+      const result = bounds ? { glb: bounds.slice().buffer, textures: [], stores: 0 } : await app.model(node);
       glb = result.glb;
       wanted = result.textures;
       storeCount = result.stores;
@@ -162,10 +162,12 @@
 
   $effect(() => {
     const on = wireframe;
+    localStorage.setItem('modelWireframe', on ? '1' : '0');
     api?.setWireframe(on);
   });
   $effect(() => {
     const on = grid;
+    localStorage.setItem('modelGrid', on ? '1' : '0');
     api?.setGrid(on);
   });
   $effect(() => {
@@ -206,11 +208,11 @@
     {#if !loading && !error}
       <span class="badge teal">{count(info.meshes)} {info.meshes === 1 ? 'mesh' : 'meshes'}</span>
       <span class="muted">{count(info.triangles)} triangles</span>
-      <span class="muted">{info.materials} materials, {info.textured} with texture</span>
+      <span class="muted">{info.materials} {info.materials === 1 ? 'material' : 'materials'}{bounds ? '' : `, ${info.textured} with texture`}</span>
       <span class="muted">{info.dims}</span>
     {/if}
     <span class="grow"></span>
-    <label class="check"><input type="checkbox" bind:checked={textures} disabled={loading || !!error || !found} />Textures</label>
+    {#if !bounds}<label class="check"><input type="checkbox" bind:checked={textures} disabled={loading || !!error || !found} />Textures</label>{/if}
     <label class="check"><input type="checkbox" bind:checked={wireframe} disabled={loading || !!error} />Wireframe</label>
     <label class="check"><input type="checkbox" bind:checked={grid} disabled={loading || !!error} />Grid</label>
     <button class="btn ghost small icon" onclick={() => api?.fit()} disabled={!api} title="Reset the view" aria-label="Reset the view"><Icon name="fit" size={14} /></button>
@@ -243,7 +245,7 @@
         <div class="note muted">The game keeps textures in texture stores (.ttpf files) in <code>data/ttdb</code> and <code>pack/*/data/ttdb</code> of the game folder. Open them here, or open the whole game folder, and the model loads again with its textures.</div>
       {/if}
     {/if}
-    <div class="note muted">Drag to turn, right drag to move, scroll to zoom.</div>
+    <div class="note muted">Drag to turn, right drag to move, scroll to zoom.{#if bounds}{' '}Each color is one kind of material, such as stone or wood. The game does not show these shapes, so the colors are made by this page.{/if}</div>
   {/if}
   <input type="file" hidden multiple accept=".ttpf" bind:this={storeInput} onchange={addStores} />
 </div>
