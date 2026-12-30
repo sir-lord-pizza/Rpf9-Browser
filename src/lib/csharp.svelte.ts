@@ -1,6 +1,7 @@
 import { app } from './app.svelte';
 import type { CsStats } from './csengine';
 import type { CsList, CsWritten, Gathered } from './csreader';
+import { OWN_NOTES } from './cswords';
 import { savedWork, sharedKey } from './csshared';
 import { count } from './format';
 import { gameTexts } from './gametexts';
@@ -74,7 +75,7 @@ interface Session {
 function sentences(about: string): string[] {
   const text = about.replace(/^\/\/ ?/gm, '').replace(/\s*\n\s*/g, ' ');
   const at = text.indexOf('words: ');
-  return at < 0 ? [] : text.slice(at + 7).trim().replace(/\.$/, '').split('; ');
+  return at < 0 ? [] : [...OWN_NOTES, ...text.slice(at + 7).trim().replace(/\.$/, '').split('; ')];
 }
 
 export class CSharp {
@@ -389,7 +390,8 @@ export class CSharp {
       if (app.names.status === 'idle' || app.names.status === 'loading') say('Loading the name lists');
       await app.ensureNames();
       const list = await s.client.call<number[]>('hashes', { entry: n.disk ? -1 : n.row![0], bytes });
-      const names = await app.call<Record<string, string>>('hashNames', { list });
+      const members = await s.client.call<number[]>('members', { index });
+      const names = await app.call<Record<string, string>>('hashNames', { list: [...new Set([...list, ...members])] });
       const texts = await gameTexts(list);
       say(s.slow ? 'Writing the code. This is a very large script, so it can take more than a minute' : 'Writing the code');
       const { data, about, stats, memory, modules, types } = await s.client.call<CsWritten>('text', { index, names, texts });

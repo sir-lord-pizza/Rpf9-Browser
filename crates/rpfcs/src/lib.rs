@@ -1,6 +1,7 @@
 pub mod builtins;
 pub mod kept;
 pub mod session;
+pub mod tidy;
 
 use anyhow::{Context, Result};
 use or_gta6_script::{Profile, Stats};
@@ -214,6 +215,12 @@ pub unsafe extern "C" fn cs_text(i: u32, names: *const u8, len: u32) -> u32 {
         s.types = text.types;
         Ok(text.code.into_bytes())
     })
+}
+
+/// The hashes in script `i` that are only in its lists of types, like the members of an enum.
+#[no_mangle]
+pub extern "C" fn cs_members(i: u32) -> u32 {
+    finish_json(|s| Ok(json!(s.session.members(i as usize))))
 }
 
 /// The explanation of the words in the last `cs_text`.

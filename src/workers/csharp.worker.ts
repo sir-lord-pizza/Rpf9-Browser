@@ -31,6 +31,7 @@ serve({
   },
   addOne: ({ entry }: { entry: number }) => reader.addOne(entry),
   hashes: ({ entry, bytes }: { entry: number; bytes?: Uint8Array }) => reader.numbers(entry, bytes),
+  members: ({ index }: { index: number }) => reader.members(index),
   gather: ({ entry, bytes }: { entry: number; bytes?: Uint8Array }) => reader.gather(entry, bytes),
   tables: () => reader.connect(),
   async library() {

@@ -1,7 +1,8 @@
 use anyhow::{bail, ensure, Context as _, Result};
 use or_gta6_script::names::{slots, Names};
 use or_gta6_script::program::Program;
-use or_gta6_script::project::{index, signatures, Project};
+use or_gta6_script::ir::TypeKey;
+use or_gta6_script::project::{index, signatures, Project, TypeFacts};
 use or_gta6_script::{lift, Context, Options, Pass, Profile, Stats};
 use or_io::gta5::script::natives::NativeDb;
 use or_io::hash::string_hash_str;
@@ -9,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::builtins;
 use crate::kept::{self, Kept};
+use crate::tidy;
 
 /// The commit of OpenRage in `Cargo.toml`.
 pub const OPENRAGE: &str = "5f5c0d5dd4e38c6938434a289377b9694ededafc";
@@ -54,6 +56,15 @@ pub struct Text {
 
 /// A script alone is small, so a second reading costs little and gives more types.
 const OWN_READINGS: usize = 2;
+
+// types of .NET that a type can be based on
+const VALUE: u64 = 0x8000_0001;
+const ENUM: u64 = 0x8000_0029;
+const DELEGATE: u64 = 0x8000_0002;
+const MULTICAST: u64 = 0x8000_0003;
+// the compiler made this type
+const MADE: u32 = 0x10_0000;
+const MOST_BASES: usize = 32;
 
 const TEXTS: &str = "hash32\ttext\n";
 
@@ -337,6 +348,55 @@ impl Session {
         Ok(())
     }
 
+    /// Our own word for a type that no list has a name for: what kind of type it is, or the name of what it is based on.
+    fn label(&self, hash: u64, names: &Names, project: &Project) -> Option<String> {
+        if hash >> 32 == 0 {
+            let name = names.type_name(hash).or_else(|| builtins::type_name(hash as u32 & 0x7FFF_FFFF))?;
+            return Some(name.rsplit('.').next().unwrap_or(name).trim_end_matches(|c: char| c == '_' || c.is_ascii_digit()).to_owned());
+        }
+        let key = TypeKey(hash);
+        let facts = project.types.get(&key)?;
+        let kind = |facts: &TypeFacts| {
+            Some(match facts.base.map(|b| b.0) {
+                None => "interface",
+                Some(ENUM) => "enum",
+                Some(VALUE) => "struct",
+                Some(DELEGATE | MULTICAST) => "delegate",
+                _ => return None,
+            })
+        };
+        let is = |name: &str| facts.interfaces.iter().any(|i| i.0 >> 32 == 0 && builtins::type_name(i.0 as u32 & 0x7FFF_FFFF) == Some(name));
+        let made = || if is("IAsyncStateMachine") { "async" } else if is("IEnumerator") { "iterator" } else { "closure" };
+        let mut word = if facts.flags & MADE != 0 { Some(made()) } else { kind(facts) }.map(str::to_owned);
+        let mut at = facts;
+        for _ in 0..MOST_BASES {
+            let Some(base) = at.base.filter(|_| word.is_none()) else { break };
+            if base.0 >> 32 == 0 {
+                break;
+            }
+            if let Some(name) = names.type_name(base.0) {
+                let short = name.split('<').next().unwrap_or(name).rsplit(['.', '+']).next().unwrap_or(name);
+                word = Some(short.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect());
+            }
+            let Some(next) = project.types.get(&base) else { break };
+            at = next;
+        }
+        Some(format!("{}_{hash:016X}", word.filter(|w| !w.is_empty()).unwrap_or("class".into())))
+    }
+
+    /// The short names of the types of the scripts, which the types of .NET must not be mixed up with.
+    fn type_names(&self, names: &Names) -> HashSet<String> {
+        let own = self.scripts.iter().flat_map(|s| &s.program.types).filter(|t| t.name >> 32 != 0);
+        own.filter_map(|t| names.type_name(t.name)).filter(|n| !n.starts_with("System.")).map(|n| n.split('<').next().unwrap_or(n).rsplit(['.', '+']).next().unwrap_or(n).to_owned()).collect()
+    }
+
+    /// The hashes of the members of enums, which are not in the code itself.
+    pub fn members(&self, at: usize) -> Vec<u32> {
+        let types = self.scripts.get(at).into_iter().flat_map(|s| &s.program.types);
+        let all: BTreeSet<u32> = types.flat_map(|t| t.constants.iter().filter_map(|c| u32::try_from(*c).ok()).chain(t.constant_names.iter().copied())).filter(|h| *h > 0xFFFF).collect();
+        all.into_iter().collect()
+    }
+
     fn header(&self, program: &Program, names: &Names, stats: &Stats) -> String {
         let name = |program: u32| names.program(program.into()).map_or(format!("0x{program:08X}"), str::to_owned);
         let failed = match stats.incomplete {
@@ -380,6 +440,19 @@ impl Session {
 
     /// Script `at` as C#. `more` has names for hashes that the lists may not know.
     pub fn text(&self, at: usize, more: &[(u32, String)]) -> Result<Text> {
+        self.tidied(self.written(at, more)?)
+    }
+
+    /// The same text in a form that is easier to read.
+    pub fn tidied(&self, text: Text) -> Result<Text> {
+        let Ready { names, project, .. } = self.ready()?;
+        let label = |hash: u64| self.label(hash, names, project);
+        let types = text.types.into_iter().map(|(name, program)| (tidy::relabel(&name, &label), program)).collect();
+        Ok(Text { code: tidy::tidy(&text.code, &label, &self.type_names(names)), types, ..text })
+    }
+
+    /// The text as the decompiler of OpenRage writes it.
+    pub fn written(&self, at: usize, more: &[(u32, String)]) -> Result<Text> {
         let ready = self.ready()?;
         let script = self.scripts.get(at).context("there is no such script")?;
         let program = lift::read_with(&script.bytes, &ready.index)?;

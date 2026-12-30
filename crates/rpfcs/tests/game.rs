@@ -43,6 +43,22 @@ fn session() -> Session {
     session
 }
 
+/// How often the places of functions, hashes and natives are in the text, outside of the lines that are left out on purpose.
+fn facts(text: &str) -> BTreeMap<&str, usize> {
+    let mut out = BTreeMap::new();
+    for line in text.lines().filter(|l| !l.contains("throw null")) {
+        let mut before = "";
+        for word in line.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+            let native = before.ends_with('.') && word.len() > 5 && word.contains('_') && !word.contains(|c: char| c.is_ascii_lowercase());
+            if native || word.starts_with("func_") || (word.len() == 10 && word.starts_with("0x")) {
+                *out.entry(word).or_default() += 1;
+            }
+            before = &line[..(word.as_ptr() as usize - line.as_ptr() as usize + word.len() + 1).min(line.len())];
+        }
+    }
+    out
+}
+
 fn deep<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|s| std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, work).unwrap().join().unwrap())
 }
@@ -63,8 +79,14 @@ fn every_script_becomes_csharp() {
         for _ in 0..THREADS {
             let work = || while let Some(&(_, at)) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
                 let program = session.program(at).unwrap().program;
-                match std::panic::catch_unwind(|| session.text(at, &[]).unwrap()) {
-                    Ok(Text { code, stats, .. }) => {
+                match std::panic::catch_unwind(|| {
+                    let raw = session.written(at, &[]).unwrap();
+                    let code = raw.code.clone();
+                    (code, session.tidied(raw).unwrap())
+                }) {
+                    Ok((raw, Text { code, stats, .. })) => {
+                        assert!(facts(&raw) == facts(&code), "{program:08X}");
+                        assert_eq!(code.matches('{').count(), code.matches('}').count(), "{program:08X}");
                         functions.fetch_add(stats.functions, Ordering::Relaxed);
                         let why = code.lines().filter(|l| l.contains("not lifted: ")).map(|l| format!("{program:08X} {}", l.trim()));
                         failed.lock().unwrap().extend(why.take(stats.incomplete));

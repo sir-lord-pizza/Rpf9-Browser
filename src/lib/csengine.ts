@@ -18,6 +18,7 @@ interface Exports {
   cs_imports(p: number, len: number): number;
   cs_shared(p: number, len: number): number;
   cs_text(i: number, names: number, namesLen: number): number;
+  cs_members(i: number): number;
   cs_links(): number;
   cs_about(): number;
   cs_stats(): number;
@@ -138,6 +139,11 @@ export class CsEngine {
 
   better(): string[] {
     return this.json<{ refused: string[] }>(this.w.cs_better()).refused;
+  }
+
+  // hashes that are not in the code, like the members of an enum
+  members(i: number): number[] {
+    return this.json(this.w.cs_members(i));
   }
 
   text(i: number, names: Record<string, string>): { data: Uint8Array; about: string; stats: CsStats; links: CsLinks } {

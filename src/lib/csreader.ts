@@ -124,6 +124,10 @@ export class CsReader {
     return this.engine.constantsOf(bytes ?? this.read(entry));
   }
 
+  members(index: number): number[] {
+    return this.cs.members(index);
+  }
+
   // reads the script and all scripts that it needs
   gather(entry: number, bytes?: Uint8Array): Gathered {
     let program = this.programs.get(entry);

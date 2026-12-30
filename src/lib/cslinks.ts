@@ -3,14 +3,15 @@ import { joaat } from './hash';
 import type { CodePlace } from './types';
 
 const PART = /\w/;
-const TYPE = /^type_[0-9A-F]{16}$/;
+// a word for the kind of type, and the hash of its name
+const TYPE = /^[A-Za-z]\w*_[0-9A-F]{16}$/;
 const CELL = /^(?:Global|Static)_[0-9A-F]+$/;
 const LOCAL = /^[a-z_]\w*$/;
 const KEYWORDS = new Set(
   'abstract as async await base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long nameof namespace new null object operator out override params partial private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using var virtual void volatile when where while yield get set value add remove'.split(' '),
 );
 // the start of a method, also of one that belongs to an interface and has no other words in front
-const HEAD = /^( {4,})(?:(?:internal|public|private|protected)\b[^;=]*\(|(?!else|return|await|new|case|throw|goto|yield)\w[\w<>\[\],*]* (?!inlined_)[\w.<>]+\([^;]*\)(?: \/\/.*)?$)/;
+const HEAD = /^( {4,})(?:(?:internal|public|private|protected|static|async)\b[^;=]*\(|(?!else|return|await|new|case|throw|goto|yield)\w[\w<>\[\],*]* (?!inlined_)[\w.<>]+\([^;]*\)(?: \/\/.*)?$)/;
 
 export const functionName = (at: number) => `func_${at.toString(16).toUpperCase().padStart(6, '0')}`;
 
@@ -61,7 +62,7 @@ function* wordPlaces(text: string, word: string): Generator<number> {
   }
 }
 
-const isDeclared = (line: string, column: number, name: string) => /^ +(?:internal|public|private|protected) [^(=]*$/.test(line.slice(0, column)) && line[column + name.length] === '(';
+const isDeclared = (line: string, column: number, name: string) => /^ +(?!return |await |else |throw |new |yield |case )[\w.<>[\], ]+ $/.test(line.slice(0, column)) && line[column + name.length] === '(';
 const isNoted = (line: string, column: number) => line.slice(0, column).endsWith('// ');
 
 // where a function starts in the text, or -1
@@ -76,10 +77,16 @@ export function functionPlace(text: string, at: number): number {
   return -1;
 }
 
+// the hash is enough to find a type, the word in front of it is ours
 export function typePlace(text: string, name: string): number {
-  for (const place of wordPlaces(text, name)) {
+  const hash = TYPE.test(name) ? name.slice(-17) : name;
+  for (let at = text.indexOf(hash); at >= 0; at = text.indexOf(hash, at + hash.length)) {
+    if (PART.test(text[at + hash.length] ?? ' ')) continue;
+    let place = at;
+    while (place > 0 && PART.test(text[place - 1])) place--;
+    if (hash === name && place !== at) continue;
     const start = lineStart(text, place);
-    if (/^ *(?:[a-z]+ )*(?:class|struct|enum|interface) $/.test(text.slice(start, place))) return start;
+    if (/^ *(?:[a-z]+ )*(?:class|struct|enum|interface|delegate \S+) $/.test(text.slice(start, place))) return start;
   }
   return -1;
 }
@@ -111,7 +118,7 @@ export function methodsOf(text: string): { at: number; from: number; to: number 
 }
 
 function* heads(text: string): Generator<{ at: number; index: number }> {
-  for (const m of text.matchAll(/^ +(?:internal|public|private|protected) [^\n(=]*?\bfunc_([0-9A-F]{6})\(/gm)) yield { at: parseInt(m[1], 16), index: m.index };
+  for (const m of text.matchAll(/^ +(?!return |await |else |throw |new |yield |case )[\w.<>[\], ]+ func_([0-9A-F]{6})\(/gm)) yield { at: parseInt(m[1], 16), index: m.index };
   for (const m of text.matchAll(/\/\/ func_([0-9A-F]{6})\b/g)) yield { at: parseInt(m[1], 16), index: m.index };
 }
 

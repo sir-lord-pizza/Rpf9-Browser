@@ -77,7 +77,7 @@ export class CsScripts {
     try {
       const { index, ready } = reader.gather(entry);
       if (!ready) reader.connect();
-      const { data, memory } = reader.text(index, this.game.engine.hashNames(reader.numbers(entry)));
+      const { data, memory } = reader.text(index, this.game.engine.hashNames([...new Set([...reader.numbers(entry), ...reader.members(index)])]));
       if (memory > MOST_MEMORY) this.reader = null;
       const text = Buffer.from(data);
       this.texts.set(entry, zlib.deflateRawSync(text, { level: 1 }));

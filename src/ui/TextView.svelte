@@ -25,6 +25,7 @@
   import { csharp as csharpCode } from '../lib/csharp.svelte';
   import * as csLinks from '../lib/cslinks';
   import { findPanel } from '../lib/findpanel';
+  import { wordHover } from '../lib/cswords';
   import { hashPattern, hashText } from '../lib/hashtext';
   import { languageOf } from '../lib/kinds';
   import { nativeHover } from '../lib/nativehover';
@@ -80,6 +81,7 @@
       '.cm-native': { textDecoration: 'underline wavy #6cb6ff', textDecorationThickness: '1px', textUnderlineOffset: '3px' },
       '.cm-tooltip': { backgroundColor: 'var(--bg-2)', color: 'var(--fg)', border: '1px solid var(--line-2)', borderRadius: '8px', boxShadow: '0 12px 40px rgba(0, 0, 0, 0.5)' },
       '.cm-native-box': { padding: '8px 12px', fontSize: '12px', fontFamily: 'var(--font)', lineHeight: '1.6' },
+      '.cm-word-box': { maxWidth: '360px' },
       '.cm-native-box .row': { display: 'flex', gap: '12px', justifyContent: 'space-between' },
       '.cm-native-box code': { fontFamily: 'var(--mono)' },
       '.cm-foldGutter span': { color: 'var(--fg-3)' },
@@ -131,7 +133,7 @@
           language(lang),
           wrapping.of(wrap ? EditorView.lineWrapping : []),
           linking.of(linkExtension()),
-          hovering.of([]),
+          hovering.of([]), isCs ? wordHover() : [],
         ],
       }),
     });
