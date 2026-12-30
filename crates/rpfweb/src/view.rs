@@ -25,6 +25,8 @@ pub struct Ctx<'a> {
     pub dict: &'a Dict<'a>,
     pub all_names: &'a dyn Fn() -> Vec<String>,
     pub context: Vec<String>,
+    /// Only a list of the sounds, because converting thousands of them takes long.
+    pub list_sounds: bool,
 }
 
 /// What a decoded entry reads as, the way vicerpf's `convert` picks it. Empty when no reader knows it.
@@ -132,7 +134,7 @@ pub fn parts(c: &Ctx, data: &[u8], name: &str, virt: u64) -> Result<Vec<Part>> {
     } else if menu::is_menu(data) {
         vec![Part { label: "Flash movie".into(), kind: "file", lang: "", mime: "application/x-shockwave-flash", bytes: menu::to_swf(data)? }]
     } else if data.starts_with(b"ADAT") {
-        audio(data)?
+        if c.list_sounds { sound_list(data)? } else { audio(data)? }
     } else if let Ok(Some(_)) = crate::pso::to_xml(data, virt, dict) {
         vec![text("XML", "xml", xml(c, data, virt)?)]
     } else {
@@ -147,32 +149,52 @@ fn xml(c: &Ctx, data: &[u8], virt: u64) -> Result<String> {
 }
 
 fn audio(data: &[u8]) -> Result<Vec<Part>> {
-    let streams = awc::streams(data)?;
-    let mut out = Vec::new();
-    for (i, s) in streams.iter().enumerate() {
-        let label = format!("Sound {} ({:08x}, {} Hz)", i + 1, s.hash, s.rate);
-        if s.codec == 0x05 {
-            if let Ok(bytes) = crate::xma::wav(&s.raw, 1, s.rate as u32, s.samples.map(|n| n as usize)) {
-                out.push(Part { label, kind: "audio", lang: "", mime: "audio/wav", bytes });
-                continue;
-            }
-        }
-        if matches!(s.codec, 0x02 | 0x05) {
-            let (ext, bytes) = awc::kept(s)?;
-            let playable = ext == "wav";
-            out.push(Part { label, kind: if playable { "audio" } else { "file" }, lang: "", mime: if playable { "audio/wav" } else { "application/octet-stream" }, bytes });
-            continue;
-        }
-        if s.packets.is_empty() && s.pcm.is_empty() {
-            continue;
-        }
-        if s.codec == 0x00 {
-            out.push(Part { label, kind: "audio", lang: "", mime: "audio/wav", bytes: awc::wav(s)? });
-        } else {
-            out.push(Part { label, kind: "audio", lang: "", mime: "audio/ogg", bytes: awc::ogg_opus(s)? });
+    awc::streams(data)?.iter().enumerate().filter(|(_, s)| !s.empty).map(|(i, s)| sound_part(i, s)).collect()
+}
+
+fn sound_label(i: usize, s: &awc::Stream) -> String {
+    format!("Sound {} ({:08x}, {} Hz)", i + 1, s.hash, s.rate)
+}
+
+fn sound_list(data: &[u8]) -> Result<Vec<Part>> {
+    let list: Vec<_> = awc::streams_of(data, &|_| false)?.iter().enumerate().filter(|(_, s)| !s.empty).map(|(i, s)| {
+        // Opus counts at 48 kHz, whatever rate the header gives
+        let rate = match s.codec {
+            0x0B => 48_000,
+            0x02 => 0,
+            _ => s.rate as u64,
+        };
+        let seconds = s.samples.filter(|_| rate > 0).map(|n| n as f64 / rate as f64);
+        json!({ "at": i, "label": sound_label(i, s), "seconds": seconds })
+    }).collect();
+    if list.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![Part { label: "Sounds".into(), kind: "sounds", lang: "", mime: "application/json", bytes: serde_json::to_vec(&list)? }])
+}
+
+/// The sound at place `i` of an audio container.
+pub fn sound(data: &[u8], i: usize) -> Result<Part> {
+    let streams = awc::streams_of(data, &|k| k == i)?;
+    sound_part(i, streams.get(i).context("no such sound")?)
+}
+
+fn sound_part(i: usize, s: &awc::Stream) -> Result<Part> {
+    let label = sound_label(i, s);
+    if s.codec == 0x05 {
+        if let Ok(bytes) = crate::xma::wav(&s.raw, 1, s.rate as u32, s.samples.map(|n| n as usize)) {
+            return Ok(Part { label, kind: "audio", lang: "", mime: "audio/wav", bytes });
         }
     }
-    Ok(out)
+    if matches!(s.codec, 0x02 | 0x05) {
+        let (ext, bytes) = awc::kept(s)?;
+        let playable = ext == "wav";
+        return Ok(Part { label, kind: if playable { "audio" } else { "file" }, lang: "", mime: if playable { "audio/wav" } else { "application/octet-stream" }, bytes });
+    }
+    if s.codec == 0x00 {
+        return Ok(Part { label, kind: "audio", lang: "", mime: "audio/wav", bytes: awc::wav(s)? });
+    }
+    Ok(Part { label, kind: "audio", lang: "", mime: "audio/ogg", bytes: awc::ogg_opus(s)? })
 }
 
 /// The parts as one buffer: u32 length of a JSON list of { label, kind, lang, mime, len }, the list, then each part's bytes.

@@ -13,8 +13,10 @@ interface Exports {
   field_names_import(p: number, len: number): number;
   meta_xml(h: number, i: number): number;
   bytes_xml(p: number, len: number): number;
-  view_entry(h: number, i: number): number;
-  view_bytes(p: number, len: number, name: number, nameLen: number): number;
+  view_entry(h: number, i: number, listSounds: number): number;
+  view_bytes(p: number, len: number, name: number, nameLen: number, listSounds: number): number;
+  sound_entry(h: number, i: number, sound: number): number;
+  sound_bytes(p: number, len: number, sound: number): number;
   key_export(): number;
   key_import(p: number, len: number): number;
   key_info(): number;
@@ -169,14 +171,22 @@ export class Engine {
     return new TextDecoder().decode(this.buf(this.w.meta_xml(h, i)));
   }
 
-  view(h: number, i: number): Uint8Array {
-    return this.buf(this.w.view_entry(h, i));
+  view(h: number, i: number, listSounds = false): Uint8Array {
+    return this.buf(this.w.view_entry(h, i, listSounds ? 1 : 0));
   }
 
-  viewBytes(b: Uint8Array, name: string): Uint8Array {
+  sound(h: number, i: number, sound: number): Uint8Array {
+    return this.buf(this.w.sound_entry(h, i, sound));
+  }
+
+  soundBytes(b: Uint8Array, sound: number): Uint8Array {
+    return this.buf(this.w.sound_bytes(...this.put(b), sound));
+  }
+
+  viewBytes(b: Uint8Array, name: string, listSounds = false): Uint8Array {
     const [p, l] = this.put(b);
     const [np, nl] = this.put(new TextEncoder().encode(name));
-    return this.buf(this.w.view_bytes(p, l, np, nl));
+    return this.buf(this.w.view_bytes(p, l, np, nl, listSounds ? 1 : 0));
   }
 
   bytesXml(b: Uint8Array): string {

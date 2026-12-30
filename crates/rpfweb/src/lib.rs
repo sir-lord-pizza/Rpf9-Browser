@@ -2,7 +2,7 @@
 
 mod animdict;
 mod audiosettings;
-mod awc;
+pub mod awc;
 mod bink;
 pub mod bounds;
 mod clip;
@@ -244,33 +244,50 @@ pub extern "C" fn meta_xml(h: u32, i: u32) -> u32 {
     }))
 }
 
-fn view_of(s: &State, platform: &'static vicerpf_core::platform::Platform, d: &[u8], name: &str, virt: u64, label: &str) -> Result<Vec<u8>> {
+fn view_of(s: &State, platform: &'static vicerpf_core::platform::Platform, d: &[u8], name: &str, virt: u64, label: &str, list_sounds: bool) -> Result<Vec<u8>> {
     let lookup = |k: u32| s.name32(k).cloned();
     let names64 = |h: u64| s.name64(h);
     let dict = psin::Dict(&lookup, &names64);
     let all = || s.names.all().map(str::to_string).collect::<Vec<_>>();
-    let c = view::Ctx { platform, dict: &dict, all_names: &all, context: vec![label.to_string(), name.to_string()] };
+    let c = view::Ctx { platform, dict: &dict, all_names: &all, context: vec![label.to_string(), name.to_string()], list_sounds };
     Ok(view::pack(view::parts(&c, d, name, virt)?))
 }
 
-/// Entry `i` of archive `h` as what it reads as: text (JSON, XML, a script listing), pictures or sounds.
+/// Entry `i` of archive `h` as what it reads as: text (JSON, XML, a script listing), pictures or sounds. With `list_sounds` it only
+/// gives a list of the sounds, and `sound_entry` gives one.
 #[no_mangle]
-pub extern "C" fn view_entry(h: u32, i: u32) -> u32 {
+pub extern "C" fn view_entry(h: u32, i: u32, list_sounds: u32) -> u32 {
     finish(with(|s| {
         let a = s.archive(h)?;
         let e = a.entries.get(i as usize).context("no such entry")?;
         let d = a.read(s.exe(), e)?;
-        view_of(s, a.platform, &d, &display_name(s, e), e.virt, &a.label)
+        view_of(s, a.platform, &d, &display_name(s, e), e.virt, &a.label, list_sounds != 0)
     }))
+}
+
+#[no_mangle]
+pub extern "C" fn sound_entry(h: u32, i: u32, sound: u32) -> u32 {
+    finish(with(|s| {
+        let a = s.archive(h)?;
+        let e = a.entries.get(i as usize).context("no such entry")?;
+        Ok(view::pack(vec![view::sound(&a.read(s.exe(), e)?, sound as usize)?]))
+    }))
+}
+
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn sound_bytes(p: *const u8, len: u32, sound: u32) -> u32 {
+    finish(view::sound(slice(p, len), sound as usize).map(|x| view::pack(vec![x])))
 }
 
 /// # Safety
 /// `p` must point to `len` readable bytes, `name` to `name_len`.
 #[no_mangle]
-pub unsafe extern "C" fn view_bytes(p: *const u8, len: u32, name: *const u8, name_len: u32) -> u32 {
+pub unsafe extern "C" fn view_bytes(p: *const u8, len: u32, name: *const u8, name_len: u32, list_sounds: u32) -> u32 {
     let d = slice(p, len).to_vec();
     let name = String::from_utf8_lossy(slice(name, name_len)).into_owned();
-    finish(with(|s| view_of(s, s.exe().platform, &d, &name, 0, "")))
+    finish(with(|s| view_of(s, s.exe().platform, &d, &name, 0, "", list_sounds != 0)))
 }
 
 /// Raw bytes (a loose file) as XML.

@@ -45,6 +45,8 @@ pub struct Stream {
     pub src: Option<usize>,
     /// A channel of a music stream: (its stream's tag list, the channel).
     pub music: Option<(usize, usize)>,
+    /// Whether there is nothing to hear, or nothing that is read.
+    pub empty: bool,
 }
 
 fn rd32(d: &[u8], o: usize) -> Result<u32> {
@@ -107,6 +109,11 @@ fn tags(d: &[u8]) -> Result<Vec<(u32, Vec<Tag>)>> {
 /// packets, PCM ones samples, impulse responses and XMA2 ones their data; another codec's stream has none
 /// of these (`codec` says which).
 pub fn streams(d: &[u8]) -> Result<Vec<Stream>> {
+    streams_of(d, &|_| true)
+}
+
+/// The same, but a sound whose place `wanted` refuses comes without its data. A file can hold thousands of sounds.
+pub fn streams_of(d: &[u8], wanted: &dyn Fn(usize) -> bool) -> Result<Vec<Stream>> {
     let mut out = Vec::new();
     for (k, (hash, list)) in tags(d)?.into_iter().enumerate() {
         let find = |ty: u8| list.iter().find(|t| t.0 == ty).copied();
@@ -155,6 +162,7 @@ pub fn streams(d: &[u8]) -> Result<Vec<Stream>> {
             for (c, s) in chans.iter_mut().enumerate() {
                 let per = if s.packets.first().is_some_and(|p| p[0] & 4 != 0) { 2 } else { 1 };
                 s.samples = Some(rd32(d, m + 0xC + 0x10 * c + 4)? as u64 / per);
+                s.empty = s.packets.is_empty();
             }
             out.extend(chans);
         } else {
@@ -168,7 +176,19 @@ pub fn streams(d: &[u8]) -> Result<Vec<Stream>> {
                 None => (0x0B, 0, None),
             };
             let mut s = Stream { hash, codec, rate, samples, src: Some(k), ..Default::default() };
+            s.empty = match codec {
+                0x0B => {
+                    // a page without packets starts with a zero
+                    let mut start = Vec::new();
+                    data.chunks(PAGE).find(|p| p.iter().take(2).any(|&b| b != 0)).into_iter().for_each(|p| page(p, &mut start));
+                    start.is_empty()
+                }
+                0x00 => data.is_empty(),
+                0x02 | 0x05 => false,
+                _ => true,
+            };
             match codec {
+                _ if !wanted(out.len()) => {}
                 0x0B => data.chunks(PAGE).for_each(|p| page(p, &mut s.packets)),
                 0x00 => s.pcm = data.to_vec(),
                 0x02 | 0x05 => s.raw = data.to_vec(),

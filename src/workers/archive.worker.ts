@@ -42,8 +42,10 @@ serve({
     return [...new Set(Array.from(found, (m) => m[1]))];
   },
   bytesXml: ({ bytes }: { bytes: Uint8Array }) => engine.bytesXml(bytes),
-  view: ({ ref, entry }: { ref: ArchiveRef; entry: number }) => engine.view(archives.open(ref).h, entry).buffer,
-  viewBytes: ({ bytes, name }: { bytes: Uint8Array; name: string }) => engine.viewBytes(bytes, name).buffer,
+  view: ({ ref, entry }: { ref: ArchiveRef; entry: number }) => engine.view(archives.open(ref).h, entry, true).buffer,
+  sound: ({ ref, entry, sound }: { ref: ArchiveRef; entry: number; sound: number }) => engine.sound(archives.open(ref).h, entry, sound).buffer,
+  soundBytes: ({ bytes, sound }: { bytes: Uint8Array; sound: number }) => engine.soundBytes(bytes, sound).buffer,
+  viewBytes: ({ bytes, name, listSounds }: { bytes: Uint8Array; name: string; listSounds: boolean }) => engine.viewBytes(bytes, name, listSounds).buffer,
   loadNames: ({ text, append }: { text: Uint8Array; append: boolean }) => engine.loadNames(text, append),
   namesReset: () => engine.namesReset(),
   loadNameSource: ({ text, format }: { text: Uint8Array; format: number }) => engine.loadNameSource(text, format),

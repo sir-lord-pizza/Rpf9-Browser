@@ -31,7 +31,7 @@ export interface NamesState {
 
 export interface ViewPart {
   label: string;
-  kind: 'text' | 'image' | 'audio' | 'model' | 'file';
+  kind: 'text' | 'image' | 'audio' | 'sounds' | 'model' | 'file';
   lang: string;
   mime: string;
   data: Uint8Array;
@@ -517,12 +517,19 @@ class App {
   }
 
   async view(n: TreeNode): Promise<ViewPart[]> {
-    if (n.disk) return this.viewBytes(new Uint8Array(await n.disk.arrayBuffer()), n.name);
+    if (n.disk) return this.viewBytes(new Uint8Array(await n.disk.arrayBuffer()), n.name, true);
     return this.unpackParts(new Uint8Array(await this.call<ArrayBuffer>('view', { ref: n.ref, entry: n.row![0] })));
   }
 
-  async viewBytes(bytes: Uint8Array, name: string): Promise<ViewPart[]> {
-    return this.unpackParts(new Uint8Array(await this.call<ArrayBuffer>('viewBytes', { bytes, name })));
+  async sound(n: TreeNode, sound: number): Promise<ViewPart> {
+    const buf = n.disk
+      ? await this.call<ArrayBuffer>('soundBytes', { bytes: new Uint8Array(await n.disk.arrayBuffer()), sound })
+      : await this.call<ArrayBuffer>('sound', { ref: n.ref, entry: n.row![0], sound });
+    return this.unpackParts(new Uint8Array(buf))[0];
+  }
+
+  async viewBytes(bytes: Uint8Array, name: string, listSounds = false): Promise<ViewPart[]> {
+    return this.unpackParts(new Uint8Array(await this.call<ArrayBuffer>('viewBytes', { bytes, name, listSounds })));
   }
 
   private unpackParts(buf: Uint8Array): ViewPart[] {

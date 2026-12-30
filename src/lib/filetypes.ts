@@ -134,7 +134,7 @@ const TYPES: Record<string, FileType> = {
 };
 
 export function describeContent(kind: string, lang: string): FileType | null {
-  if (kind === 'audio') return TYPES.awc;
+  if (kind === 'sounds') return TYPES.awc;
   if (lang === 'asm') return TYPES.zscript;
   if (lang === 'json') return { title: 'Game data', text: 'Binary game data that this page turned into JSON, a readable text format of names and values. Names that are not known show as their hash, like 0x0DBCF62E.' };
   if (lang === 'xml') return { title: 'Game data', text: 'Binary game data that this page turned into XML. Names that are not known show as their hash.' };
