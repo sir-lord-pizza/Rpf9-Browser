@@ -301,7 +301,7 @@ The published page has a Content Security Policy. This is a rule in the page tha
 
 * [vicerpf](https://github.com/0x000NULL/vicerpf) by 0x000NULL (MIT license): the archive format, decryption, textures, the data readers, the script decompiler and the main name list.
 * [ViceHook](https://github.com/0x000NULL/vicehook) by 0x000NULL: the list of native names. The list is based on the ScriptHook VI NativeDB and falls under the CC BY 4.0 license. The page downloads it from the project itself.
-* [OpenRage](https://github.com/ragetools/openrage) (MIT license): more native names, and the names of types and methods in scripts. The page downloads them from the project itself.
+* [OpenRage](https://github.com/ragetools/openrage) (MIT license): the decompiler that shows scripts as C#. It also gives more native names, and the names of types and methods in scripts, which the page downloads from the project itself. The license text is in [public/licenses/openrage.txt](public/licenses/openrage.txt).
 * [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs) (MIT or Apache 2.0 license): decoding of BCPack compressed textures.
 * [bink2-decoder](https://github.com/codingkoala/bink2-decoder) (Apache 2.0 license): decoding of Bink 2 videos and their sound.
 * [Mediabunny](https://mediabunny.dev) (MPL 2.0 license): writing MP4 files.
