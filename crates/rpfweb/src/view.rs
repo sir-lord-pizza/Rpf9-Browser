@@ -1,5 +1,5 @@
 use crate::psin::Dict;
-use crate::{animdict, audiosettings, awc, bounds, faceshape, framefilter, freespace, fxdb, graph, heightmap, jointlimit, matcher, menu, motion, movenet, particles, raytrace, rig, script, surfacemask, tables, texttable};
+use crate::{animdict, audiosettings, awc, bounds, faceshape, framefilter, freespace, fxdb, graph, heightmap, jointlimit, matcher, menu, motion, movenet, particles, raytrace, rig, script, secondary, surfacemask, tables, texttable};
 use anyhow::{Context, Result};
 use serde_json::json;
 use vicerpf_core::platform::Platform;
@@ -63,6 +63,15 @@ pub fn parts(c: &Ctx, data: &[u8], name: &str, virt: u64) -> Result<Vec<Part>> {
         out
     } else if tables::contents(data).is_some() {
         vec![json_part(tables::to_json(data, dict.1)?)]
+    } else if is("sm") {
+        let m = secondary::read(data, if has_virt { virt as usize } else { data.len() })?;
+        let mut out = vec![json_part(secondary::to_json(&m, dict))];
+        if let Ok(bytes) = secondary::glb(&m, dict) {
+            out.insert(0, Part { label: "3D view".into(), kind: "model", lang: "", mime: "model/gltf-binary", bytes });
+        }
+        out
+    } else if is("smam") {
+        vec![json_part(secondary::map_json(if has_virt { vb()? } else { data }, dict)?)]
     } else if is("asd") {
         vec![json_part(crate::zasd::to_json(data, dict)?)]
     } else if is("rd") && has_virt {

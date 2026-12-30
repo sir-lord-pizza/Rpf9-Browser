@@ -18,7 +18,8 @@
   let showMissing = $state(false);
   let storeInput = $state<HTMLInputElement>();
   let glb: ArrayBuffer | null = null;
-  let info = $state({ meshes: 0, triangles: 0, materials: 0, textured: 0, size: 0, dims: '' });
+  let note = $state('');
+  let info = $state({ meshes: 0, lines: 0, triangles: 0, materials: 0, textured: 0, size: 0, dims: '' });
   let cleanup: (() => void) | null = null;
   let api = $state.raw<{ setWireframe(on: boolean): void; setGrid(on: boolean): void; setTextures(on: boolean): void; fit(): void } | null>(null);
 
@@ -40,6 +41,7 @@
       wanted = result.textures;
       storeCount = result.stores;
       const gltf = await new GLTFLoader().parseAsync(glb.slice(0), '');
+      note = gltf.asset.extras?.note ?? '';
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x13111a);
       const model = gltf.scene;
@@ -47,8 +49,16 @@
 
       let meshes = 0;
       let triangles = 0;
+      let lines = 0;
+      const lineMats = new Set<InstanceType<typeof THREE.Material>>();
       const mats = new Set<InstanceType<typeof THREE.Material>>();
       model.traverse((o) => {
+        const line = o as InstanceType<typeof THREE.LineSegments>;
+        if (line.isLineSegments) {
+          lines += (line.geometry.index ?? line.geometry.attributes.position).count / 2;
+          for (const m of Array.isArray(line.material) ? line.material : [line.material]) lineMats.add(m);
+          return;
+        }
         const mesh = o as InstanceType<typeof THREE.Mesh>;
         if (!mesh.isMesh) return;
         meshes++;
@@ -65,7 +75,7 @@
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
       const radius = Math.max(size.length() / 2, 0.01);
-      info = { meshes, triangles: Math.round(triangles), materials: mats.size, textured, size: glb.byteLength, dims: `${size.x.toFixed(2)} × ${size.z.toFixed(2)} × ${size.y.toFixed(2)} m` };
+      info = { meshes, lines, triangles: Math.round(triangles), materials: mats.size, textured, size: glb.byteLength, dims: `${size.x.toFixed(2)} × ${size.z.toFixed(2)} × ${size.y.toFixed(2)} m` };
 
       const renderer = new THREE.WebGLRenderer({ antialias: true });
       renderer.setPixelRatio(window.devicePixelRatio);
@@ -145,8 +155,9 @@
         renderer.dispose();
         scene.traverse((o) => {
           const mesh = o as InstanceType<typeof THREE.Mesh>;
-          if (mesh.isMesh) mesh.geometry.dispose();
+          if (mesh.isMesh || (o as InstanceType<typeof THREE.LineSegments>).isLineSegments) mesh.geometry.dispose();
         });
+        for (const m of lineMats) m.dispose();
         for (const m of mats) {
           (m as InstanceType<typeof THREE.MeshStandardMaterial>).map?.dispose();
           m.dispose();
@@ -206,14 +217,17 @@
 <div class="mv">
   <div class="bar">
     {#if !loading && !error}
-      <span class="badge teal">{count(info.meshes)} {info.meshes === 1 ? 'mesh' : 'meshes'}</span>
-      <span class="muted">{count(info.triangles)} triangles</span>
-      <span class="muted">{info.materials} {info.materials === 1 ? 'material' : 'materials'}{bounds ? '' : `, ${info.textured} with texture`}</span>
+      {#if info.lines}<span class="badge teal">{count(info.lines)} lines</span>{/if}
+      {#if info.meshes}
+        <span class="badge teal">{count(info.meshes)} {info.meshes === 1 ? 'mesh' : 'meshes'}</span>
+        <span class="muted">{count(info.triangles)} triangles</span>
+        <span class="muted">{info.materials} {info.materials === 1 ? 'material' : 'materials'}{bounds ? '' : `, ${info.textured} with texture`}</span>
+      {/if}
       <span class="muted">{info.dims}</span>
     {/if}
     <span class="grow"></span>
     {#if !bounds}<label class="check"><input type="checkbox" bind:checked={textures} disabled={loading || !!error || !found} />Textures</label>{/if}
-    <label class="check"><input type="checkbox" bind:checked={wireframe} disabled={loading || !!error} />Wireframe</label>
+    <label class="check"><input type="checkbox" bind:checked={wireframe} disabled={loading || !!error || !info.meshes} />Wireframe</label>
     <label class="check"><input type="checkbox" bind:checked={grid} disabled={loading || !!error} />Grid</label>
     <button class="btn ghost small icon" onclick={() => api?.fit()} disabled={!api} title="Reset the view" aria-label="Reset the view"><Icon name="fit" size={14} /></button>
     <button class="btn small" onclick={save} disabled={!glb}><Icon name="download" size={13} />GLB{info.size ? ` (${bytes(info.size)})` : ''}</button>
@@ -245,7 +259,7 @@
         <div class="note muted">The game keeps textures in texture stores (.ttpf files) in <code>data/ttdb</code> and <code>pack/*/data/ttdb</code> of the game folder. Open them here, or open the whole game folder, and the model loads again with its textures. If you already did that, the missing ones are not in your game files.</div>
       {/if}
     {/if}
-    <div class="note muted">Drag to turn, right drag to move, scroll to zoom.{#if bounds}{' '}Each color is one kind of material, such as stone or wood. The game does not show these shapes, so the colors are made by this page.{/if}</div>
+    <div class="note muted">Drag to turn, right drag to move, scroll to zoom.{#if note}{' '}{note}{/if}</div>
   {/if}
   <input type="file" hidden multiple accept=".ttpf" bind:this={storeInput} onchange={addStores} />
 </div>

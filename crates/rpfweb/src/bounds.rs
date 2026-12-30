@@ -11,6 +11,7 @@ use crate::model::{pack_glb, R};
 
 pub const COMPOSITE: u8 = 6;
 pub const MESH: u8 = 5;
+const NOTE: &str = "Each color is one kind of material, such as stone or wood. The game does not show these shapes, so the colors are made by this page.";
 const SIDES: usize = 12;
 const RINGS: usize = 3;
 
@@ -132,7 +133,7 @@ fn corners(s: &Shape) -> &[u16] {
     }
 }
 
-fn num(v: f32) -> String {
+pub(crate) fn num(v: f32) -> String {
     if !v.is_finite() {
         return "null".into();
     }
@@ -141,7 +142,7 @@ fn num(v: f32) -> String {
     if s == "-0" { "0".into() } else { s.into() }
 }
 
-fn list(v: &[f32]) -> String {
+pub(crate) fn list(v: &[f32]) -> String {
     format!("[{}]", v.iter().map(|&f| num(f)).collect::<Vec<_>>().join(", "))
 }
 
@@ -296,7 +297,7 @@ impl Mesh {
 }
 
 /// The same number has the same color in every file.
-fn color(material: u16) -> [f32; 3] {
+pub(crate) fn color(material: u16) -> [f32; 3] {
     let hue = (material as f64 * 0.618_033_988_75).fract() as f32 * 6.0;
     [5.0, 3.0, 1.0].map(|n: f32| {
         let k = (n + hue) % 6.0;
@@ -348,7 +349,7 @@ pub fn glb(name: &str, b: &Bounds) -> Result<Vec<u8>> {
     }
     ensure!(!meshes.is_empty(), "no shapes");
     let doc = json!({
-        "asset": { "version": "2.0", "generator": "rpf9-browser" },
+        "asset": { "version": "2.0", "generator": "rpf9-browser", "extras": { "note": NOTE } },
         "scene": 0,
         "scenes": [{ "nodes": (0..nodes.len()).collect::<Vec<_>>() }],
         "nodes": nodes, "meshes": meshes, "materials": materials, "accessors": accessors, "bufferViews": views,
