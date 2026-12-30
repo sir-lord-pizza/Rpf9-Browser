@@ -9,6 +9,7 @@
   import { iconFor } from './icons';
 
   const ROW = 28;
+  const DOUBLE = 500;
   const HEAD = 30;
   let scroller = $state<HTMLDivElement>();
   let scrollTop = $state(0);
@@ -18,6 +19,7 @@
   let sortDir = $state(1);
   let picked = $state.raw(new Set<number>());
   let anchor = 0;
+  let last = { id: 0, at: 0 };
   let verifying = $state(false);
   let verified = $state<{ id: number; ok: boolean; text: string } | null>(null);
 
@@ -152,6 +154,11 @@
   }
 
   function clickRow(e: MouseEvent, n: TreeNode) {
+    // the browser gives no double click for clicks 3 and 4, so quickly opening one folder after another would not work
+    const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey;
+    const twice = plain && last.id === n.id && e.timeStamp - last.at < DOUBLE;
+    last = { id: plain && !twice ? n.id : 0, at: e.timeStamp };
+    if (twice) return open(n);
     if (e.shiftKey) return pickRange(n, true);
     if (e.ctrlKey || e.metaKey) {
       const current = app.file;
@@ -303,10 +310,9 @@
             aria-selected={picked.has(n.id)}
             onmousedown={(e) => e.shiftKey && e.preventDefault()}
             onclick={(e) => clickRow(e, n)}
-            ondblclick={(e) => e.ctrlKey || e.metaKey || e.shiftKey || open(n)}
             onkeydown={() => {}}
           >
-            <span class="pick" role="presentation" ondblclick={(e) => e.stopPropagation()}><input type="checkbox" checked={picked.has(n.id)} onclick={(e) => clickBox(e, n)} tabindex="-1" aria-label="Select {n.name}" /></span>
+            <span class="pick"><input type="checkbox" checked={picked.has(n.id)} onclick={(e) => clickBox(e, n)} tabindex="-1" aria-label="Select {n.name}" /></span>
             <span class="c name">
               <span class="ico {n.kind}"><Icon name={iconFor(n)} size={15} /></span>
               <span class="nm" class:hash={n.unnamed} title={n.unnamed ? "The name of this file is not known, so it shows as its name hash" : undefined}>{n.name}</span>
