@@ -126,6 +126,7 @@ const TYPES: Record<string, FileType> = {
   csv: { title: 'Table (CSV)', text: 'A table in plain text, with values split by commas.' },
   png: { title: 'Image (PNG)', text: 'A normal image file.' },
   jpg: { title: 'Image (JPEG)', text: 'A normal image file.' },
+  heightmap: { title: 'Height map', text: 'How high the ground is, seen from above, with north at the top. The map is cut into cells, and each cell has one height, or its highest and its lowest point. The game uses this for parts of the map that are not loaded, and the pause menu draws its map with it. Map shows the heights in colors, with water in blue. In the other two pictures, a lighter spot is higher ground.' },
   dat: { title: 'Data file', text: 'A data file. Some are text, some are binary.' },
   awc: { title: 'Audio container', text: 'A container with one or more sounds, such as speech, music or effects. Most sounds are stored as Opus, a modern audio format that the browser plays directly. Some are stored as XMA2, an Xbox format, which the page converts to WAV so you can play it. Each sound has a hash instead of a name.' },
   bik: { title: 'Video (Bink)', text: 'A video in the Bink format, used for movies and loading screens. This page does not play video.' },
@@ -150,6 +151,7 @@ export function describe(n: TreeNode): FileType | null {
   if (n.kind === 'texture') return TYPES.dds;
   if (n.kind === 'store') return TYPES.ttpf;
   if (n.kind === 'archive') return TYPES.rpf;
+  if (/height_?map\w*\.dat$/i.test(n.name)) return TYPES.heightmap;
   const ext = n.row?.[5] ?? extOf(n.name);
   return TYPES[ext] ?? null;
 }

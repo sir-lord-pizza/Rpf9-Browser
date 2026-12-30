@@ -54,7 +54,14 @@ pub fn parts(c: &Ctx, data: &[u8], name: &str, virt: u64) -> Result<Vec<Part>> {
             },
         }
     } else if heightmap::is(data) {
-        vec![Part { label: "Heights".into(), kind: "image", lang: "", mime: "image/png", bytes: heightmap::png(&heightmap::read(data)?)? }]
+        let h = heightmap::read(data)?;
+        let image = |label: &str, bytes: Vec<u8>| Part { label: label.into(), kind: "image", lang: "", mime: "image/png", bytes };
+        let mut out = vec![image("Map", heightmap::map(&h)?), image("Highest ground", heightmap::png(&h, &h.high)?)];
+        if !h.low.is_empty() {
+            out.push(image("Lowest ground", heightmap::png(&h, &h.low)?));
+        }
+        out.push(text("Facts", "", heightmap::facts(&h)));
+        out
     } else if tables::contents(data).is_some() {
         vec![json_part(tables::to_json(data, c.names64)?)]
     } else if is("asd") {

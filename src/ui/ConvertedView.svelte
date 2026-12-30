@@ -142,6 +142,7 @@
     background: repeating-conic-gradient(#1b1824 0 25%, #15121d 0 50%) 0 0 / 20px 20px;
   }
   .img img {
+    min-width: min(100%, 420px);
     max-width: 100%;
     image-rendering: pixelated;
   }

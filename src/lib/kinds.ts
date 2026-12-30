@@ -4,7 +4,7 @@ const MODEL = new Set(['zdr', 'zft', 'zdd', 'zvert']);
 
 const TEXT = new Set([
   'xml', 'meta', 'json', 'txt', 'ini', 'lua', 'csv', 'tsv', 'cfg', 'conf', 'log', 'html', 'htm', 'js', 'mjs', 'ts', 'css',
-  'yaml', 'yml', 'toml', 'sql', 'md', 'dat', 'ide', 'ipl', 'sc', 'sch', 'c', 'h', 'cpp', 'hpp', 'cs', 'py', 'sh', 'bat',
+  'yaml', 'yml', 'toml', 'sql', 'md', 'ide', 'ipl', 'sc', 'sch', 'c', 'h', 'cpp', 'hpp', 'cs', 'py', 'sh', 'bat',
   'ps1', 'manifest', 'config', 'props', 'vcxproj', 'nametable', 'list', 'lst', 'srt', 'vtt', 'svg', 'fx', 'hlsl', 'glsl',
 ]);
 const IMAGE = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'ico']);

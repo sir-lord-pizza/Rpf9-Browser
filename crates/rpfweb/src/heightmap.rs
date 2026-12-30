@@ -20,7 +20,6 @@ pub struct Heights {
     /// A byte a cell, row after row (y from the box's minimum), 0 where a row has no cell.
     pub high: Vec<u8>,
     /// The same for the lowest; empty when the map has one height a cell.
-    #[allow(dead_code)] // read by the tests; the views draw the highest
     pub low: Vec<u8>,
 }
 
@@ -78,14 +77,59 @@ pub fn name(x: f32, y: f32) -> String {
     format!("minmaxheight/tile_{}_{}", ((x + 13824.0) / 512.0).floor() as i32, ((y + 10240.0) / 512.0).floor() as i32)
 }
 
-/// The highest heights as an 8-bit grey PNG, the stored bytes as they are, north at the top.
-pub fn png(h: &Heights) -> Result<Vec<u8>> {
+/// Heights as an 8-bit grey PNG, the stored bytes as they are, north at the top.
+pub fn png(h: &Heights, cells: &[u8]) -> Result<Vec<u8>> {
+    image(h, png::ColorType::Grayscale, cells, |v| [v])
+}
+
+/// The highest heights in the colours of a map: blue under the sea, and from green to white above it.
+pub fn map(h: &Heights) -> Result<Vec<u8>> {
+    // the sea is stored as the first step above 0, with its floor as the lowest height
+    let sea = (h.max[2] - h.min[2]) / 255.0 + 0.1;
+    let pixels: Vec<[u8; 3]> = (0..h.high.len())
+        .map(|i| match (h.high[i], h.low.get(i)) {
+            (0, _) => [13, 11, 18],
+            (high, Some(low)) if h.metres(high) < sea && h.metres(*low) < 0.0 => colour(h.metres(*low)),
+            (high, _) => colour(h.metres(high)),
+        })
+        .collect();
+    image(h, png::ColorType::Rgb, &pixels, |p| p)
+}
+
+fn image<T: Copy, const N: usize>(h: &Heights, color: png::ColorType, cells: &[T], pixel: impl Fn(T) -> [u8; N]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut e = png::Encoder::new(&mut out, h.width as u32, h.height as u32);
-    e.set_color(png::ColorType::Grayscale);
-    let rows: Vec<u8> = (0..h.height).rev().flat_map(|y| h.high[y * h.width..(y + 1) * h.width].iter().copied()).collect();
+    e.set_color(color);
+    let rows: Vec<u8> = (0..h.height).rev().flat_map(|y| cells[y * h.width..(y + 1) * h.width].iter().flat_map(|v| pixel(*v))).collect();
     e.write_header()?.write_image_data(&rows)?;
     Ok(out)
+}
+
+/// The height in metres where each colour stands.
+const COLOURS: [(f32, [u8; 3]); 8] =
+    [(-200.0, [10, 24, 66]), (-20.0, [34, 88, 158]), (0.0, [98, 168, 212]), (0.5, [214, 204, 150]), (6.0, [96, 156, 82]), (40.0, [152, 170, 88]), (120.0, [146, 106, 72]), (300.0, [246, 246, 246])];
+
+fn colour(metres: f32) -> [u8; 3] {
+    let at = COLOURS.iter().position(|(m, _)| *m >= metres).unwrap_or(COLOURS.len() - 1).max(1);
+    let ((low, a), (high, b)) = (COLOURS[at - 1], COLOURS[at]);
+    let part = ((metres - low) / (high - low)).clamp(0.0, 1.0);
+    std::array::from_fn(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * part) as u8)
+}
+
+/// What the map covers, in words.
+pub fn facts(h: &Heights) -> String {
+    let known = || h.high.iter().copied().filter(|v| *v > 0);
+    let (west, south, east, north) = (h.min[0], h.min[1], h.max[0], h.max[1]);
+    let mut out = format!("Cells: {} from west to east, {} from south to north\n", h.width, h.height);
+    out += &format!("Size of a cell: {:.1} by {:.1} metres\n", (east - west) / h.width.max(1) as f32, (north - south) / h.height.max(1) as f32);
+    out += &format!("Covers: x {west} to {east}, y {south} to {north}\n");
+    if let (Some(low), Some(high)) = (known().min(), known().max()) {
+        out += &format!("Highest point of the cells: from {:.1} to {:.1} metres\n", h.metres(low), h.metres(high));
+    }
+    if let Some(low) = h.low.iter().min().filter(|_| !h.low.is_empty()) {
+        out += &format!("Lowest point of all cells: {:.1} metres\n", h.metres(*low));
+    }
+    out + &format!("Steps between two heights: {:.2} metres\nCells without a height: {}\n", (h.max[2] - h.min[2]) / 255.0, h.high.len() - known().count())
 }
 
 #[cfg(test)]
@@ -104,7 +148,10 @@ mod tests {
         let h = read(&d).unwrap();
         assert_eq!((h.high.as_slice(), h.low.as_slice()), (&[255, 10, 0, 20][..], &[0, 5, 0, 15][..]));
         assert_eq!((h.metres(0), h.metres(255)), (-100.0, 155.0));
-        assert!(png(&h).unwrap().starts_with(b"\x89PNG"));
+        assert!(png(&h, &h.low).unwrap().starts_with(b"\x89PNG") && map(&h).unwrap().starts_with(b"\x89PNG"));
+        let facts = facts(&h);
+        assert!(facts.contains("Cells: 2 from west to east, 2 from south to north\nSize of a cell: 8.0 by 8.0 metres\n") && facts.contains("from -90.0 to 155.0 metres"), "{facts}");
+        assert_eq!((colour(-1000.0), colour(0.0), colour(9999.0)), ([10, 24, 66], [98, 168, 212], [246, 246, 246]));
         assert_eq!(name(-6144.0, 2048.0), "minmaxheight/tile_15_24");
         d[8] = 0;
         assert!(read(&d).is_err());
