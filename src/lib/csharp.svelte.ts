@@ -56,6 +56,12 @@ interface Job {
   client: Client;
 }
 
+// the work on the shared scripts of each archive, which several exports next to each other can use
+export type Libraries = Map<string, Promise<Uint8Array | null>>;
+
+// `all` connects all scripts of an archive at once, for the quick version of many
+type Mode = 'page' | 'quick' | 'all' | Libraries;
+
 interface Session {
   key: string;
   init: Init | null;
@@ -97,8 +103,11 @@ export class CSharp {
   private none = new Set<string>();
   private kept = new Map<number, CsCode>();
 
-  // all scripts of an archive are connected at once when many are needed
-  constructor(private all = false) {}
+  constructor(private mode: Mode = 'page') {}
+
+  private get all(): boolean {
+    return this.mode === 'all';
+  }
 
   // null when another script was asked for in the meantime
   async code(n: TreeNode): Promise<CsCode | null> {
@@ -174,20 +183,31 @@ export class CSharp {
     this.job = null;
   }
 
-  private async improve(n: TreeNode) {
-    const s = this.open(n);
+  private startJob(s: Session, n: TreeNode): Job {
     const job: Job = { key: s.key, node: n, client: new Client(startWorker('csharp')) };
     job.client.worker.addEventListener('error', (e) => job.client.close(new Error(e.message || 'The worker stopped.')));
     this.job = job;
+    return job;
+  }
+
+  // null when no script is used by many others
+  private async makeLibrary(s: Session, { client }: Job): Promise<Uint8Array | null> {
+    await client.call('init', s.init);
+    const data = await client.call<Uint8Array | null>('library');
+    // its memory is needed for the next steps
+    client.close(new Error('The work on the shared scripts is done.'));
+    if (data && s.place) await savedWork.write(s.place, data);
+    return data;
+  }
+
+  private async improve(n: TreeNode) {
+    const s = this.open(n);
+    const job = this.startJob(s, n);
     this.better = 'working';
     try {
       await s.ready;
-      await job.client.call('init', s.init);
-      const data = await job.client.call<Uint8Array | null>('library');
-      // its memory is needed for the next steps
-      job.client.close(new Error('The work on the shared scripts is done.'));
+      const data = await this.makeLibrary(s, job);
       if (!data) this.none.add(job.key);
-      else if (s.place) await savedWork.write(s.place, data);
       const code = data && this.job === job ? await this.useLibrary(job, data) : null;
       if (this.job !== job) return;
       this.waiting = code;
@@ -241,16 +261,36 @@ export class CSharp {
   }
 
   // every script counts here, where code() only cares about the newest
-  async export(n: TreeNode): Promise<{ data: Uint8Array; notice: string }> {
+  async export(n: TreeNode, again = true): Promise<{ data: Uint8Array; notice: string; better: boolean }> {
     const s = this.open(n);
     try {
       await s.ready;
-      const { data } = await this.write(s, n, (text) => (this.status = text));
-      return { data, notice: s.notices.join(' ') };
+      if (this.mode instanceof Map && !s.kept && !n.disk) await this.shareLibrary(s, n, this.mode);
+      const { data, better } = await this.write(s, n, (text) => (this.status = text));
+      return { data, notice: s.notices.join(' '), better };
     } catch (e) {
-      if (e instanceof FatalError) this.drop(s, e);
+      if (!(e instanceof FatalError)) throw e;
+      this.drop(s, e);
+      // after many scripts the memory can be full, and a new worker starts empty
+      if (again && this.mode instanceof Map) return this.export(n, false);
       throw e;
     }
+  }
+
+  // without the shared work, the quick version is still possible
+  private async shareLibrary(s: Session, n: TreeNode, libraries: Libraries) {
+    this.status = 'Working on the shared scripts. This takes a minute or two, one time for each archive';
+    let data = libraries.get(s.key);
+    if (!data) {
+      const job = this.startJob(s, n);
+      data = this.makeLibrary(s, job).finally(() => this.job === job && this.endJob());
+      libraries.set(s.key, data);
+    }
+    const library = await data.catch((e) => {
+      console.warn('C# decompiler: no better version', e);
+      return null;
+    });
+    if (library && this.session === s) await this.load(s, library);
   }
 
   knows(name: string): boolean {
@@ -349,7 +389,7 @@ export class CSharp {
     if (n.disk) return;
     if (!this.all) {
       s.place = await sharedKey(init.lists, all.map((r) => [r[2], r[8]]));
-      const saved = s.place && (await savedWork.read(s.place));
+      const saved = this.mode !== 'quick' && s.place && (await savedWork.read(s.place));
       if (saved) await this.load(s, saved);
       return;
     }

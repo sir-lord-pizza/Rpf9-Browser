@@ -2,7 +2,7 @@ import type { Extension } from '@codemirror/state';
 import { Decoration, hoverTooltip, MatchDecorator, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
 import { otherNames, type NativeNames, type OtherName } from './natives';
 
-const CALL = /\b([A-Z][A-Z0-9_]*)(?:\.|::)(\w+)(?=\()/g;
+export const NATIVE_CALL = /\b([A-Z][A-Z0-9_]*)(?:\.|::)(\w+)(?=\()/g;
 const mark = Decoration.mark({ class: 'cm-native' });
 
 function box(shown: string, list: OtherName[]): HTMLElement {
@@ -26,7 +26,7 @@ export function nativeHover(names: NativeNames): Extension {
     const row = names.find(space, name);
     return row ? otherNames(row) : [];
   };
-  const matcher = new MatchDecorator({ regexp: CALL, decoration: (m) => (others(m[1], m[2]).length ? mark : null) });
+  const matcher = new MatchDecorator({ regexp: NATIVE_CALL, decoration: (m) => (others(m[1], m[2]).length ? mark : null) });
   const plugin = ViewPlugin.fromClass(
     class {
       marks: DecorationSet;
@@ -41,7 +41,7 @@ export function nativeHover(names: NativeNames): Extension {
   );
   const tip = hoverTooltip((view, pos) => {
     const line = view.state.doc.lineAt(pos);
-    for (const m of line.text.matchAll(CALL)) {
+    for (const m of line.text.matchAll(NATIVE_CALL)) {
       const from = line.from + m.index;
       const end = from + m[0].length;
       if (pos < from || pos > end) continue;

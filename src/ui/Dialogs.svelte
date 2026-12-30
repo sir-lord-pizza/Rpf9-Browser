@@ -54,6 +54,8 @@
   }
   let unpack = $state(true);
   let what = $state<ExtractWhat>('all');
+  let better = $state(localStorage.getItem('extractBetter') === '1');
+  let notes = $state(localStorage.getItem('extractNotes') === '1');
 
   let forAll = $state(false);
   let gotoPath = $state('');
@@ -120,7 +122,9 @@
 
   function startExtract(target: 'folder' | 'zip') {
     const t = app.extractTarget;
-    if (t) void extract.run(t, target, unpack, what);
+    localStorage.setItem('extractBetter', better ? '1' : '0');
+    localStorage.setItem('extractNotes', notes ? '1' : '0');
+    if (t) void extract.run(t, target, unpack, what, { better, notes });
   }
 </script>
 
@@ -219,7 +223,13 @@
           <label class="check"><input type="checkbox" bind:checked={unpack} disabled={extract.running} />Unpack nested archives into folders</label>
           <p class="muted small">When this is off, nested archives are saved as <code>.rpf</code> files.</p>
         {:else if what === 'scripts' || what === 'csharp'}
-          <p class="muted small">Every folder and nested archive inside is searched for scripts. Each script becomes one <code>{what === 'csharp' ? '.cs' : '.c'}</code> file. {what === 'csharp' ? 'All scripts of the story together take about 5 minutes.' : 'The first script of an archive takes about 10 to 15 seconds.'} All scripts of the story together are more than 500 MB of text, so save those to a folder if your browser can.</p>
+          {#if what === 'csharp'}
+            <label class="check"><input type="checkbox" bind:checked={better} disabled={extract.running} />Better version of the C# code (slow)</label>
+            <p class="muted small">{better ? 'The page first works on the scripts that many others use. That takes a minute or two and about 2 GB of memory, one time for each archive. After that, each script takes a few seconds, so all scripts of the story together can take up to an hour.' : 'You get the quick version, the one that you see first when you open a script. All scripts of the story together take about 5 minutes.'}</p>
+          {/if}
+          <label class="check"><input type="checkbox" bind:checked={notes} disabled={extract.running} />Explain words and natives in a comment at the top of each file</label>
+          <p class="muted small">{what === 'csharp' ? 'What you see when you hold the mouse on the code: what words mean, and other names for natives.' : 'What you see when you hold the mouse on the code: other names for natives.'}</p>
+          <p class="muted small">Every folder and nested archive inside is searched for scripts. Each script becomes one <code>{what === 'csharp' ? '.cs' : '.c'}</code> file. {what === 'csharp' ? '' : 'The first script of an archive takes about 10 to 15 seconds. '}All scripts of the story together are more than 500 MB of text, so save those to a folder if your browser can.</p>
         {:else}
           <p class="muted small">Every folder and nested archive inside is searched for sound files.{what === 'converted' ? ' A sound file can hold many sounds, so each one becomes a folder with one file for each sound. Most sounds become .opus files. Xbox XMA2 sounds and a few others become .wav files.' : ''}</p>
         {/if}
@@ -227,6 +237,7 @@
           <div class="prog">
             <div class="bar"><div style="width:{extract.total ? (extract.done / extract.total) * 100 : 0}%"></div></div>
             <div class="muted small cur">{count(extract.done)} of {count(extract.total)} {extract.current}{extract.step ? `: ${extract.step}` : ''}</div>
+            {#if extract.left}<div class="muted small">{extract.left}</div>{/if}
           </div>
           <div class="row"><span class="grow"></span><button class="btn" onclick={() => extract.cancel()}>Stop</button></div>
         {:else}

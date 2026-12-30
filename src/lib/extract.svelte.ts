@@ -1,6 +1,7 @@
 import { downloadZip } from 'client-zip';
 import { app } from './app.svelte';
-import { CSharp } from './csharp.svelte';
+import { codeNotes } from './codenotes';
+import { CSharp, type Libraries } from './csharp.svelte';
 import { download } from './format';
 import { isScript, Scripts } from './scripts.svelte';
 import { isContainer, type ExtractItem, type ExtractTarget, type TreeNode } from './tree';
@@ -15,8 +16,25 @@ interface Out {
 
 export type ExtractWhat = 'all' | 'sounds' | 'converted' | 'scripts' | 'csharp';
 
+export interface CodeOptions {
+  // the slow and better version of C# code
+  better: boolean;
+  // a comment at the top that explains words and natives
+  notes: boolean;
+}
+
+type Writer = Scripts | CSharp;
+
 // from this number on, it is faster to connect all scripts of an archive once
 const MANY = 12;
+
+// each worker for the better version needs more than 1 GB, and not every browser tells how much memory there is
+function betterWorkers(): number {
+  const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 0;
+  const most = memory >= 16 ? 3 : memory >= 8 ? 2 : 1;
+  return Math.min(most, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
+}
+
 const isCode = (what: ExtractWhat) => what === 'scripts' || what === 'csharp';
 
 const SOUND_EXT: Record<string, string> = { 'audio/ogg': 'opus', 'audio/wav': 'wav' };
@@ -34,8 +52,12 @@ class Extract {
   saved = 0;
   private what: ExtractWhat = 'all';
   private notice = '';
+  private notes = false;
+  // scripts that only have the quick version, when the better one was asked for
+  private quick = 0;
+  private began = 0;
   private cancelled = false;
-  private scripts = $state.raw<Scripts | CSharp | null>(null);
+  private writers = $state.raw<Writer[]>([]);
 
   ask(target: ExtractTarget) {
     this.failed = [];
@@ -80,7 +102,7 @@ class Extract {
     }
   }
 
-  async run(target: ExtractTarget, to: 'folder' | 'zip', unpackNested: boolean, what: ExtractWhat = 'all') {
+  async run(target: ExtractTarget, to: 'folder' | 'zip', unpackNested: boolean, what: ExtractWhat = 'all', { better, notes }: CodeOptions = { better: false, notes: false }) {
     const only = target.items.length === 1 ? target.items[0].node : null;
     if (only && !isContainer(only) && what === 'all' && to === 'zip') return this.file(only);
     this.cancelled = false;
@@ -91,7 +113,10 @@ class Extract {
     this.saved = 0;
     this.notice = '';
     this.what = what;
-    this.scripts = null;
+    this.notes = notes;
+    this.quick = 0;
+    this.began = 0;
+    this.writers = [];
     const kind = isCode(what) ? 'script' : 'sound';
     try {
       let dir: FileSystemDirectoryHandle | null = null;
@@ -101,30 +126,53 @@ class Extract {
       }
       let items = await this.collect(target, unpackNested || what !== 'all');
       if (isCode(what)) items = byArchive(items.filter((x) => isScript(x.node)));
-      if (what === 'scripts') this.scripts = new Scripts();
-      if (what === 'csharp') this.scripts = new CSharp(items.length > MANY);
+      if (what === 'scripts') this.writers = [new Scripts()];
+      if (what === 'csharp' && !better) this.writers = [new CSharp(items.length > MANY ? 'all' : 'quick')];
+      if (what === 'csharp' && better) {
+        const libraries: Libraries = new Map();
+        this.writers = Array.from({ length: Math.min(betterWorkers(), items.length) }, () => new CSharp(libraries));
+      }
       this.total = items.length;
       if (dir) await this.toFolder(dir, items);
       else await this.toZip(target.name, items);
       if (this.cancelled) return;
       const failed = this.failed.length ? `, ${this.failed.length} failed` : '';
       if (what === 'all') app.toast('success', `Extracted ${this.saved} files${failed}.`);
-      else if (this.saved) app.toast('success', `Saved ${this.saved} ${kind} files${failed}.${this.notice ? ` ${this.notice}` : ''}`);
+      else if (this.saved) app.toast('success', `Saved ${this.saved} ${kind} files${failed}.${better && this.quick ? ` ${this.quick === 1 ? 'One of them is' : `${this.quick} of them are`} the quick version, because the better one could not be made.` : ''}${this.notice ? ` ${this.notice}` : ''}`);
       else app.toast('info', `No ${kind} files were found in ${target.label}${failed}.`);
     } catch (e) {
       if ((e as Error).name !== 'AbortError') app.toast('error', `Extract stopped: ${(e as Error).message}`);
     } finally {
-      this.scripts?.stop();
-      this.scripts = null;
+      for (const w of this.writers) w.stop();
+      this.writers = [];
       this.running = false;
       this.current = '';
     }
   }
 
-  private async read(item: ExtractItem): Promise<Out[]> {
+  // one file for each writer at the same time, in the order in which they are ready
+  private async *results(items: ExtractItem[]): AsyncGenerator<Out> {
+    const lanes: (Writer | null)[] = this.writers.length ? [...this.writers] : [null];
+    const busy = new Map<Writer | null, Promise<{ lane: Writer | null; out: Out[] }>>();
+    let next = 0;
+    const start = (lane: Writer | null) => {
+      if (this.cancelled || next >= items.length) return;
+      busy.set(lane, this.read(items[next++], lane).then((out) => ({ lane, out })));
+    };
+    lanes.forEach(start);
+    while (busy.size) {
+      const { lane, out } = await Promise.race(busy.values());
+      busy.delete(lane);
+      if (this.cancelled) return;
+      start(lane);
+      yield* out;
+    }
+  }
+
+  private async read(item: ExtractItem, writer: Writer | null): Promise<Out[]> {
     this.current = item.path;
     try {
-      const out = this.scripts ? await this.code(item, this.scripts) : await this.outputs(item, await app.read(item.node));
+      const out = writer ? await this.code(item, writer) : await this.outputs(item, await app.read(item.node));
       this.saved += out.length;
       return out;
     } catch (e) {
@@ -132,13 +180,24 @@ class Extract {
       return [];
     } finally {
       this.done++;
+      this.began ||= Date.now();
     }
   }
 
-  private async code(item: ExtractItem, scripts: Scripts | CSharp): Promise<Out[]> {
-    const { data, notice } = await scripts.export(item.node);
-    this.notice ||= notice;
-    return [{ path: item.path.replace(/\.zscript$/i, '') + (this.what === 'csharp' ? '.cs' : '.c'), data }];
+  private async code(item: ExtractItem, writer: Writer): Promise<Out[]> {
+    const isCs = writer instanceof CSharp;
+    const made = await writer.export(item.node);
+    this.notice ||= made.notice;
+    if ('better' in made && !made.better) this.quick++;
+    let { data } = made;
+    if (this.notes) {
+      const notes = new TextEncoder().encode(await codeNotes(new TextDecoder().decode(data), isCs ? 'cs' : 'c'));
+      const both = new Uint8Array(notes.length + data.length);
+      both.set(notes);
+      both.set(data, notes.length);
+      data = both;
+    }
+    return [{ path: item.path.replace(/\.zscript$/i, '') + (isCs ? '.cs' : '.c'), data }];
   }
 
   private async outputs(item: ExtractItem, data: Uint8Array): Promise<Out[]> {
@@ -166,38 +225,39 @@ class Extract {
       dirs.set(path, d);
       return d;
     };
-    for (const item of items) {
-      if (this.cancelled) return;
-      for (const { path, data } of await this.read(item)) {
-        const cut = path.lastIndexOf('/');
-        const d = await dirOf(cut < 0 ? '' : path.slice(0, cut));
-        const f = await d.getFileHandle(clean(path.slice(cut + 1)), { create: true });
-        const w = await f.createWritable();
-        await w.write(data as FileSystemWriteChunkType);
-        await w.close();
-      }
+    for await (const { path, data } of this.results(items)) {
+      const cut = path.lastIndexOf('/');
+      const d = await dirOf(cut < 0 ? '' : path.slice(0, cut));
+      const f = await d.getFileHandle(clean(path.slice(cut + 1)), { create: true });
+      const w = await f.createWritable();
+      await w.write(data as FileSystemWriteChunkType);
+      await w.close();
     }
   }
 
   private async toZip(name: string, items: ExtractItem[]) {
     const self = this;
     async function* files() {
-      for (const item of items) {
-        if (self.cancelled) return;
-        for (const { path, data } of await self.read(item)) yield { name: path, input: data, lastModified: new Date() };
-      }
+      for await (const { path, data } of self.results(items)) yield { name: path, input: data, lastModified: new Date() };
     }
     const blob = await downloadZip(files()).blob();
     if (!this.cancelled && this.saved) download(`${name}${this.what === 'all' ? '' : isCode(this.what) ? '_scripts' : '_sounds'}.zip`, blob, 'application/zip');
   }
 
   get step(): string {
-    return this.scripts?.status ?? '';
+    return this.writers.find((w) => w.status)?.status ?? '';
+  }
+
+  // about how long it still takes, once a few files show how fast it goes
+  get left(): string {
+    if (!this.writers.length || this.done < 10) return '';
+    const minutes = Math.ceil((((Date.now() - this.began) / (this.done - 1)) * (this.total - this.done)) / 60_000);
+    return minutes > 1 ? `About ${minutes} minutes left` : 'About a minute left';
   }
 
   cancel() {
     this.cancelled = true;
-    this.scripts?.stop();
+    for (const w of this.writers) w.stop();
   }
 }
 
