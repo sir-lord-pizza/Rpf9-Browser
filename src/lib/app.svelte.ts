@@ -8,7 +8,7 @@ import { scripts } from './scripts.svelte';
 import type { VideoInfo } from './engine';
 import { detect, fetchSource, sources, type Format } from './namesources';
 import { gunzipIfNeeded, storage } from './storage';
-import { fillArchive, fillStore, isContainer, node, walk, type ExtractTarget, type TreeNode } from './tree';
+import { computeSizes, fillArchive, fillStore, isContainer, node, walk, type ExtractTarget, type TreeNode } from './tree';
 import type { CodePlace, CodeTab, ExactPlace, ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
 
 const EXE_NAMES = ['game_scarlett_master.exe'];
@@ -373,8 +373,8 @@ class App {
     }
     for (const d of folders.values()) {
       d.children!.sort((a, b) => Number(isContainer(b)) - Number(isContainer(a)) || a.name.localeCompare(b.name));
-      d.size = 0;
     }
+    for (const n of added) computeSizes(n);
     for (const [name, at] of [...replaced].sort((a, b) => a[1] - b[1])) {
       const i = roots.findIndex((r) => r.name === name);
       if (i >= 0 && at >= 0) roots.splice(at, 0, ...roots.splice(i, 1));

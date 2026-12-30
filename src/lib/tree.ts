@@ -119,7 +119,7 @@ export function fillArchive(archive: TreeNode, rows: EntryRow[], info: ArchiveIn
   for (const c of archive.children) computeSizes(c);
 }
 
-function computeSizes(n: TreeNode): number {
+export function computeSizes(n: TreeNode): number {
   if (n.kind === 'dir' && n.children) n.size = n.children.reduce((s, c) => s + computeSizes(c), 0);
   return n.size;
 }
