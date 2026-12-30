@@ -21,13 +21,17 @@
   let note = $state('');
   let info = $state({ meshes: 0, lines: 0, triangles: 0, materials: 0, textured: 0, size: 0, dims: '' });
   let cleanup: (() => void) | null = null;
+  let gone = false;
   let api = $state.raw<{ setWireframe(on: boolean): void; setGrid(on: boolean): void; setTextures(on: boolean): void; fit(): void } | null>(null);
 
   onMount(() => {
     void start();
   });
 
-  onDestroy(() => cleanup?.());
+  onDestroy(() => {
+    gone = true;
+    cleanup?.();
+  });
 
   async function start() {
     try {
@@ -41,6 +45,8 @@
       wanted = result.textures;
       storeCount = result.stores;
       const gltf = await new GLTFLoader().parseAsync(glb.slice(0), '');
+      // closed while it was loading, so nothing would clean it up
+      if (gone) return;
       note = gltf.asset.extras?.note ?? '';
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x13111a);
@@ -153,6 +159,8 @@
         observer.disconnect();
         controls.dispose();
         renderer.dispose();
+        // else the browser keeps it for a while, and it only allows a few at once
+        renderer.forceContextLoss();
         scene.traverse((o) => {
           const mesh = o as InstanceType<typeof THREE.Mesh>;
           if (mesh.isMesh || (o as InstanceType<typeof THREE.LineSegments>).isLineSegments) mesh.geometry.dispose();
