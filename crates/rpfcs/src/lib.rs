@@ -175,7 +175,7 @@ pub extern "C" fn cs_better() -> u32 {
     finish_json(|s| Ok(json!({ "refused": s.session.better()? })))
 }
 
-/// The program of a script and the ones that it uses. This does not add it.
+/// The program of a script, the ones that it uses, and the places of the functions that it calls there. This does not add it.
 ///
 /// # Safety
 /// `p` must point to `len` readable bytes.
@@ -183,8 +183,21 @@ pub extern "C" fn cs_better() -> u32 {
 pub unsafe extern "C" fn cs_imports(p: *const u8, len: u32) -> u32 {
     let bytes = slice(p, len);
     finish_json(|_| {
-        let (program, imports) = kept::imports(bytes)?;
-        Ok(json!({ "program": program, "imports": imports }))
+        let uses = kept::uses(bytes)?;
+        Ok(json!({ "program": uses.program, "imports": uses.imports, "calls": uses.calls }))
+    })
+}
+
+/// Says which functions the scripts call that are not here, before `cs_library`. `calls` is a JSON object of program to places.
+///
+/// # Safety
+/// `calls` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn cs_calls(calls: *const u8, len: u32) -> u32 {
+    let calls = slice(calls, len);
+    finish_json(|s| {
+        s.session.set_calls(serde_json::from_slice(calls)?);
+        Ok(Value::Null)
     })
 }
 

@@ -17,6 +17,7 @@ interface Exports {
   cs_better(): number;
   cs_imports(p: number, len: number): number;
   cs_shared(p: number, len: number): number;
+  cs_calls(p: number, len: number): number;
   cs_text(i: number, names: number, namesLen: number): number;
   cs_members(i: number): number;
   cs_links(): number;
@@ -115,14 +116,19 @@ export class CsEngine {
     return this.json<{ refused: string[] }>(this.w.cs_tables()).refused;
   }
 
-  // the program of a script and those it uses, without adding it
-  imports(bytes: Uint8Array): { program: number; imports: number[] } {
+  // the program of a script, those it uses and the places it calls there, without adding it
+  imports(bytes: Uint8Array): { program: number; imports: number[]; calls: Record<number, number[]> } {
     return this.json(this.with([bytes], (p, len) => this.w.cs_imports(p, len)));
   }
 
   // the programs that many scripts use, from what each program uses
   shared(imports: Record<number, number[]>): number[] {
     return this.json(this.with([new TextEncoder().encode(JSON.stringify(imports))], (p, len) => this.w.cs_shared(p, len)));
+  }
+
+  // which functions other scripts call, for the library
+  setCalls(calls: Record<number, number[]>) {
+    this.json(this.with([new TextEncoder().encode(JSON.stringify(calls))], (p, len) => this.w.cs_calls(p, len)));
   }
 
   // slow, reads the code of every script that was added

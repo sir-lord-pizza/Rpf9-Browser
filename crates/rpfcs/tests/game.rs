@@ -111,9 +111,9 @@ fn saved_work_gives_the_same_text() {
     let mut imports = BTreeMap::new();
     let mut by_program: HashMap<u32, &(u64, Vec<u8>)> = HashMap::new();
     for script in &scripts {
-        let (program, used) = kept::imports(&script.1).unwrap();
-        imports.insert(program, used);
-        by_program.insert(program, script);
+        let uses = kept::uses(&script.1).unwrap();
+        imports.insert(uses.program, uses.imports);
+        by_program.insert(uses.program, script);
     }
     let closure = |start: u32| {
         let (mut seen, mut todo) = (Vec::new(), vec![start]);
@@ -166,7 +166,13 @@ fn every_script_gets_better() {
     let Some(scripts) = scripts() else { return };
     let part = std::env::var("PART").unwrap_or("0/1".into());
     let (part, parts) = part.split_once('/').map(|(a, b)| (a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap())).unwrap();
-    let read: Vec<(u32, Vec<u32>)> = scripts.iter().map(|s| kept::imports(&s.1).unwrap()).collect();
+    let mut calls = kept::Calls::new();
+    let mut read: Vec<(u32, Vec<u32>)> = Vec::new();
+    for script in &scripts {
+        let uses = kept::uses(&script.1).unwrap();
+        read.push((uses.program, uses.imports));
+        uses.calls.into_iter().for_each(|(program, places)| calls.entry(program).or_default().extend(places));
+    }
     let shared = kept::shared(&read.iter().cloned().collect());
     let place: HashMap<u32, usize> = read.iter().enumerate().map(|(i, r)| (r.0, i)).collect();
     println!("{} shared scripts", shared.len());
@@ -177,6 +183,7 @@ fn every_script_gets_better() {
     let make = || {
         let mut library = session();
         shared.iter().for_each(|p| add(&mut library, *p));
+        library.set_calls(calls.clone().into_iter().filter(|(p, _)| shared.contains(p)).collect());
         deep(|| library.library(1).unwrap());
         library.save().unwrap()
     };

@@ -9,7 +9,7 @@ use or_io::hash::string_hash_str;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::builtins;
-use crate::kept::{self, Kept};
+use crate::kept::{self, Calls, Kept};
 use crate::tidy;
 
 /// The commit of OpenRage in `Cargo.toml`.
@@ -95,6 +95,8 @@ pub struct Session {
     scripts: Vec<Script>,
     tables: Option<index::Tables>,
     kept: Option<Kept>,
+    /// What scripts call that are not here.
+    calls: Calls,
     ready: Option<Ready>,
 }
 
@@ -110,9 +112,17 @@ fn read_script(bytes: &[u8]) -> Result<Program> {
     Ok(program)
 }
 
-fn first_parts(bodies: &[&[u8]], tables: &index::Tables, names: &Names) -> Result<Vec<Project>> {
+fn first_parts(bodies: &[&[u8]], tables: &index::Tables, names: &Names, calls: &Calls) -> Result<Vec<Project>> {
     let first = lift::Index::of(tables.project());
-    bodies.iter().map(|body| Ok(index::of_program_in_program(&mut Program::read(body)?, tables, &first, names))).collect()
+    let part = |body: &&[u8]| {
+        let mut program = Program::read(body)?;
+        for at in calls.get(&program.program).into_iter().flatten() {
+            // a call into another version of the script starts no function here
+            let _ = program.add_function(*at);
+        }
+        Ok(index::of_program_in_program(&mut program, tables, &first, names))
+    };
+    bodies.iter().map(part).collect()
 }
 
 /// Reads the code again with what `project` knows by now, which gives more types.
@@ -132,7 +142,7 @@ fn split_header(text: &str) -> (&str, &str) {
 
 impl Session {
     pub fn new(profile: Profile) -> Session {
-        let mut session = Session { options: Options::default().profiled(profile), lists: Vec::new(), labels: Vec::new(), natives: Vec::new(), scripts: Vec::new(), tables: None, kept: None, ready: None };
+        let mut session = Session { options: Options::default().profiled(profile), lists: Vec::new(), labels: Vec::new(), natives: Vec::new(), scripts: Vec::new(), tables: None, kept: None, calls: Calls::new(), ready: None };
         for (label, text) in builtins::lists() {
             session.add_list(ListKind::Names, label, text.as_bytes()).expect("our own list reads");
         }
@@ -256,6 +266,12 @@ impl Session {
         self.tables.take().unwrap_or_else(|| index::tables(self.bodies()))
     }
 
+    /// Says which functions other scripts call, for `library`. Without that, it takes the scripts for all there are.
+    pub fn set_calls(&mut self, calls: Calls) {
+        self.calls = calls;
+        self.ready = None;
+    }
+
     /// The better project, which also reads the code of every script. Each of the `readings` after the first knows more types.
     pub fn library(&mut self, readings: usize) -> Result<Vec<String>> {
         ensure!(!self.scripts.is_empty(), "there is no script yet");
@@ -264,7 +280,10 @@ impl Session {
         let mut names = listed.clone();
         let tables = self.take_tables();
         let every: Vec<&[u8]> = self.bodies().collect();
-        let mut project = index::merge(first_parts(&every, &tables, &names)?);
+        let mut project = index::merge(first_parts(&every, &tables, &names, &self.calls)?);
+        if !self.calls.is_empty() {
+            kept::open_to_others(&mut project, &self.calls);
+        }
         self.state_natives(&mut project, &names);
         self.name_slots(&mut names, &project);
         for _ in 0..readings {
@@ -298,7 +317,7 @@ impl Session {
             return Ok(refused);
         }
         let mut names = listed.clone();
-        let mut parts = first_parts(&own, &tables, &names)?;
+        let mut parts = first_parts(&own, &tables, &names, &Calls::new())?;
         parts.push(kept.as_part());
         let mut project = index::merge(parts);
         self.state_natives(&mut project, &names);

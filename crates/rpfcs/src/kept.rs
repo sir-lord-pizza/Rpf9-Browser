@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use or_gta6_script::ir::Kind;
 use or_gta6_script::program::Program;
 use or_gta6_script::project::{index, signatures, FieldFacts, Project};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The finished work on the scripts that many others use.
 pub struct Kept {
@@ -34,7 +34,7 @@ pub fn shared(imports: &BTreeMap<u32, Vec<u32>>) -> Vec<u32> {
     }
     let enough = (imports.len() / 4).max(2);
     let mut todo: Vec<u32> = uses.into_iter().filter(|(_, n)| *n >= enough).map(|(program, _)| program).collect();
-    let mut out = std::collections::BTreeSet::new();
+    let mut out = BTreeSet::new();
     while let Some(program) = todo.pop() {
         if let Some(used) = imports.get(&program) {
             if out.insert(program) {
@@ -45,10 +45,36 @@ pub fn shared(imports: &BTreeMap<u32, Vec<u32>>) -> Vec<u32> {
     out.into_iter().collect()
 }
 
-/// The program of a script and those it uses, without keeping the script.
-pub fn imports(bytes: &[u8]) -> Result<(u32, Vec<u32>)> {
+/// What one script says of the others.
+pub struct Uses {
+    pub program: u32,
+    pub imports: Vec<u32>,
+    /// The places of the functions that it calls, by their program.
+    pub calls: Calls,
+}
+
+pub type Calls = BTreeMap<u32, BTreeSet<u32>>;
+
+pub fn uses(bytes: &[u8]) -> Result<Uses> {
     let program = Program::read(bytes)?;
-    Ok((program.program, program.imports.iter().map(|i| i.program).collect()))
+    let mut calls = Calls::new();
+    for (other, at) in program.called_elsewhere() {
+        calls.entry(other).or_default().insert(at);
+    }
+    Ok(Uses { program: program.program, imports: program.imports.iter().map(|i| i.program).collect(), calls })
+}
+
+/// Makes the project say that code which is not there calls the functions of `calls`, and may name every type of these programs.
+pub fn open_to_others(project: &mut Project, calls: &Calls) {
+    let outside = &mut project.outside;
+    for (program, places) in calls {
+        let known = outside.reached.entry(*program).or_default();
+        known.extend(places);
+        known.sort_unstable();
+        known.dedup();
+    }
+    outside.unnamed.clear();
+    outside.asyncs = Default::default();
 }
 
 impl Kept {
@@ -118,6 +144,17 @@ mod tests {
         imports.values_mut().for_each(|used| used.push(99));
         assert_eq!(shared(&imports), [1, 2]);
         assert!(shared(&BTreeMap::new()).is_empty());
+    }
+
+    #[test]
+    fn what_other_scripts_call_is_not_private() {
+        let mut project = Project::default();
+        project.outside.closed = vec![7];
+        project.outside.reached.insert(7, vec![4, 16]);
+        let reached = |project: &Project, at| project.outside.function_reached(or_gta6_script::ir::FunctionKey::new(7, at));
+        assert!(!reached(&project, 8));
+        open_to_others(&mut project, &Calls::from([(7, BTreeSet::from([8, 16]))]));
+        assert!(reached(&project, 4) && reached(&project, 8) && reached(&project, 16) && !reached(&project, 12));
     }
 
     #[test]

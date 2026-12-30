@@ -15,7 +15,7 @@
   const EXTENSION = { code: 'c', cs: 'cs', asm: 'asm' };
 
   const saved = localStorage.getItem('scriptTab') as Tab;
-  let tab = $state<Tab>(saved in EXTENSION ? saved : 'code');
+  let tab = $state<Tab>(saved in EXTENSION ? saved : 'cs');
   let done = $state.raw<{ code?: Written; cs?: Written }>({});
   let errors = $state.raw<{ code?: string; cs?: string }>({});
   let help = $state(false);
@@ -99,8 +99,8 @@
 <div class="sv">
   <div class="bar">
     <div class="pills">
-      <button class:on={tab === 'code'} onclick={() => pick('code')}>Code</button>
       <button class:on={tab === 'cs'} onclick={() => pick('cs')}>C#</button>
+      <button class:on={tab === 'code'} onclick={() => pick('code')} title="The decompiler that this page used before C#">Code (old)</button>
       <button class:on={tab === 'asm'} onclick={() => pick('asm')}>Instructions</button>
     </div>
     {#if shown}<span class="muted size">{bytes(shown.length)}</span>{/if}

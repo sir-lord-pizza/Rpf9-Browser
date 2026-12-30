@@ -408,7 +408,7 @@ export class CSharp {
       const what = missing === 1 ? 'one script' : `${count(missing)} scripts`;
       out.push(`This script uses ${what} that ${disk ? 'a loose file does not have, so open it from its archive for better code' : 'this archive does not have'}. Parts of the code are missing because of that.`);
     }
-    if (stats.failed) out.push(`${stats.failed === 1 ? 'One function' : `${count(stats.failed)} functions`} could not be written as C#. A comment in the code says which. The Code tab may still show them.`);
+    if (stats.failed) out.push(`${stats.failed === 1 ? 'One function' : `${count(stats.failed)} functions`} could not be written as C#. A comment in the code says which. The tab Code (old) may still show them.`);
     if (natives && stats.nativeCalls > 20 && stats.nativesNamed * 2 < stats.nativeCalls) out.push('Most natives have no name here. The lists are made for GTA VI Xbox 1.0.2.1, so this may be another version of the game.');
     return out;
   }

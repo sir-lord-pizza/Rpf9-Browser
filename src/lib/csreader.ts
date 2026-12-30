@@ -156,10 +156,16 @@ export class CsReader {
   // the slow work on the scripts that many others use, or null when there are none
   library(): Uint8Array | null {
     const imports: Record<number, number[]> = {};
+    const calls = new Map<number, Set<number>>();
     for (const entry of this.hashes.keys()) {
       try {
         const x = this.cs.imports(this.read(entry));
         imports[x.program] = x.imports;
+        for (const [program, places] of Object.entries(x.calls)) {
+          const all = calls.get(+program) ?? new Set();
+          for (const at of places) all.add(at);
+          calls.set(+program, all);
+        }
       } catch {
         // a script that can not be read is not used by the others either
       }
@@ -167,6 +173,7 @@ export class CsReader {
     const shared = this.cs.shared(imports);
     if (!shared.length) return null;
     for (const program of shared) this.add(this.find(program)!, this.entries.get(program));
+    this.cs.setCalls(Object.fromEntries(shared.map((program) => [program, [...(calls.get(program) ?? [])]])));
     return this.cs.library();
   }
 
