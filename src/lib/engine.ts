@@ -46,15 +46,7 @@ interface Exports {
   bink_frame_yuv(id: number, n: number, limited: number): number;
   bink_audio(id: number, track: number): number;
   bink_close(id: number): void;
-  script_add(h: number, i: number, name: number, nameLen: number): number;
-  script_add_bytes(p: number, len: number, name: number, nameLen: number): number;
-  script_finish(): number;
-  script_natives(p: number, len: number): number;
-  script_names(p: number, len: number): number;
-  script_shown(): number;
-  script_constants(i: number): number;
   constants_of(p: number, len: number): number;
-  script_text(i: number, names: number, len: number, texts: number, textsLen: number): number;
   load_texts(h: number): number;
   texts_of(p: number, len: number): number;
   hash_names(p: number, len: number): number;
@@ -329,45 +321,12 @@ export class Engine {
     return this.put(new TextEncoder().encode(s));
   }
 
-  scriptAdd(h: number, i: number, name: string) {
-    this.json(this.w.script_add(h, i, ...this.putText(name)));
-  }
-
-  scriptAddBytes(b: Uint8Array, name: string) {
-    const [p, l] = this.put(b);
-    this.json(this.w.script_add_bytes(p, l, ...this.putText(name)));
-  }
-
-  scriptFinish(): ScriptInfo {
-    return this.json(this.w.script_finish());
-  }
-
-  scriptNatives(table: Uint8Array): NativesResult {
-    return this.json(this.w.script_natives(...this.put(table)));
-  }
-
-  scriptNames(list: Uint8Array): number {
-    return this.json(this.w.script_names(...this.put(list)));
-  }
-
-  scriptShown(): (string | null)[] {
-    return this.json(this.w.script_shown());
-  }
-
-  scriptConstants(i: number): HashKey[] {
-    return this.json(this.w.script_constants(i));
-  }
-
   // the numbers in a script that can be a hash
   constantsOf(b: Uint8Array): HashKey[] {
     const [p, len] = this.put(b);
     const out = this.json<HashKey[]>(this.w.constants_of(p, len));
     this.w.dealloc(p, len);
     return out;
-  }
-
-  scriptText(i: number, names: Record<string, string>, texts: Record<string, string> = {}): Uint8Array {
-    return this.buf(this.w.script_text(i, ...this.putText(JSON.stringify(names)), ...this.putText(JSON.stringify(texts))));
   }
 
   loadTexts(h: number): number {

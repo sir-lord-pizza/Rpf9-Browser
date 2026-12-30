@@ -5,12 +5,11 @@ import { loadWorkers, startWorker, wasmModule } from './workers';
 import { isMenu } from './kinds';
 import { Client } from './rpc';
 import { csharp, stopScripts } from './csharp.svelte';
-import { scripts } from './scripts.svelte';
 import type { VideoInfo } from './engine';
 import { detect, fetchSource, sources, type Format } from './namesources';
 import { gunzipIfNeeded, storage } from './storage';
 import { computeSizes, fillArchive, fillStore, isContainer, node, walk, type ExtractTarget, type TreeNode } from './tree';
-import type { CodePlace, CodeTab, ExactPlace, ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
+import type { CodePlace, ExactPlace, ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
 
 const EXE_NAMES = ['game_scarlett_master.exe'];
 
@@ -83,7 +82,7 @@ class App {
   extractTarget = $state.raw<ExtractTarget | null>(null);
   // the menu (.gfx) that is open in its own window
   menu = $state.raw<TreeNode | null>(null);
-  jumpTo = $state.raw<{ node: TreeNode; line: number; column: number; length: number; find?: { texts: string[]; nth: number }; code?: CodePlace; exact?: ExactPlace; tab?: CodeTab } | null>(null);
+  jumpTo = $state.raw<{ node: TreeNode; line: number; column: number; length: number; find?: { texts: string[]; nth: number }; code?: CodePlace; exact?: ExactPlace } | null>(null);
 
   readonly files = new Map<number, { blob: Blob; name: string }>();
   private client!: Client;
@@ -458,7 +457,6 @@ class App {
   }
 
   closeRoot(n: TreeNode) {
-    scripts.closed(n);
     csharp.closed(n);
     walk(n, (c) => {
       if (c.fileId && !c.row && (c.kind === 'archive' || c.kind === 'store')) {
@@ -583,9 +581,9 @@ class App {
   }
 
   // a place in the code of a script: a position in the text, or the start of a function
-  openAt(n: TreeNode, exact: ExactPlace, tab?: CodeTab) {
+  openAt(n: TreeNode, exact: ExactPlace) {
     if (n !== this.file) this.show(n);
-    this.jumpTo = { node: n, line: 1, column: 1, length: 0, exact, tab };
+    this.jumpTo = { node: n, line: 1, column: 1, length: 0, exact };
   }
 
   private show(n: TreeNode) {

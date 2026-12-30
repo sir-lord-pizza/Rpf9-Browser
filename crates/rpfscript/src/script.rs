@@ -12,8 +12,7 @@
 //! runs the walk of the 745 story programs into an opcode past 529 or past the code, for 381) or by the
 //! interpreter's case (how far it moves the code pointer, for the other 57); 63 more by their cases. The
 //! other 29 are not known, and a program that uses one is refused there. The names are this project's, from what each case does.
-//! Natives are called by their handler's address in the executable: VICERPF_NATIVES (ViceHook's
-//! `data/natives-<build>.json`) names them.
+//! Natives are called by their handler's address in the executable, which the lists of names have too.
 
 use anyhow::{ensure, Context, Result};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -49,12 +48,6 @@ pub(crate) struct Program<'a> {
     pub(crate) data: usize,
     pub(crate) coded: bool,
     pub(crate) imports: Vec<u32>,
-    /// Each import's first type token and the token after its last (the program's own types are tokens 0 to
-    /// `ntypes`)
-    pub(crate) ranges: Vec<(u32, u32)>,
-    /// Where the type records start (0x88 bytes each) and how many there are
-    pub(crate) types: usize,
-    pub(crate) ntypes: usize,
 }
 
 /// One instruction: its opcode, length and operand bytes (decoded).
@@ -77,11 +70,7 @@ impl<'a> Program<'a> {
         let n = u32_at(d, 0x144)? as usize;
         let at = if n > 0 { ptr(0x148)? } else { 0 };
         let imports = (0..n).map(|i| u32_at(d, at + 24 * i + 8)).collect::<Result<_>>()?;
-        let ranges = (0..n).map(|i| Ok((u32_at(d, at + 24 * i + 16)?, u32_at(d, at + 24 * i + 20)?))).collect::<Result<_>>()?;
-        let ntypes = u32_at(d, 0x2C)? as usize;
-        let types = if ntypes > 0 { ptr(0x30)? } else { 0 };
-        ensure!(ntypes.checked_mul(0x88).and_then(|n| n.checked_add(types)).is_some_and(|e| e <= d.len()), "script program: its type records run past the end");
-        Ok(Program { d, hash: u32_at(d, 0x10)?, code, size, data, coded: d.get(0x111).is_some_and(|b| b & 1 != 0), imports, ranges, types, ntypes })
+        Ok(Program { d, hash: u32_at(d, 0x10)?, code, size, data, coded: d.get(0x111).is_some_and(|b| b & 1 != 0), imports })
     }
 
     fn ins(&self, at: usize) -> Result<Ins> {
@@ -135,41 +124,6 @@ impl<'a> Program<'a> {
     }
 }
 
-/// Native handler address -> name (NAMESPACE::NAME), from ViceHook's native table (JSON:
-/// `natives: { NAME: { rva: "0x...", namespace } }`) or OpenRage's (`NAMESPACE: { "0x<id>": { name, rva } }`).
-pub fn natives(json: &[u8]) -> Result<HashMap<u32, String>> {
-    let v: serde_json::Value = serde_json::from_slice(json).context("the native table is not JSON")?;
-    let address = |n: &serde_json::Value| u32::from_str_radix(n["rva"].as_str()?.trim_start_matches("0x"), 16).ok();
-    let Some(m) = v["natives"].as_object() else {
-        let spaces = v.as_object().context("the native table is not a JSON object")?;
-        let out: HashMap<u32, String> = spaces
-            .iter()
-            .filter_map(|(ns, m)| Some((ns, m.as_object()?)))
-            .flat_map(|(ns, m)| m.values().filter_map(move |n| Some((address(n)?, format!("{ns}::{}", n["name"].as_str()?)))))
-            .collect();
-        ensure!(!out.is_empty(), "the native table has no natives");
-        return Ok(out);
-    };
-    Ok(m.iter()
-        .filter_map(|(name, n)| {
-            let rva = address(n)?;
-            Some((rva, n["namespace"].as_str().map_or(name.clone(), |ns| format!("{ns}::{name}"))))
-        })
-        .collect())
-}
-
-/// The native names of VICERPF_NATIVES, read once; none when it is not set or does not read (said once).
-pub fn named() -> &'static HashMap<u32, String> {
-    static N: std::sync::OnceLock<HashMap<u32, String>> = std::sync::OnceLock::new();
-    N.get_or_init(|| {
-        let Some(p) = std::env::var_os("VICERPF_NATIVES") else { return HashMap::new() };
-        std::fs::read(&p).map_err(anyhow::Error::from).and_then(|b| natives(&b)).unwrap_or_else(|e| {
-            eprintln!("warning: VICERPF_NATIVES ({}): {e:#}; natives are listed by address", std::path::Path::new(&p).display());
-            HashMap::new()
-        })
-    })
-}
-
 /// The program's listing: each instruction at its code offset, with labels where branches and
 /// switches go, calls by module and offset, natives by name where `natives` has it.
 pub fn disassemble(d: &[u8], natives: &HashMap<u32, String>) -> Result<String> {
@@ -198,7 +152,8 @@ pub fn disassemble(d: &[u8], natives: &HashMap<u32, String>) -> Result<String> {
 /// through anything but pushes, loads and native calls). A native instruction's first count is its argument
 /// cells and its second its result cells (an entity is 2, as ViceHook's table counts them); a value of 2 cells is
 /// one argument.
-pub fn calls(d: &[u8], rva: u32, natives: &HashMap<u32, String>) -> Result<Vec<(usize, Vec<String>)>> {
+#[cfg(test)]
+fn calls(d: &[u8], rva: u32, natives: &HashMap<u32, String>) -> Result<Vec<(usize, Vec<String>)>> {
     let p = Program::new(d)?;
     let list = p.list()?;
     let mut out = Vec::new();
@@ -210,6 +165,31 @@ pub fn calls(d: &[u8], rva: u32, natives: &HashMap<u32, String>) -> Result<Vec<(
         out.push((*at, args));
     }
     Ok(out)
+}
+
+/// A string literal of the data section, when it reads as one (the object's header is not fully known: the
+/// text is looked for after it, UTF-16 first).
+fn string_at(pr: &Program, off: usize) -> Option<String> {
+    let o = pr.data + off;
+    let raw = pr.d.get(o..(o + 0x200).min(pr.d.len()))?;
+    for h in [0x10, 0x18, 0x20, 0x28, 0x14, 0x1C, 0xC, 8] {
+        let s = raw.get(h..)?;
+        let mut t: Vec<u8> = s.windows(2).position(|w| w == [0, 0]).map_or(s.to_vec(), |k| s[..k].to_vec());
+        if t.len() % 2 == 1 {
+            t.push(0);
+        }
+        let u: Vec<u16> = t.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        if let Ok(u) = String::from_utf16(&u) {
+            if !u.is_empty() && u.chars().all(|c| (' '..'\x7f').contains(&c)) {
+                return Some(u);
+            }
+        }
+        let a = &s[..s.iter().position(|&b| b == 0).unwrap_or(s.len())];
+        if a.len() >= 2 && a.iter().all(|&b| (32..0x7f).contains(&b)) {
+            return Some(String::from_utf8_lossy(a).into_owned());
+        }
+    }
+    None
 }
 
 /// What to look for in the code of a program.
@@ -252,7 +232,7 @@ pub fn find(d: &[u8], w: &Wanted, natives: &HashMap<u32, String>, most: usize) -
             236 => [0, 8].map(|k| u64::from(word(&o, k)) | u64::from(word(&o, k + 4)) << 32).into_iter().find(|v| w.hashes64.contains(v)).map(|v| ("number", v.to_string())),
             48 if w.hashes64.contains(&u64::from_le_bytes(o[..8].try_into()?)) => Some(("number", u64::from_le_bytes(o[..8].try_into()?).to_string())),
             NATIVE if w.natives.contains(&word(&o, 0)) => Some(("native", natives.get(&word(&o, 0)).cloned().unwrap_or_else(|| format!("native_{:x}", word(&o, 0))))),
-            52 if !w.text.is_empty() => crate::decompile::string_at(&p, word(&o, 0) as usize)
+            52 if !w.text.is_empty() => string_at(&p, word(&o, 0) as usize)
                 .filter(|t| if w.exact { t.contains(&w.text) } else { t.to_lowercase().contains(&w.text) })
                 .map(|t| ("text", t)),
             _ => None,
@@ -377,11 +357,6 @@ impl Program<'_> {
 }
 
 /// An opcode's length in bytes, with its operands (0: not known).
-#[cfg(test)]
-pub(crate) fn len_of(op: usize) -> usize {
-    LEN[op] as usize
-}
-
 const LEN: [u8; 530] = [
     2, 3, 2, 2, 2, 2, 2, 4, 4, 3, 4, 3, 3, 2, 2, 2, 2, 2, 2, 2, 4, 4, 3, 3, 2, 2,
     2, 2, 2, 2, 2, 4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 6, 6, 10, 6, 18, 3,
@@ -406,7 +381,7 @@ const LEN: [u8; 530] = [
     6, 2, 6, 6, 2, 2, 2, 6, 6, 7,
 ];
 
-pub(crate) const NAMES: [&str; 530] = [
+const NAMES: [&str; 530] = [
     "nop", "ldarg", "ldarg.0", "ldarg.1", "ldarg.2", "ldarg.3", "ldarg.4", "ldargs", "ldargs4", "starg", "stargs", "ldarga",
     "ldloc", "ldloc.0", "ldloc.1", "ldloc.2", "ldloc.3", "ldloc.4", "ldloc.5", "ldloc.6", "ldlocs", "ldlocs4", "ldloca", "stloc",
     "stloc.0", "stloc.1", "stloc.2", "stloc.3", "stloc.4", "stloc.5", "stloc.6", "stlocs", "stloc.keep", "push", "push", "push",
@@ -455,7 +430,7 @@ pub(crate) const NAMES: [&str; 530] = [
 ];
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// `x` coded as the game codes it: the inverse of `decode`.
@@ -493,7 +468,7 @@ mod tests {
         // the switch's cases, from 0x14 + 2: to 0x1e and 0x0c
         d[0x1E0..0x1E4].copy_from_slice(&8i32.to_le_bytes());
         d[0x1E4..0x1E8].copy_from_slice(&(-10i32).to_le_bytes());
-        let names = natives(br#"{"natives": {"N": {"rva": "0x1234", "namespace": "NS"}}}"#).unwrap();
+        let names: HashMap<u32, String> = [(0x1234, "NS::N".to_string())].into();
         let l = disassemble(&d, &names).unwrap();
         for want in ["; program abcd1234: 32 bytes of code, 5 instructions", "        0  push.i32 7", "        6  brtrue L_1e", "L_c:\n        c  native NS::N 0 1", "       14  switch L_1e, L_c", "L_1e:\n       1e  ret"] {
             assert!(l.contains(want), "{want:?} in\n{l}");
@@ -575,7 +550,7 @@ mod tests {
     fn damaged_sizes_are_refused() {
         let good = empty();
         assert!(Program::new(&good).is_ok());
-        for (at, value, why) in [(0xF8, u32::MAX, "code runs past"), (0xF8, u32::MAX - 0x17F, "code runs past"), (0x2C, u32::MAX, "type records"), (0x2C, 0x01E1_E1E2, "type records"), (0x144, u32::MAX, "past the end"), (0xEC, 1, "out of range")] {
+        for (at, value, why) in [(0xF8, u32::MAX, "code runs past"), (0xF8, u32::MAX - 0x17F, "code runs past"), (0x144, u32::MAX, "past the end"), (0xEC, 1, "out of range")] {
             let mut d = good.clone();
             d[at..at + 4].copy_from_slice(&value.to_le_bytes());
             let e = Program::new(&d).err().map(|e| e.to_string()).unwrap_or_default();
@@ -595,10 +570,19 @@ mod tests {
         assert!(p.cases(0, &sw(1 << 16, 0)).is_err());
     }
 
+    /// A made-up uncoded program with this code.
+    pub(crate) fn program(code: &[u8]) -> Vec<u8> {
+        let mut d = empty();
+        d[0xF8..0xFC].copy_from_slice(&(code.len() as u32).to_le_bytes());
+        d.truncate(0x180);
+        d.extend(code);
+        d.resize(d.len().max(0x200), 0);
+        d
+    }
+
     fn empty() -> Vec<u8> {
         let mut d = vec![0u8; 0x200];
         d[0x1C..0x24].copy_from_slice(&MAGIC.to_le_bytes());
-        d[0x30..0x38].copy_from_slice(&(BASE + 0x180).to_le_bytes());
         d[0xE8..0xF0].copy_from_slice(&(BASE + 0x180).to_le_bytes());
         d[0xF0..0xF8].copy_from_slice(&(BASE + 0x1E0).to_le_bytes());
         d[0x148..0x150].copy_from_slice(&(BASE + 0x180).to_le_bytes());

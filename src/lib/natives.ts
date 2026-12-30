@@ -74,6 +74,10 @@ export class NativeNames {
     }
   }
 
+  get size(): number {
+    return this.rows.size;
+  }
+
   all(): Iterable<NativeRow> {
     return this.rows.values();
   }

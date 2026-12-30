@@ -1,4 +1,6 @@
 // programs that use this server stop waiting after a minute, so long work answers in between and goes on at the next call
+export class BusyError extends Error {}
+
 export class Budget {
   private end: number;
 
@@ -13,7 +15,7 @@ export class Budget {
   async wait<T>(work: Promise<T>, what: string): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`Still busy: ${what}. The work goes on, so call this tool again in a few seconds.`)), Math.max(0, this.end - Date.now()));
+      timer = setTimeout(() => reject(new BusyError(`Still busy: ${what}. The work goes on, so call this tool again in a few seconds.`)), Math.max(0, this.end - Date.now()));
     });
     try {
       return await Promise.race([work, late]);

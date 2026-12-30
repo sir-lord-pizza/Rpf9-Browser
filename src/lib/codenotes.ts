@@ -12,22 +12,20 @@ const SIZES: Record<string, string> = {
 };
 
 // what the mouse shows on words and natives in the editor, as a comment for the top of a file
-export async function codeNotes(code: string, language: 'c' | 'cs'): Promise<string> {
+export async function codeNotes(code: string): Promise<string> {
   const lines: string[] = [];
-  if (language === 'cs') {
-    const meanings = new Map<string, { words: string[]; more: number }>();
-    for (const word of new Set(code.replace(/\/\/.*$/gm, '').match(/\w+/g))) {
-      const text = SIZES[/^(Cells|Bytes)\d+$/.exec(word)?.[1] ?? ''] ?? explain(word);
-      if (!text) continue;
-      const known = meanings.get(text);
-      if (!known) meanings.set(text, { words: [word], more: 0 });
-      else if (known.words.length < EXAMPLES) known.words.push(word);
-      else known.more++;
-    }
-    if (meanings.size) lines.push('', 'WORDS');
-    for (const [text, { words, more }] of meanings) lines.push(`  ${words.join(', ')}${more ? ` and ${more} more` : ''}`, `      ${text}`);
+  const meanings = new Map<string, { words: string[]; more: number }>();
+  for (const word of new Set(code.replace(/\/\/.*$/gm, '').match(/\w+/g))) {
+    const text = SIZES[/^(Cells|Bytes)\d+$/.exec(word)?.[1] ?? ''] ?? explain(word);
+    if (!text) continue;
+    const known = meanings.get(text);
+    if (!known) meanings.set(text, { words: [word], more: 0 });
+    else if (known.words.length < EXAMPLES) known.words.push(word);
+    else known.more++;
   }
-  const names = await nativeNames(language);
+  if (meanings.size) lines.push('', 'WORDS');
+  for (const [text, { words, more }] of meanings) lines.push(`  ${words.join(', ')}${more ? ` and ${more} more` : ''}`, `      ${text}`);
+  const names = await nativeNames();
   const natives: string[] = [];
   for (const call of new Set(Array.from(code.matchAll(NATIVE_CALL), (m) => m[0]))) {
     const [space, name] = call.split(/\.|::/);

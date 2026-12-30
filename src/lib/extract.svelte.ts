@@ -3,7 +3,7 @@ import { app } from './app.svelte';
 import { codeNotes } from './codenotes';
 import { CSharp, type Libraries } from './csharp.svelte';
 import { download } from './format';
-import { isScript, Scripts } from './scripts.svelte';
+import { isScript } from './scripts';
 import { isContainer, type ExtractItem, type ExtractTarget, type TreeNode } from './tree';
 import { refKey } from './types';
 
@@ -14,7 +14,7 @@ interface Out {
   data: Uint8Array;
 }
 
-export type ExtractWhat = 'all' | 'sounds' | 'converted' | 'scripts' | 'csharp';
+export type ExtractWhat = 'all' | 'sounds' | 'converted' | 'scripts';
 
 export interface CodeOptions {
   // the slow and better version of C# code
@@ -22,8 +22,6 @@ export interface CodeOptions {
   // a comment at the top that explains words and natives
   notes: boolean;
 }
-
-type Writer = Scripts | CSharp;
 
 // from this number on, it is faster to connect all scripts of an archive once
 const MANY = 12;
@@ -35,7 +33,6 @@ function betterWorkers(): number {
   return Math.min(most, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
 }
 
-const isCode = (what: ExtractWhat) => what === 'scripts' || what === 'csharp';
 
 const SOUND_EXT: Record<string, string> = { 'audio/ogg': 'opus', 'audio/wav': 'wav' };
 
@@ -57,7 +54,7 @@ class Extract {
   private quick = 0;
   private began = 0;
   private cancelled = false;
-  private writers = $state.raw<Writer[]>([]);
+  private writers = $state.raw<CSharp[]>([]);
 
   ask(target: ExtractTarget) {
     this.failed = [];
@@ -117,7 +114,7 @@ class Extract {
     this.quick = 0;
     this.began = 0;
     this.writers = [];
-    const kind = isCode(what) ? 'script' : 'sound';
+    const kind = what === 'scripts' ? 'script' : 'sound';
     try {
       let dir: FileSystemDirectoryHandle | null = null;
       if (to === 'folder') {
@@ -125,10 +122,9 @@ class Extract {
         dir = await dir.getDirectoryHandle(clean(target.name), { create: true });
       }
       let items = await this.collect(target, unpackNested || what !== 'all');
-      if (isCode(what)) items = byArchive(items.filter((x) => isScript(x.node)));
-      if (what === 'scripts') this.writers = [new Scripts()];
-      if (what === 'csharp' && !better) this.writers = [new CSharp(items.length > MANY ? 'all' : 'quick')];
-      if (what === 'csharp' && better) {
+      if (what === 'scripts') items = byArchive(items.filter((x) => isScript(x.node)));
+      if (what === 'scripts' && !better) this.writers = [new CSharp(items.length > MANY ? 'all' : 'quick')];
+      if (what === 'scripts' && better) {
         const libraries: Libraries = new Map();
         this.writers = Array.from({ length: Math.min(betterWorkers(), items.length) }, () => new CSharp(libraries));
       }
@@ -152,10 +148,10 @@ class Extract {
 
   // one file for each writer at the same time, in the order in which they are ready
   private async *results(items: ExtractItem[]): AsyncGenerator<Out> {
-    const lanes: (Writer | null)[] = this.writers.length ? [...this.writers] : [null];
-    const busy = new Map<Writer | null, Promise<{ lane: Writer | null; out: Out[] }>>();
+    const lanes: (CSharp | null)[] = this.writers.length ? [...this.writers] : [null];
+    const busy = new Map<CSharp | null, Promise<{ lane: CSharp | null; out: Out[] }>>();
     let next = 0;
-    const start = (lane: Writer | null) => {
+    const start = (lane: CSharp | null) => {
       if (this.cancelled || next >= items.length) return;
       busy.set(lane, this.read(items[next++], lane).then((out) => ({ lane, out })));
     };
@@ -169,7 +165,7 @@ class Extract {
     }
   }
 
-  private async read(item: ExtractItem, writer: Writer | null): Promise<Out[]> {
+  private async read(item: ExtractItem, writer: CSharp | null): Promise<Out[]> {
     this.current = item.path;
     try {
       const out = writer ? await this.code(item, writer) : await this.outputs(item, await app.read(item.node));
@@ -184,20 +180,19 @@ class Extract {
     }
   }
 
-  private async code(item: ExtractItem, writer: Writer): Promise<Out[]> {
-    const isCs = writer instanceof CSharp;
+  private async code(item: ExtractItem, writer: CSharp): Promise<Out[]> {
     const made = await writer.export(item.node);
     this.notice ||= made.notice;
-    if ('better' in made && !made.better) this.quick++;
+    if (!made.better) this.quick++;
     let { data } = made;
     if (this.notes) {
-      const notes = new TextEncoder().encode(await codeNotes(new TextDecoder().decode(data), isCs ? 'cs' : 'c'));
+      const notes = new TextEncoder().encode(await codeNotes(new TextDecoder().decode(data)));
       const both = new Uint8Array(notes.length + data.length);
       both.set(notes);
       both.set(data, notes.length);
       data = both;
     }
-    return [{ path: item.path.replace(/\.zscript$/i, '') + (isCs ? '.cs' : '.c'), data }];
+    return [{ path: item.path.replace(/\.zscript$/i, '') + '.cs', data }];
   }
 
   private async outputs(item: ExtractItem, data: Uint8Array): Promise<Out[]> {
@@ -241,7 +236,7 @@ class Extract {
       for await (const { path, data } of self.results(items)) yield { name: path, input: data, lastModified: new Date() };
     }
     const blob = await downloadZip(files()).blob();
-    if (!this.cancelled && this.saved) download(`${name}${this.what === 'all' ? '' : isCode(this.what) ? '_scripts' : '_sounds'}.zip`, blob, 'application/zip');
+    if (!this.cancelled && this.saved) download(`${name}${this.what === 'all' ? '' : this.what === 'scripts' ? '_scripts' : '_sounds'}.zip`, blob, 'application/zip');
   }
 
   get step(): string {

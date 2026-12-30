@@ -20,7 +20,6 @@
   import { onDestroy } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { codeBack } from '../lib/codeback.svelte';
-  import * as cLinks from '../lib/codelinks';
   import { codeLinks, type Link } from '../lib/codelinks';
   import { csharp as csharpCode } from '../lib/csharp.svelte';
   import * as csLinks from '../lib/cslinks';
@@ -31,14 +30,9 @@
   import { languageOf } from '../lib/kinds';
   import { nativeHover } from '../lib/nativehover';
   import { nativeNames } from '../lib/nativelists';
-  import { scripts } from '../lib/scripts.svelte';
   import type { TreeNode } from '../lib/tree';
-  import type { CodeTab } from '../lib/types';
 
-  let { data, node, lang: forced = '', code }: { data: Uint8Array; node: TreeNode; lang?: string; code?: CodeTab } = $props();
-
-  let links = $derived(!!code);
-  let isCs = $derived(code === 'cs');
+  let { data, node, lang: forced = '', isCs = false }: { data: Uint8Array; node: TreeNode; lang?: string; isCs?: boolean } = $props();
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
@@ -139,11 +133,11 @@
       }),
     });
     view.contentDOM.tabIndex = 0;
-    if (code) void showNatives(view, code);
+    if (isCs) void showNatives(view);
   }
 
-  async function showNatives(to: EditorView, tab: CodeTab) {
-    const names = await nativeNames(tab === 'cs' ? 'cs' : 'c');
+  async function showNatives(to: EditorView) {
+    const names = await nativeNames();
     if (view === to) to.dispatch({ effects: hovering.reconfigure(nativeHover(names)) });
   }
 
@@ -156,8 +150,8 @@
   async function csPattern(texts: string[]): Promise<RegExp> {
     const h = hashText(texts[0]);
     if (h) return new RegExp(hashPattern(h, [...texts.slice(1), ...csLinks.wordsOf(view!.state.doc.toString(), keysOf(h))]), 'gi');
-    const [space, name] = texts[0].split('::');
-    const row = name ? (await nativeNames('c')).find(space, name) : undefined;
+    const [space, name] = texts[0].split('.');
+    const row = name ? (await nativeNames()).find(space, name) : undefined;
     const words = row ? [row.name, ...row.all.map((x) => x.name.split('::').pop()!)] : texts;
     return new RegExp(words.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi');
   }
@@ -185,14 +179,14 @@
 
   $effect(() => {
     const j = app.jumpTo;
-    if (!j || j.node !== node || owner !== node || !view || built !== data || j.line < 1 || (j.tab && j.tab !== code)) return;
+    if (!j || j.node !== node || owner !== node || !view || built !== data || j.line < 1 || (j.exact && !isCs)) return;
     const { doc } = view.state;
     let line = doc.line(Math.min(j.line, doc.lines));
     let from = Math.min(line.from + j.column - 1, line.to);
     let { length } = j;
     if (j.exact) {
       const x = j.exact;
-      const { functionPlace, valuePlaces } = isCs ? csLinks : cLinks;
+      const { functionPlace, valuePlaces } = csLinks;
       const text = doc.toString();
       const place = 'pos' in x ? x.pos : 'fn' in x ? functionPlace(text, x.fn) : 'type' in x ? csLinks.typePlace(text, x.type) : (valuePlaces(text, x.value, 0)[0] ?? -1);
       if (place < 0) app.toast('info', `${'value' in x ? 'This value' : 'type' in x ? 'This type' : 'This function'} is not in the code of this script.`);
@@ -216,14 +210,10 @@
       let skip = j.find.nth;
       let start = 0;
       if (j.code) {
-        // the instructions have their place at the start of the line, the code has the place of each function
-        const own = new RegExp(`^ +${j.code.at.toString(16)}  `, 'm').exec(text);
-        const heads = own ? [] : [...text.matchAll(/^.*(?:\/\/ \+0x|^\/\/ f_)([0-9a-f]+)\b.*$/gm)];
-        const k = heads.reduce((k, h, i) => (parseInt(h[1], 16) <= j.code!.at ? i : k), -1);
-        const first = parseInt(heads[k]?.[1] ?? '0', 16);
-        start = own?.index ?? heads[k]?.index ?? 0;
-        text = text.slice(start, own ? text.indexOf('\n', start) : heads[k + 1]?.index);
-        skip = own ? 0 : j.code.all.filter((a) => a >= first && a < j.code!.at).length;
+        // the instructions have their place at the start of the line
+        start = new RegExp(`^ +${j.code.at.toString(16)}  `, 'm').exec(text)?.index ?? 0;
+        text = text.slice(start, text.indexOf('\n', start));
+        skip = 0;
         line = doc.lineAt(start);
         from = line.from;
         length = 0;
@@ -251,9 +241,8 @@
   }
 
   function linkExtension(): Extension {
-    if (!links || !linksOn) return [];
-    if (isCs) return codeLinks((line, column) => csLinks.linkAt(line, column, (name) => csharpCode.knows(name), (name) => csharpCode.isType(name)), follow);
-    return codeLinks((line, column) => cLinks.linkAt(line, column, (name) => scripts.knows(name)), follow);
+    if (!isCs || !linksOn) return [];
+    return codeLinks((line, column) => csLinks.linkAt(line, column, (name) => csharpCode.knows(name), (name) => csharpCode.isType(name)), follow);
   }
 
   function toggleLinks() {
@@ -271,18 +260,18 @@
       if (place >= 0) return goTo(pos, place);
       const target = csharpCode.withType(node, link.name);
       if (!target) return app.toast('info', `The code of ${link.name} is not in this script or in the scripts it uses.`);
-      codeBack.leave(node, pos, code!);
-      return app.openAt(target, { type: link.name }, code);
+      codeBack.leave(node, pos);
+      return app.openAt(target, { type: link.name });
     }
     if (link.kind === 'function' || link.script) {
-      const target = link.script ? (isCs ? csharpCode : scripts).named(node, link.script) : node;
+      const target = link.script ? csharpCode.named(node, link.script) : node;
       if (!target) return app.toast('info', `The script "${link.script}" is not in this archive.`);
-      if (target === node && link.kind === 'function' && (isCs ? csLinks : cLinks).functionPlace(text, link.at) < 0) return app.toast('info', 'This function is not in the code of this script.');
-      codeBack.leave(node, pos, code!);
-      return app.openAt(target, link.kind === 'function' ? { fn: link.at } : { value: link.name }, code);
+      if (target === node && link.kind === 'function' && csLinks.functionPlace(text, link.at) < 0) return app.toast('info', 'This function is not in the code of this script.');
+      codeBack.leave(node, pos);
+      return app.openAt(target, link.kind === 'function' ? { fn: link.at } : { value: link.name });
     }
     const { doc } = view!.state;
-    const places = (isCs ? csLinks : cLinks).valuePlaces(text, link.name, pos).filter((x) => x !== link.from);
+    const places = csLinks.valuePlaces(text, link.name, pos).filter((x) => x !== link.from);
     if (!places.length) return app.toast('info', `This is the only place that shows where ${link.name} comes from.`);
     if (places.length === 1) return goTo(pos, places[0]);
     const list = places.map((at) => {
@@ -294,8 +283,8 @@
 
   function goTo(from: number, to: number) {
     choices = null;
-    codeBack.leave(node, from, code!);
-    app.openAt(node, { pos: to }, code);
+    codeBack.leave(node, from);
+    app.openAt(node, { pos: to });
   }
 
   function keydown(e: KeyboardEvent) {
@@ -303,7 +292,7 @@
       choices = null;
       e.preventDefault();
       e.stopPropagation();
-    } else if (links && linksOn && e.altKey && e.key === 'ArrowLeft' && codeBack.places.length) {
+    } else if (isCs && linksOn && e.altKey && e.key === 'ArrowLeft' && codeBack.places.length) {
       e.preventDefault();
       codeBack.go();
     }
@@ -315,10 +304,10 @@
 <div class="text">
   <div class="bar">
     <span class="badge accent">{lang === 'plain' ? 'Text' : lang.toUpperCase()}</span>
-    {#if links && linksOn && codeBack.places.length}<button class="btn small" onclick={() => codeBack.go()} title="Back to where you followed a link (Alt+Left)">Back</button>{/if}
+    {#if isCs && linksOn && codeBack.places.length}<button class="btn small" onclick={() => codeBack.go()} title="Back to where you followed a link (Alt+Left)">Back</button>{/if}
     <span class="muted">Press <kbd>Ctrl</kbd>+<kbd>F</kbd> in the text to search it</span>
     <span class="grow"></span>
-    {#if links}<label class="check" title="Hold Ctrl and click a function or a value to go to where it comes from"><input type="checkbox" checked={linksOn} onchange={toggleLinks} />Links</label>{/if}
+    {#if isCs}<label class="check" title="Hold Ctrl and click a function or a value to go to where it comes from"><input type="checkbox" checked={linksOn} onchange={toggleLinks} />Links</label>{/if}
     <label class="check"><input type="checkbox" checked={wrap} onchange={toggleWrap} />Wrap lines</label>
   </div>
   <div class="cm" bind:this={host}></div>

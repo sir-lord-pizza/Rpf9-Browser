@@ -91,16 +91,21 @@ export function typePlace(text: string, name: string): number {
   return -1;
 }
 
+function methodEnd(text: string, start: number, space: string): number {
+  const close = text.indexOf(`\n${space}}`, start);
+  const open = text.indexOf(`\n${space}{`, start);
+  const next = text.indexOf('\n\n', start);
+  const hasBody = open >= 0 && (next < 0 || open < next);
+  const end = hasBody && close >= 0 ? close + space.length + 2 : text.indexOf('\n', start);
+  return end < 0 ? text.length : end;
+}
+
 function methodAround(text: string, pos: number): [number, number] | null {
   for (let start = lineStart(text, pos); ; start = lineStart(text, start - 1)) {
     const head = HEAD.exec(lineAt(text, start));
     if (head) {
-      const close = text.indexOf(`\n${head[1]}}`, start);
-      const open = text.indexOf(`\n${head[1]}{`, start);
-      const next = text.indexOf('\n\n', start);
-      const hasBody = open >= 0 && (next < 0 || open < next);
-      const end = hasBody && close >= 0 ? close + head[1].length + 2 : text.indexOf('\n', start);
-      if (end < 0 || pos <= end) return [start, end < 0 ? text.length : end];
+      const end = methodEnd(text, start, head[1]);
+      if (pos <= end) return [start, end];
     }
     if (start === 0) return null;
   }
@@ -108,16 +113,34 @@ function methodAround(text: string, pos: number): [number, number] | null {
 
 // the methods that have a place in the game, in the order of the text
 export function methodsOf(text: string): { at: number; from: number; to: number }[] {
-  const out = new Map<number, { at: number; from: number; to: number }>();
-  const add = (at: number, index: number) => {
-    const range = methodAround(text, index);
-    if (range && !out.has(at)) out.set(at, { at, from: range[0], to: range[1] });
+  // one time through the lines, because the largest scripts have many megabytes. `last` is the furthest end so far
+  const methods: { from: number; to: number; last: number }[] = [];
+  for (let from = 0, line; from < text.length; from = line + 1) {
+    line = text.indexOf('\n', from);
+    if (line < 0) line = text.length;
+    const head = text.startsWith('    ', from) ? HEAD.exec(text.slice(from, line)) : null;
+    if (!head) continue;
+    const to = methodEnd(text, from, head[1]);
+    methods.push({ from, to, last: Math.max(to, methods.at(-1)?.last ?? 0) });
+  }
+  const around = (pos: number) => {
+    let low = 0;
+    for (let high = methods.length; low < high; ) {
+      const mid = (low + high) >> 1;
+      if (methods[mid].from <= pos) low = mid + 1;
+      else high = mid;
+    }
+    for (let i = low - 1; i >= 0 && methods[i].last >= pos; i--) if (methods[i].to >= pos) return methods[i];
   };
-  for (const { at, index } of heads(text)) add(at, index);
+  const out = new Map<number, { at: number; from: number; to: number }>();
+  for (const { at, index } of heads(text)) {
+    const m = out.has(at) ? undefined : around(index);
+    if (m) out.set(at, { at, from: m.from, to: m.to });
+  }
   return [...out.values()].sort((a, b) => a.from - b.from);
 }
 
-function* heads(text: string): Generator<{ at: number; index: number }> {
+export function* heads(text: string): Generator<{ at: number; index: number }> {
   for (const m of text.matchAll(/^ +(?!return |await |else |throw |new |yield |case )[\w.<>[\], ]+ func_([0-9A-F]{6})\(/gm)) yield { at: parseInt(m[1], 16), index: m.index };
   for (const m of text.matchAll(/\/\/ func_([0-9A-F]{6})\b/g)) yield { at: parseInt(m[1], 16), index: m.index };
 }

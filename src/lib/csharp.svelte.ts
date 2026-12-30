@@ -9,7 +9,7 @@ import { gameTexts } from './gametexts';
 import { scriptLists } from './namesources';
 import { forgetNatives } from './nativelists';
 import { Client, FatalError } from './rpc';
-import { scriptNode, scripts } from './scripts.svelte';
+import { scriptNode } from './scripts';
 import type { TreeNode } from './tree';
 import { entryName } from './tree';
 import { refKey, type ArchiveRef, type EntryRow } from './types';
@@ -143,7 +143,7 @@ export class CSharp {
     } catch (e) {
       if (e instanceof FatalError) this.drop(s, e);
       if (my !== this.turn) return null;
-      if (e instanceof FatalError) throw new Error(`The decompiler can not write this script as C#. The other tabs still work. (${e.message})`);
+      if (e instanceof FatalError) throw new Error(`The decompiler can not write this script as C#. The tab Instructions still works. (${e.message})`);
       throw e;
     } finally {
       if (my === this.turn) this.status = '';
@@ -449,7 +449,7 @@ export class CSharp {
       const what = missing === 1 ? 'one script' : `${count(missing)} scripts`;
       out.push(`This script uses ${what} that ${disk ? 'a loose file does not have, so open it from its archive for better code' : 'this archive does not have'}. Parts of the code are missing because of that.`);
     }
-    if (stats.failed) out.push(`${stats.failed === 1 ? 'One function' : `${count(stats.failed)} functions`} could not be written as C#. A comment in the code says which. The tab Code (old) may still show them.`);
+    if (stats.failed) out.push(`${stats.failed === 1 ? 'One function' : `${count(stats.failed)} functions`} could not be written as C#. A comment in the code says which. The tab Instructions shows what they do, step by step.`);
     if (natives && stats.nativeCalls > 20 && stats.nativesNamed * 2 < stats.nativeCalls) out.push('Most natives have no name here. The lists are made for GTA VI Xbox 1.0.2.1, so this may be another version of the game.');
     return out;
   }
@@ -459,6 +459,5 @@ export const csharp = new CSharp();
 
 export function stopScripts() {
   forgetNatives();
-  scripts.stop();
   csharp.stop();
 }

@@ -1,9 +1,9 @@
 import { app } from './app.svelte';
 import { patterns, type Matcher } from './glob';
-import { joaat, name64 } from './hash';
-import { buildRegex, hashIn } from './match';
+import { buildRegex } from './match';
 import { nativeNames } from './nativelists';
-import { isScript } from './scripts.svelte';
+import { scriptQuery } from './scriptquery';
+import { isScript } from './scripts';
 import { startWorker, wasmModule } from './workers';
 import { isContainer, pathOf, type ExtractTarget, type TreeNode } from './tree';
 import type { ArchiveRef, ScriptQuery, SearchHit, SearchQuery, SearchTask } from './types';
@@ -35,7 +35,7 @@ const WORKER_MEMORY = 128 * 1024 * 1024;
 class Search {
   options = $state<SearchOptions>({
     text: '',
-    mode: 'contents',
+    mode: 'names',
     regex: false,
     matchCase: false,
     recursive: true,
@@ -167,30 +167,9 @@ class Search {
     this.found = this.matches = this.all.length;
   }
 
-  // the code of scripts is scrambled, and natives are only an address there
   private async scriptQuery(q: SearchQuery, needed: boolean): Promise<ScriptQuery> {
-    const text = q.text.trim();
-    const hash = hashIn(q);
-    const name = /^(?:(?:joaat|murmur64|Hash|Hash64)\(")?([\w@.:-]{3,})(?:"\))?$/.exec(text)?.[1];
-    // scripts have models by the long hash, and most other things by the short one
-    const hashes = hash?.size === 4 ? hash.values.map(Number) : name && !hash && !q.regex ? [joaat(name)] : [];
-    const hashes64 = hash?.size === 8 ? hash.values.map(String) : name && !hash && !q.regex ? [String(name64(name))] : [];
-    const out: ScriptQuery = { hashes, hashes64, natives: [], text: q.regex ? '' : q.matchCase ? text : text.toLowerCase(), exact: q.matchCase, table: '' };
-    if (!needed) return out;
-    this.phase = 'Loading the names of natives';
-    const all = await nativeNames('c');
-    const re = buildRegex({ ...q, text });
-    const fits = (name: string) => {
-      re.lastIndex = 0;
-      return re.test(name);
-    };
-    for (const n of all.all()) {
-      if (!n.at) continue;
-      const name = n.space ? `${n.space}::${n.name}` : n.name;
-      // the C# code can have the name of another list
-      if (text.length > 2 && (fits(name) || n.all.some((x) => fits(x.name)))) out.natives.push(n.at);
-      out.table += `${n.at.toString(16)}\t${name}\n`;
-    }
+    if (needed) this.phase = 'Loading the names of natives';
+    const out = scriptQuery(q, needed ? await nativeNames() : null);
     this.phase = 'Searching';
     return out;
   }

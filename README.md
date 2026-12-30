@@ -15,7 +15,7 @@ Everything happens on your own computer. When you "open" a file, the page reads 
 * Turn the game's binary data into something you can read:
   * `.zmt`, `.zmap`, `.ztyp` and other meta data become XML.
   * `.zldbmt` text tables become a list of the texts you see in the game.
-  * `.zscript` script programs become code that you can read, in a style like the C language. See [Reading scripts](#reading-scripts).
+  * `.zscript` script programs become C#, the language that the game's makers wrote them in. See [Reading scripts](#reading-scripts).
   * Animations, ray tracing data, particle effects, audio settings and more become JSON.
   * Sound containers (`.awc`) get a player for each sound, so you can listen to them right in the page. Some sounds use XMA2, a sound format only the Xbox uses. The page converts those to WAV first, because no browser can play XMA2.
   * Height maps and surface masks become images.
@@ -32,7 +32,7 @@ Everything happens on your own computer. When you "open" a file, the page reads 
 * Extract only the files you want. Tick the boxes in the file list, then click **Extract selected**. Hold Ctrl and click to add one file, hold Shift and click to add everything in between, or press Ctrl+A to select the whole list. If you typed something in **Filter this folder** and ticked nothing, the button extracts only the files that the filter shows.
 * Extract everything that a search found, with the **Extract results** button above the results. You can also use the filters alone. Choose **In file names**, keep the search text empty, and fill in which files to include or leave out, for example `*.meta`. A folder or archive that was found is only saved in full when none of the files in it were found by themselves.
 * Save all sounds of a folder or archive at once. You can choose to get the sound files as they are (`.awc`), or converted so that a normal music player can play them. Converted sounds become `.opus` or `.wav` files. Pick this in the Extract window.
-* Save all scripts of a folder or archive at once as code. Pick this in the Extract window too. You can choose C# (`.cs` files) or the older form (`.c` files), and there are two options:
+* Save all scripts of a folder or archive at once as code. Pick this in the Extract window too. Each script becomes a `.cs` file, which is a file with C# code. There are two options:
   * **Better version of the C# code.** Without it you get the quick version, and all scripts of the story take about 5 minutes. With it the code is easier to read, but the page has to do much more work. All scripts of the story can then take up to an hour, and you need a few GB of free memory. The window shows about how long it still takes.
   * **Explain words and natives in a comment at the top of each file.** When you read code on the page, you can hold the mouse on a word to see what it means, or to see other names for a native. This option writes the same information at the top of each file. Words with the same meaning, such as all functions without a name, are explained one time together.
 * Save lists of all vehicles, peds, weapons, weapon attachments and objects, with their hash and names. See [Model lists](#model-lists).
@@ -80,12 +80,12 @@ Natives, the functions of the game itself, also have a long number. That number 
 
 ### Searching for hashes and natives
 
-Choose **In file contents** on the search page, and type one of these:
+Choose **In file contents** on the search page (it starts with **In file names**), and type one of these:
 
 | What you type | What you find |
 |---|---|
 | Any text, for example `Stranger` | Files that hold this text |
-| A hash, for example `0x24E4B541`, `24E4B541` or `618968385` | Files and scripts that use this hash. It does not matter how you write it: as hex (with letters) or as a normal number, short (8 characters) or long (16 characters). Scripts show hashes as normal numbers |
+| A hash, for example `0x24E4B541`, `24E4B541` or `618968385` | Files and scripts that use this hash. It does not matter how you write it: as hex (with letters) or as a normal number, short (8 characters) or long (16 characters). Scripts show hashes as hex, or as a name when it is known |
 | A full name, for example `kamacho` | Files that hold this name as text, and scripts that use its long or short hash |
 | A part of the name of a native, for example `SET_ENTITY_COORDS` | Every place in the scripts that calls such a native |
 
@@ -168,40 +168,46 @@ Good to know:
 
 ### Reading scripts
 
-Scripts run the missions, activities and much of the logic of the game. The game stores them as instructions for a machine, not as the code that people wrote. The page works out what the code must have looked like. This is called decompiling.
+Scripts run the missions, activities and much of the logic of the game. Their makers wrote them in C#, a well known programming language. The game does not hold that code. It only holds instructions for a machine. The page works out what the C# code must have looked like. This is called decompiling.
 
-Click a `.zscript` file and you see two buttons. **Code** shows the readable code. **Instructions** shows the raw list of machine instructions, which is useful if you want to check the code. You can save both.
+Click a `.zscript` file and you see two buttons. **C#** shows the code. **Instructions** shows the raw list of machine instructions, which is useful if you want to check the code. You can save both.
+
+**First quick, then better.** The first time, the page downloads the decompiler and its lists of names, about 12 MB. After that you see the code within a few seconds. This is the quick version. In the background the page then works on a better version, with more types and names. It has to study the scripts that many others use for that, which takes a minute or two and about 2 GB of memory. When it is done, press **Show the better version**. The page never changes the code by itself while you are reading. The browser keeps this work, so the next time it is fast. On a computer with little memory, the page asks first.
+
+The game does not keep the names of most things, so many names in the code are made up from what is known:
 
 | In the code | What it means |
 |---|---|
-| `f_1a2b`, `f_1a2b_Start` | A function, a piece of code with its own job. It is named after its place in the file. When its real name is known, that comes after it |
-| `T501`, `TutorialData` | A type, a description of a thing with its values. It has a number, or its name when that is known |
-| `arg0`, `local_3` | A value that is given to a function, and a value that a function keeps for itself |
-| `static_1c`, `global_7f0` | A value that belongs to the whole script, and a value that all scripts share |
-| `PED::SOME_NAME(...)` | A native. That is a function of the game itself, for example to create a character or to play a sound |
-| `other_script.f_1a2b(...)` | A call to a function in another script |
-| `native.f_2b015(...)` | Also a call to another script: one of the scripts of the game is called `native`. It has small helpers that all scripts share. It is not a native, those are written like `PED::SOME_NAME(...)`. This one puts a hash in a value |
-| `String.Concat(...)`, `new Random(...)` | A built-in function of the script system. Most of them have the same names as in .NET, the system behind the language C# |
-| `murmur64("kamacho")` | The long hash of a name, mostly of a model. In C# code this is `Hash64("kamacho")` |
-| `joaat("weapon_unarmed")` | The short hash of a name. A few of these can be random matches. In C# code this is `Hash("weapon_unarmed")` |
-| `618968385 /* "Stranger" */` | The hash of a text that players see, with the English text next to it. Long texts are cut off. You only get these when `data.rpf` is open too, and for the texts of the story also `story000.rpf`. The easy way is to open the whole game folder |
+| `func_00034A` | A function, a piece of code with its own job. It is named after its place in the script. When its real name is known, you see that, with the place behind it |
+| `class_464AE7FC86152A24`, `enum_...`, `struct_...` | A type, a description of a thing with its values. The word in front says what kind of type it is, and the rest is the hash of its name. When the name is known, you see only the name |
+| `p0`, `local_3` | A value that is given to a function, and a value that a function keeps for itself |
+| `f_1C` | A value inside a type. The number is its place |
+| `Static_1C`, `Global_7F0` | A value that belongs to the whole script, and a value that all scripts share |
+| `PED.SOME_NAME(...)` | A native. That is a function of the game itself, for example to create a character or to play a sound |
+| `other_script.func_00034A(...)` | A call to a function in another script |
+| `native.func_02B015(...)` | Also a call to another script: one of the scripts of the game is called `native`. It has small helpers that all scripts share. It is not a native, those have words in capitals in front |
+| `Hash64("kamacho")` | The long hash of a name, mostly of a model |
+| `Hash("weapon_unarmed")` | The short hash of a name. A few of these can be random matches |
+| `0x24E4B541 /* "Stranger" */` | The hash of a text that players see, with the English text behind it. Long texts are cut off. You only get these when `data.rpf` is open too, and for the texts of the story also `story000.rpf`. The easy way is to open the whole game folder |
+
+**Explanations.** Hold the mouse on a word to see what it means. Natives with a blue wavy line have other names in other lists, and you see those when you hold the mouse on them. The button **Explain** tells more about how to read a script.
 
 **Links.** Hold Ctrl and move your mouse over the code: names that you can follow get a line under them. Click one to go to where it comes from.
 
-* A function: the place where it starts, also when it is in another script.
-* An argument: the top of its function.
+* A function or a type: the place where it starts, also when it is in another script.
+* A value that is given to a function: the top of that function.
 * A local value: the first place in the function where it gets a value.
 * A static value: the places in the script that give it a value. When there is more than one, you get a list.
 
-The button **Back**, or Alt with the left arrow key, brings you back. You can switch the links off with the box **Links** above the code.
+You can switch the links off with the box **Links** above the code.
 
 Good to know:
 
-* The first script that you open takes about 10 to 15 seconds. Scripts use parts of each other, so the page must read all scripts of the archive first. After that, other scripts open almost at once. This uses about 450 MB of memory, until you close the archive or open a script from another one.
-* About 1 in 575 functions cannot be turned into code yet. Those show their instructions, with the reason above them.
-* The names of natives come from lists of the ViceHook and OpenRage projects. When both have a name, you see the one of ViceHook. The lists belong to one version of the game. If your game is another version, the page notices this and shows numbers instead of wrong names. You can switch each list off in the names window.
-* The game does store hashes of the names of types and some methods. OpenRage found the names for a small part of them.
+* A few functions cannot be written as C#. A comment in the code says which ones.
+* The names of natives come from lists of the OpenRage and ViceHook projects. When both have a name, you see the one of OpenRage. The lists belong to one version of the game. You can switch each list off in the names window.
 * Many native names are found by research and not confirmed, so a name can be wrong.
+* The game does store hashes of the names of types and some methods. OpenRage found the names for a small part of them.
+* The code is made to read, not to build. A C# compiler does not accept it as it is.
 * You cannot change a script and put it back.
 
 ## What a browser cannot do
@@ -260,8 +266,8 @@ These are the tools that the assistant gets:
 |---|---|
 | `list_files`, `find_files` | Look through folders and archives, or find a file by its name |
 | `read_file` | Read a file as text, with game data as XML or JSON |
-| `list_functions`, `read_script` | Read a script as code, one function at a time |
-| `search_scripts` | Find who uses something, in the code of every script |
+| `list_functions`, `read_script` | Read a script as C# code, one function at a time |
+| `search_scripts` | Find who uses something, in the C# code of every script. Natives, names and hashes are quick to find, because the instructions of the scripts are searched first. Other words can take a few minutes the first time |
 | `find_natives` | Find a native, with what it takes and returns |
 | `look_up_hash` | Turn a long or short hash into its name, or a name into both hashes |
 
@@ -269,7 +275,8 @@ Good to know:
 
 * It can only read. It cannot change your game files, and it only looks inside the folder that you picked.
 * The assistant sees what these tools find. If your assistant runs on the internet, like Claude does, those pieces of text are sent to it.
-* The first question about scripts takes up to a minute. It uses about 1.2 GB of memory when all scripts are read.
+* The first question about scripts takes up to a minute, and the largest scripts take longer. The server then says that it is still busy, and the assistant asks again. It can use up to 3 GB of memory when it searches many scripts.
+* It gives the quick version of the C# code. Only the website makes the better version.
 * It downloads the same name lists as the website, and keeps them for a day.
 * To update it, download the file again.
 
@@ -291,10 +298,10 @@ Then open the address that is printed, usually http://localhost:5173.
 The code that reads scripts has tests. A test is a small program that checks if the code still does what it should. Run them with:
 
 ```
-cargo test -p rpfscript
+cargo test -p rpfscript -p rpfcs
 ```
 
-A few tests need the real game files, so they are skipped. To run those too, set `VICERPF_GAME_DIR` to your game folder and run `cargo test --release -p rpfscript -- --include-ignored`.
+A few tests need the real game files, so they are skipped. To run those too, set `VICERPF_GAME_DIR` to your game folder and run `cargo test --release -p rpfscript -p rpfcs -- --include-ignored`.
 
 ## Putting it on GitHub Pages
 
@@ -305,7 +312,9 @@ The published page has a Content Security Policy. This is a rule in the page tha
 ## How it is built
 
 * `crates/rpfweb` is the Rust part. It gives the web page a small set of functions: load keys, open an archive, list its files, read a file, decode a texture, turn data into XML or JSON, and load name lists.
-* `crates/rpfscript` turns script programs into code. It is the decompiler of vicerpf (`src/decompile.rs` at commit `8f56fb0b`), changed to run fast in a browser, where only one processor core is available. In the page it runs in its own background thread.
+* `crates/rpfcs` turns script programs into C#. It uses the decompiler of [OpenRage](https://github.com/ragetools/openrage), and makes its text shorter and easier to read. In the page it runs in its own background thread.
+* `crates/rpfscript` lists the instructions of a script, and searches in them. It comes from vicerpf.
+* `vendor/or-io` is a small part of OpenRage that its decompiler needs.
 * `vendor/vicerpf-core` is a copy of the core of [vicerpf](https://github.com/0x000NULL/vicerpf), with one addition: saving and loading the key file (`Exe::to_keyfile` and `Exe::from_keyfile` at the end of `src/exe.rs`).
 * Most other files in `crates/rpfweb/src` come from vicerpf too: the textures, texture stores, meta data, scripts, sounds and the other readers. They were changed only where the browser needs it, for example to read from browser files instead of files on disk.
 * `mcp` is the MCP server for AI assistants. It uses the same Rust part and the same code as the web page. `npm run mcp` builds it into `dist/mcp`.
@@ -314,7 +323,7 @@ The published page has a Content Security Policy. This is a rule in the page tha
 
 ## Credits
 
-* [vicerpf](https://github.com/0x000NULL/vicerpf) by 0x000NULL (MIT license): the archive format, decryption, textures, the data readers, the script decompiler and the main name list.
+* [vicerpf](https://github.com/0x000NULL/vicerpf) by 0x000NULL (MIT license): the archive format, decryption, textures, the data readers, the list of script instructions and the main name list.
 * [ViceHook](https://github.com/0x000NULL/vicehook) by 0x000NULL: the list of native names. The list is based on the ScriptHook VI NativeDB and falls under the CC BY 4.0 license. The page downloads it from the project itself.
 * [OpenRage](https://github.com/ragetools/openrage) (MIT license): the decompiler that shows scripts as C#. It also gives more native names, and the names of types and methods in scripts, which the page downloads from the project itself. The license text is in [public/licenses/openrage.txt](public/licenses/openrage.txt).
 * [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs) (MIT or Apache 2.0 license): decoding of BCPack compressed textures.

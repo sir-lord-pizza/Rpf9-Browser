@@ -42,8 +42,8 @@
   <form class="form" onsubmit={submit}>
     <div class="line">
       <div class="modes">
-        <button type="button" class:on={o.mode === 'contents'} onclick={() => (o.mode = 'contents')}>In file contents</button>
         <button type="button" class:on={o.mode === 'names'} onclick={() => (o.mode = 'names')}>In file names</button>
+        <button type="button" class:on={o.mode === 'contents'} onclick={() => (o.mode = 'contents')}>In file contents</button>
       </div>
       <div class="where">
         <span class="muted">Search in</span>

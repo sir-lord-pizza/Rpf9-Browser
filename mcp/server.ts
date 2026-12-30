@@ -1,11 +1,12 @@
 import './shims';
+import { isMainThread } from 'node:worker_threads';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { patterns } from '../src/lib/glob';
 import { version } from '../package.json';
 import { Budget } from './budget';
-import { csFunctions } from './csharp';
+import { work } from './csworker';
 import { readable } from './files';
 import { Game } from './game';
 import { joaat, long, name64 } from '../src/lib/hash';
@@ -14,12 +15,12 @@ import { natives, type Native } from './natives';
 import { functionsOf, Scripts } from './scripts';
 
 const folder = process.argv[2] ?? process.env.RPF9_GAME_FOLDER;
-if (!folder) {
+if (!folder && isMainThread) {
   console.error('Start this with the game folder, the one that holds game_scarlett_master.exe:\n  node rpf9-mcp.mjs "D:\\Games\\GTA6"');
   process.exit(1);
 }
 
-const game = new Game(folder);
+const game = new Game(folder ?? '');
 const scripts = new Scripts(game);
 let nativeList: Promise<Native[]> | null = null;
 
@@ -28,8 +29,8 @@ const server = new McpServer(
   {
     instructions:
       'Reads the game archives (RPF9) of GTA VI on this computer. It cannot change anything. Paths look like pack/story000/story000_script.rpf/<nested>.rpf/acthub.zscript, and archives act like folders. ' +
-      'Scripts (.zscript) are decompiled to C-like code: use list_functions first, since a whole script can be many megabytes, then read_script for one function. Both can also give C#, which is easier to read. ' +
-      'Function names are code offsets (f_34ad), the game does not store the real ones. Many native names are guesses of the community, so treat them as hints. ' +
+      'Scripts (.zscript) are decompiled to C#: use list_functions first, since a whole script can be many megabytes, then read_script for one function. ' +
+      'Most functions are named after their place in the script (func_0034AD), because the game does not store the real names. Many native names are guesses of the community, so treat them as hints. ' +
       'The first use of scripts takes up to a minute. When a tool says it is still busy, call it again with the same arguments.',
   },
 );
@@ -102,52 +103,40 @@ tool(
   },
 );
 
-async function script(path: string, language: Language, budget: Budget): Promise<{ code: string; warnings: string[]; path: string }> {
+async function script(path: string, budget: Budget): Promise<{ code: string; warnings: string[]; path: string }> {
   const place = game.find(path);
   if (place.kind !== 'file') throw new Error(`${place.path} is not a script.`);
-  const { set, i } = scripts.of(place);
-  if (language === 'csharp') {
-    await budget.wait(set.csharp.start(), 'the C# decompiler and its lists of names are being loaded');
-    return { code: set.csharp.code(place.row[0]), warnings: set.csharp.warnings, path: place.path };
-  }
-  await budget.wait(set.start(), 'the scripts of this archive are being read and connected');
-  return { code: set.code(i), warnings: set.warnings, path: place.path };
+  const set = scripts.of(place);
+  await budget.wait(set.start(), 'the C# decompiler and its lists of names are being loaded');
+  return { code: await budget.wait(set.code(place.row[0]), 'the script is being written as C#, which takes a minute or more for the largest ones'), warnings: set.warnings, path: place.path };
 }
-
-type Language = 'c' | 'csharp';
-const language = z
-  .enum(['c', 'csharp'])
-  .default('c')
-  .describe('c is close to the instructions and the same as what search_scripts searches. csharp is closer to the original code, with classes, types, enums and names for variables');
-const functions = (code: string, language: Language) => (language === 'csharp' ? csFunctions(code) : functionsOf(code));
 
 const scriptPath = z.string().describe('Path of a .zscript file, as find_files gives it');
 
 tool(
   'list_functions',
   'List the functions of a script',
-  'Lists the functions of a script (.zscript) with how many lines each has. Functions that start with // could not be decompiled and are a listing of instructions.',
-  { path: scriptPath, language, offset: start, limit: z.number().int().min(1).max(2000).default(300) },
-  async ({ path, language, offset, limit }, budget) => {
-    const s = await script(path, language, budget);
-    const all = functions(s.code, language);
+  'Lists the functions of a script (.zscript) with how many lines each has. The name in front of each line is the one for read_script.',
+  { path: scriptPath, offset: start, limit: z.number().int().min(1).max(2000).default(300) },
+  async ({ path, offset, limit }, budget) => {
+    const s = await script(path, budget);
+    const all = functionsOf(s.code);
     const more = offset + limit < all.length ? `\n\n[${all.length} functions, call again with offset ${offset + limit} for more]` : '';
-    return [s.code.slice(0, s.code.indexOf('\n')), ...s.warnings.map((w) => `// ${w}`), ...all.slice(offset, offset + limit).map((f) => `${language === 'csharp' ? `${f.name}: ` : ''}${f.head.replace(/\s*\/\/ (?:\+0x|func_).*/, '')}  [${f.text.split('\n').length} lines]`)].join('\n') + more;
+    return [s.code.slice(0, s.code.indexOf('\n')), ...s.warnings.map((w) => `// ${w}`), ...all.slice(offset, offset + limit).map((f) => `${f.name}: ${f.head.replace(/\s*\/\/ func_.*/, '')}  [${f.text.split('\n').length} lines]`)].join('\n') + more;
   },
 );
 
 tool(
   'read_script',
   'Read a script as code',
-  'Decompiles a script (.zscript) to C-like code, or to C# with language csharp. Give a function name to read only that one, which is best: a whole script can be many megabytes.',
-  { path: scriptPath, language, function: z.string().optional().describe('For example f_34ad, in both languages. In C# code the same function is func_0034AD'), offset: start, max_characters: z.number().int().min(100).max(200_000).default(20_000) },
-  async ({ path, language, function: fn, offset, max_characters }, budget) => {
-    const s = await script(path, language, budget);
+  'Decompiles a script (.zscript) to C#. Give a function name to read only that one, which is best: a whole script can be many megabytes.',
+  { path: scriptPath, function: z.string().optional().describe('For example func_0034AD, as list_functions gives it'), offset: start, max_characters: z.number().int().min(100).max(200_000).default(20_000) },
+  async ({ path, function: fn, offset, max_characters }, budget) => {
+    const s = await script(path, budget);
     let text = s.code;
     if (fn) {
-      const place = /^f(?:unc)?_0*([0-9a-f]+)/i.exec(fn.trim())?.[1].toLowerCase();
-      const at = place && `f_${place}`;
-      const found = functions(s.code, language).find((f) => f.name === fn.trim() || (at && /^f_[0-9a-f]+/.exec(f.name)![0] === at));
+      const at = parseInt(/^f(?:unc)?_([0-9a-f]+)/i.exec(fn.trim())?.[1] ?? '', 16);
+      const found = functionsOf(s.code).find((f) => parseInt(f.name.slice(5), 16) === at);
       if (!found) throw new Error(`${s.path} has no function ${fn}. Use list_functions to see which it has.`);
       text = found.text;
     }
@@ -158,24 +147,28 @@ tool(
 tool(
   'search_scripts',
   'Search the code of all scripts',
-  'Searches the decompiled code of every script in the game: who calls a native, uses a name or calls a function of another script. Gives the script, the function and the line. When not everything fits in one answer it says how to go on.',
+  'Searches the C# code of every script in the game: who calls a native, uses a name or a hash, or calls a function of another script. Scripts whose instructions use it are searched first, which is quick for natives, names and hashes. Gives the script, the function and the line. When not everything fits in one answer it says how to go on.',
   {
-    query: z.string().min(2).describe('For example SET_ENTITY_COORDS, joaat("weapon_unarmed") or, for a model, murmur64("kamacho")'),
+    query: z.string().min(2).describe('For example SET_ENTITY_COORDS, kamacho, Hash("weapon_unarmed") or, for a model, Hash64("kamacho")'),
     regex: z.boolean().default(false),
     match_case: z.boolean().default(false),
     from_script: start.describe('Where to go on, as the last answer said'),
     limit: z.number().int().min(1).max(500).default(60),
   },
   async ({ query, regex, match_case, from_script, limit }, budget) => {
-    const re = new RegExp(regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), match_case ? '' : 'i');
-    const r = await scripts.search(re, from_script, limit, budget);
+    const r = await scripts.search({ text: query, regex, matchCase: match_case, maxMatchesPerFile: limit }, from_script, limit, budget);
     const out: string[] = [];
     let last = '';
     for (const h of r.hits) {
       if (h.path !== last) out.push(`\n${(last = h.path)}`);
       out.push(`  ${h.fn}: ${h.line}`);
     }
-    const end = r.next === null ? `[all ${r.total} scripts searched, ${r.hits.length} lines found in this part]` : `[${r.next} of ${r.total} scripts searched, call again with from_script ${r.next} to go on]`;
+    const end =
+      r.next === null
+        ? `[all ${r.total} scripts searched, ${r.hits.length} lines found in this part]`
+        : r.next === r.sure
+          ? `[all ${r.sure} scripts whose instructions use this are searched. To also search the words in the code of the other ${r.total - r.sure} scripts, which takes minutes, call again with from_script ${r.next}]`
+          : `[${r.next} of ${r.total} scripts searched${r.next < r.sure ? `, ${r.sure} of them use this and go first` : ''}, call again with from_script ${r.next} to go on]`;
     return `${out.join('\n').trim() || 'Nothing found in this part.'}\n\n${end}`;
   },
 );
@@ -214,5 +207,7 @@ tool(
   },
 );
 
-await server.connect(new StdioServerTransport());
-console.error(`rpf9-browser ${version} is ready for ${game.root}`);
+if (isMainThread) {
+  await server.connect(new StdioServerTransport());
+  console.error(`rpf9-browser ${version} is ready for ${game.root}`);
+} else void work();

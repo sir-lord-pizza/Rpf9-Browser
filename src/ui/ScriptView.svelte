@@ -1,84 +1,59 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import { app, type ViewPart } from '../lib/app.svelte';
-  import { csharp } from '../lib/csharp.svelte';
+  import { csharp, type CsCode } from '../lib/csharp.svelte';
   import { bytes, download } from '../lib/format';
-  import { scripts } from '../lib/scripts.svelte';
   import type { TreeNode } from '../lib/tree';
   import Icon from './Icon.svelte';
   import TextView from './TextView.svelte';
 
   let { listing, node }: { listing: ViewPart; node: TreeNode } = $props();
 
-  type Tab = 'code' | 'cs' | 'asm';
-  type Written = { data: Uint8Array; notices: string[]; about: string[] };
-  const EXTENSION = { code: 'c', cs: 'cs', asm: 'asm' };
+  type Tab = 'cs' | 'asm';
 
-  const saved = localStorage.getItem('scriptTab') as Tab;
-  let tab = $state<Tab>(saved in EXTENSION ? saved : 'cs');
-  let done = $state.raw<{ code?: Written; cs?: Written }>({});
-  let errors = $state.raw<{ code?: string; cs?: string }>({});
+  let tab = $state<Tab>(localStorage.getItem('scriptTab') === 'asm' ? 'asm' : 'cs');
+  let done = $state.raw<CsCode | undefined>();
+  let error = $state('');
   let help = $state(false);
-  const tokens = { code: 0, cs: 0 };
+  let turn = 0;
+  let busy = false;
 
-  let now = $derived(tab === 'asm' ? undefined : done[tab]);
-  let error = $derived(tab === 'asm' ? undefined : errors[tab]);
+  let now = $derived(tab === 'cs' ? done : undefined);
   let shown = $derived(tab === 'asm' ? listing.data : now?.data);
-  let status = $derived(tab === 'cs' ? csharp.status : scripts.status);
 
-  async function write(t: 'code' | 'cs'): Promise<Written | null> {
-    if (t === 'cs') return csharp.code(node);
-    const r = await scripts.code(node);
-    return r && { data: r.data, notices: r.notice ? [r.notice] : [], about: [] };
-  }
-
-  async function load(t: 'code' | 'cs') {
-    const my = ++tokens[t];
-    done = { ...done, [t]: undefined };
-    errors = { ...errors, [t]: undefined };
+  async function load() {
+    const my = ++turn;
+    busy = true;
+    done = undefined;
+    error = '';
     try {
-      const r = await write(t);
-      if (my === tokens[t] && r) done = { ...done, [t]: r };
+      const code = await csharp.code(node);
+      if (my === turn && code) done = code;
     } catch (e) {
-      if (my === tokens[t]) errors = { ...errors, [t]: (e as Error).message };
+      if (my === turn) error = (e as Error).message;
     }
-    if (my === tokens[t]) busy[t] = false;
+    if (my === turn) busy = false;
   }
 
-  const busy = { code: false, cs: false };
-
+  let seen = csharp.version;
   $effect(() => {
-    void [scripts.version, csharp.version];
-    const t = tab;
-    if (t === 'asm') return;
+    const { version } = csharp;
+    if (tab === 'asm') return;
     untrack(() => {
-      if (done[t] || busy[t]) return;
-      busy[t] = true;
-      void load(t);
+      if (version === seen && (done || busy)) return;
+      seen = version;
+      void load();
     });
   });
 
-  const seen = { code: scripts.version, cs: csharp.version };
-  $effect.pre(() => {
-    const versions = { code: scripts.version, cs: csharp.version };
-    for (const t of ['code', 'cs'] as const) {
-      if (versions[t] === seen[t]) continue;
-      seen[t] = versions[t];
-      tokens[t]++;
-      busy[t] = false;
-      done = { ...untrack(() => done), [t]: undefined };
-    }
-  });
-
-  // the way back can go to a place in the other tab
+  // links and the way back go to places in the C# code
   $effect.pre(() => {
     const j = app.jumpTo;
-    if (j?.node === node && j.tab && untrack(() => tab) !== j.tab) pick(j.tab);
+    if (j?.node === node && j.exact && untrack(() => tab) !== 'cs') pick('cs');
   });
 
   onDestroy(() => {
-    tokens.code++;
-    tokens.cs++;
+    turn++;
   });
 
   function pick(t: Tab) {
@@ -88,11 +63,11 @@
 
   function showBetter() {
     const better = csharp.showBetter();
-    if (better) done = { ...done, cs: better };
+    if (better) done = better;
   }
 
   function save() {
-    if (shown) download(`${node.name.replace(/[\\/:*?"<>|]/g, '_')}.${EXTENSION[tab]}`, shown as BlobPart, 'text/plain');
+    if (shown) download(`${node.name.replace(/[\\/:*?"<>|]/g, '_')}.${tab}`, shown as BlobPart, 'text/plain');
   }
 </script>
 
@@ -100,13 +75,12 @@
   <div class="bar">
     <div class="pills">
       <button class:on={tab === 'cs'} onclick={() => pick('cs')}>C#</button>
-      <button class:on={tab === 'code'} onclick={() => pick('code')} title="The decompiler that this page used before C#">Code (old)</button>
       <button class:on={tab === 'asm'} onclick={() => pick('asm')}>Instructions</button>
     </div>
     {#if shown}<span class="muted size">{bytes(shown.length)}</span>{/if}
     <span class="grow"></span>
     {#if now?.about.length}<button class="btn small" onclick={() => (help = !help)} aria-expanded={help} title="What the words in this code mean"><Icon name="info" size={13} />Explain</button>{/if}
-    <button class="btn small" onclick={save} disabled={!shown}><Icon name="download" size={13} />Save as .{EXTENSION[tab]}</button>
+    <button class="btn small" onclick={save} disabled={!shown}><Icon name="download" size={13} />Save as .{tab}</button>
   </div>
   {#each now?.notices ?? [] as notice (notice)}
     <div class="notice"><Icon name="alert" size={13} />{notice}</div>
@@ -136,21 +110,18 @@
   {#if tab === 'asm'}
     <TextView data={listing.data} {node} lang="asm" />
   {:else if now}
-    {#key tab}<TextView data={now.data} {node} lang={tab === 'cs' ? 'c#' : 'c'} code={tab === 'cs' ? 'cs' : 'code'} />{/key}
+    <TextView data={now.data} {node} lang="c#" isCs />
   {:else if error}
     <div class="blank">
       <Icon name="alert" size={24} />
       <p>{error}</p>
-      <button class="btn" onclick={() => tab !== 'asm' && load(tab)}>Try again</button>
+      <button class="btn" onclick={load}>Try again</button>
     </div>
   {:else}
     <div class="blank muted">
       <Icon name="spinner" size={20} />
-      <p>{status || 'Reading the script'}</p>
-      <p class="small">
-        {#if tab === 'cs'}The first time, the decompiler and its lists of names are downloaded. That is about 12 MB.
-        {:else}The first script of an archive takes longer, because scripts use parts of each other. After that, the other scripts open fast.{/if}
-      </p>
+      <p>{csharp.status || 'Reading the script'}</p>
+      <p class="small">The first time, the decompiler and its lists of names are downloaded. That is about 12 MB.</p>
     </div>
   {/if}
 </div>

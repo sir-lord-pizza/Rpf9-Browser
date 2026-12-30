@@ -37,7 +37,7 @@ mod ytd;
 mod zasd;
 
 use anyhow::{Context, Result};
-use rpfscript::{decompile, script};
+use rpfscript::{constants, script};
 use serde_json::{json, Value};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -870,101 +870,8 @@ pub extern "C" fn ttpf_dds(h: u32, t: u32) -> u32 {
     }))
 }
 
-/// The script programs being read, then all of them as one package. A worker holds one package for as long as it runs,
-/// so the bytes are never freed.
-#[derive(Default)]
-struct Scripts {
-    entries: Vec<(String, Vec<u8>)>,
-    package: Option<decompile::Package<'static>>,
-}
-
-thread_local! {
-    static SCRIPTS: RefCell<Scripts> = RefCell::new(Scripts::default());
-}
-
-fn add_script(name: String, d: Result<Vec<u8>>) -> Result<Value> {
-    // an entry that does not read keeps its place, the page counts on it
-    let (bytes, r) = match d {
-        Ok(d) => (d, Ok(Value::Null)),
-        Err(e) => (Vec::new(), Err(e)),
-    };
-    SCRIPTS.with(|s| s.borrow_mut().entries.push((name, bytes)));
-    r
-}
-
-fn package<T>(f: impl FnOnce(&mut decompile::Package<'static>) -> Result<T>) -> Result<T> {
-    SCRIPTS.with(|s| f(s.borrow_mut().package.as_mut().context("the scripts are not read yet")?))
-}
-
-/// Entry `i` of archive `h` as the next program of the package.
-///
-/// # Safety
-/// `name` must point to `name_len` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn script_add(h: u32, i: u32, name: *const u8, name_len: u32) -> u32 {
-    let name = String::from_utf8_lossy(slice(name, name_len)).into_owned();
-    let d = with(|s| {
-        let a = s.archive(h)?;
-        a.read(s.exe(), a.entries.get(i as usize).context("no such entry")?)
-    });
-    finish_json(add_script(name, d))
-}
-
-/// Raw bytes (a loose file) as the next program of the package.
-///
-/// # Safety
-/// `p` must point to `len` readable bytes, `name` to `name_len`.
-#[no_mangle]
-pub unsafe extern "C" fn script_add_bytes(p: *const u8, len: u32, name: *const u8, name_len: u32) -> u32 {
-    let d = slice(p, len).to_vec();
-    let name = String::from_utf8_lossy(slice(name, name_len)).into_owned();
-    finish_json(add_script(name, Ok(d)))
-}
-
-/// Ends a run of `script_add`: works out what the programs need from each other.
-#[no_mangle]
-pub extern "C" fn script_finish() -> u32 {
-    let entries: &'static [(String, Vec<u8>)] = SCRIPTS.with(|s| std::mem::take(&mut s.borrow_mut().entries)).leak();
-    let pk = decompile::Package::new(entries);
-    let info = json!({ "programs": pk.programs(), "called": pk.called() });
-    SCRIPTS.with(|s| s.borrow_mut().package = Some(pk));
-    finish_json(Ok(info))
-}
-
-/// Names natives with a table of ViceHook or OpenRage, where the tables before have no name. Says how that went: used,
-/// invalid, or other (another build's table).
-///
-/// # Safety
-/// `p` must point to `len` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn script_natives(p: *const u8, len: u32) -> u32 {
-    let table = script::natives(slice(p, len));
-    finish_json(package(|pk| {
-        Ok(json!(match table {
-            Err(_) => "invalid",
-            Ok(t) => if pk.add_natives(t) { "used" } else { "other" },
-        }))
-    }))
-}
-
-/// Names types and methods with a list of OpenRage, and says how many names it took.
-///
-/// # Safety
-/// `p` must point to `len` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn script_names(p: *const u8, len: u32) -> u32 {
-    let list = String::from_utf8_lossy(slice(p, len));
-    finish_json(package(|pk| Ok(json!(pk.add_names(&list)))))
-}
-
-/// The name of each script in the text of the others, in the order they were added.
-#[no_mangle]
-pub extern "C" fn script_shown() -> u32 {
-    finish_json(package(|pk| Ok(json!(pk.shown_names()))))
-}
-
 /// Hashes for the page: 32-bit ones as numbers, and 64-bit ones as texts, because a number in JSON is not that exact.
-fn hash_list(c: decompile::Constants) -> Value {
+fn hash_list(c: constants::Constants) -> Value {
     c.short.into_iter().map(Value::from).chain(c.long.into_iter().map(|h| format!("0x{h:016X}").into())).collect()
 }
 
@@ -972,35 +879,13 @@ fn hash64(text: &str) -> Option<u64> {
     text.strip_prefix("0x").filter(|h| h.len() == 16).and_then(|h| u64::from_str_radix(h, 16).ok())
 }
 
-/// The numbers in a script that can be a hash, without the package.
+/// The numbers in a script that can be a hash.
 ///
 /// # Safety
 /// `p` must point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn constants_of(p: *const u8, len: u32) -> u32 {
-    finish_json(decompile::constants_of(slice(p, len)).map(hash_list))
-}
-
-#[no_mangle]
-pub extern "C" fn script_constants(i: u32) -> u32 {
-    finish_json(package(|pk| Ok(hash_list(pk.constants(i as usize)?))))
-}
-
-/// Program `i` of the package as C-like text. `names` is a JSON object of constant to name, `texts` one of constant to text.
-///
-/// # Safety
-/// `names` must point to `len` readable bytes, `texts` to `texts_len`.
-#[no_mangle]
-pub unsafe extern "C" fn script_text(i: u32, names: *const u8, len: u32, texts: *const u8, texts_len: u32) -> u32 {
-    let (names, texts) = (slice(names, len), slice(texts, texts_len));
-    finish(package(|pk| {
-        let read = |d: &[u8]| if d.is_empty() { Ok(HashMap::new()) } else { serde_json::from_slice::<HashMap<String, String>>(d) };
-        let short = |all: &HashMap<String, String>| all.iter().filter_map(|(h, n)| Some((h.parse().ok()?, n.clone()))).collect();
-        let names = read(names)?;
-        let murmur64 = names.iter().filter_map(|(h, n)| Some((hash64(h)?, n.clone()))).collect();
-        pk.set_consts(decompile::Consts { joaat: short(&names), murmur64, labels: short(&read(texts)?) });
-        Ok(pk.program(i as usize, None)?.into_bytes())
-    }))
+    finish_json(constants::constants_of(slice(p, len)).map(hash_list))
 }
 
 /// Names for the hashes in a JSON list as `hash_list` makes it, as a JSON object of hash to name.
@@ -1012,9 +897,9 @@ pub unsafe extern "C" fn hash_names(p: *const u8, len: u32) -> u32 {
     let list = slice(p, len);
     finish_json(with(|s| {
         let list: Vec<Value> = serde_json::from_slice(list)?;
-        let name = |h: u32| [&s.exe_strings, &s.hash_names, &s.listed].into_iter().filter_map(|m| m.get(&h)).find(|n| decompile::names_constant(h, n));
+        let name = |h: u32| [&s.exe_strings, &s.hash_names, &s.listed].into_iter().filter_map(|m| m.get(&h)).find(|n| constants::names_constant(h, n));
         let named = |h: &Value| match h {
-            Value::String(t) => Some((t.clone(), s.name64(hash64(t)?).filter(|n| decompile::is_name(n))?.into())),
+            Value::String(t) => Some((t.clone(), s.name64(hash64(t)?).filter(|n| constants::is_name(n))?.into())),
             h => u32::try_from(h.as_u64()?).ok().and_then(|h| Some((h.to_string(), name(h)?.clone().into()))),
         };
         Ok(list.iter().filter_map(named).collect::<serde_json::Map<_, _>>().into())

@@ -1,4 +1,4 @@
-pub mod decompile;
+pub mod constants;
 pub mod script;
 
 #[cfg(test)]
