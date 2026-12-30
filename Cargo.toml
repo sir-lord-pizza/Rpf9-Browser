@@ -1,6 +1,9 @@
 [workspace]
-members = ["crates/rpfscript", "crates/rpfweb", "vendor/vicerpf-core"]
+members = ["crates/rpfcs", "crates/rpfscript", "crates/rpfweb", "vendor/or-io", "vendor/vicerpf-core"]
 resolver = "2"
+
+[patch."https://github.com/ragetools/openrage"]
+or-io = { path = "vendor/or-io" }
 
 [profile.release]
 opt-level = 3

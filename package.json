@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "wasm": "cargo build -p rpfweb --target wasm32-unknown-unknown --release && node scripts/copy-wasm.mjs",
+    "wasm": "cargo build -p rpfweb -p rpfcs --target wasm32-unknown-unknown --release && node scripts/copy-wasm.mjs",
     "dev": "vite",
     "build": "npm run wasm && vite build && npm run mcp",
     "mcp": "vite build -c mcp/vite.config.ts && node scripts/pack-mcp.mjs",

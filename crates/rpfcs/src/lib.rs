@@ -1,0 +1,163 @@
+pub mod builtins;
+pub mod session;
+
+use anyhow::{Context, Result};
+use or_gta6_script::{Profile, Stats};
+use serde_json::{json, Value};
+use session::{ListKind, Session, OPENRAGE};
+use std::cell::RefCell;
+
+#[derive(Default)]
+struct State {
+    session: Session,
+    stats: Stats,
+    out: Vec<u8>,
+}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::new(State::default());
+}
+
+fn finish(work: impl FnOnce(&mut State) -> Result<Vec<u8>>) -> u32 {
+    STATE.with(|s| {
+        let s = &mut *s.borrow_mut();
+        s.out = Vec::new();
+        let (out, code) = match work(s) {
+            Ok(out) => (out, 0),
+            Err(why) => (format!("{why:#}").into_bytes(), 1),
+        };
+        s.out = out;
+        code
+    })
+}
+
+fn finish_json(work: impl FnOnce(&mut State) -> Result<Value>) -> u32 {
+    finish(|s| Ok(serde_json::to_vec(&work(s)?)?))
+}
+
+unsafe fn slice<'a>(p: *const u8, len: u32) -> &'a [u8] {
+    if len == 0 {
+        return &[];
+    }
+    std::slice::from_raw_parts(p, len as usize)
+}
+
+#[no_mangle]
+pub extern "C" fn alloc(len: u32) -> *mut u8 {
+    let mut v = vec![0u8; len.max(1) as usize];
+    let p = v.as_mut_ptr();
+    std::mem::forget(v);
+    p
+}
+
+/// # Safety
+/// `p` must come from `alloc(len)`.
+#[no_mangle]
+pub unsafe extern "C" fn dealloc(p: *mut u8, len: u32) {
+    drop(Vec::from_raw_parts(p, len.max(1) as usize, len.max(1) as usize));
+}
+
+#[no_mangle]
+pub extern "C" fn out_ptr() -> *const u8 {
+    STATE.with(|s| s.borrow().out.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn out_len() -> u32 {
+    STATE.with(|s| s.borrow().out.len() as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn out_free() {
+    STATE.with(|s| s.borrow_mut().out = Vec::new());
+}
+
+/// Forgets every list and script. With `exact`, the text holds no likely guesses.
+#[no_mangle]
+pub extern "C" fn cs_init(exact: u32) -> u32 {
+    finish_json(|s| {
+        s.session = Session::new(if exact != 0 { Profile::Exact } else { Profile::Source });
+        Ok(json!({ "openrage": OPENRAGE }))
+    })
+}
+
+/// Adds a list. `kind` is 0 for names, 1 for natives and 2 for guessed names of natives.
+///
+/// # Safety
+/// `label` must point to `label_len` readable bytes, `p` to `len`.
+#[no_mangle]
+pub unsafe extern "C" fn cs_list(kind: u32, label: *const u8, label_len: u32, p: *const u8, len: u32) -> u32 {
+    let (label, bytes) = (String::from_utf8_lossy(slice(label, label_len)), slice(p, len));
+    finish_json(|s| {
+        let kind = match kind {
+            0 => ListKind::Names,
+            1 => ListKind::Natives,
+            2 => ListKind::Labels,
+            _ => anyhow::bail!("there is no list of kind {kind}"),
+        };
+        s.session.add_list(kind, &label, bytes)?;
+        Ok(Value::Null)
+    })
+}
+
+/// Adds a script and says which programs it imports. `file` is the hash of its file name, or 0 when that is not known.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn cs_program(file: u64, p: *const u8, len: u32) -> u32 {
+    let bytes = slice(p, len).to_vec();
+    finish_json(|s| {
+        let at = s.session.add_script(file, bytes)?;
+        let program = s.session.program(at).context("there is no such script")?;
+        let imports: Vec<u32> = program.imports.iter().map(|i| i.program).collect();
+        Ok(json!({ "index": at, "program": program.program, "functions": program.functions.len(), "imports": imports }))
+    })
+}
+
+/// Gets the scripts ready for `cs_text` in the quick way, and says which lists were refused.
+#[no_mangle]
+pub extern "C" fn cs_tables() -> u32 {
+    finish_json(|s| Ok(json!({ "refused": s.session.tables()? })))
+}
+
+/// Gets the scripts ready for `cs_text` in the slow and better way.
+#[no_mangle]
+pub extern "C" fn cs_library(readings: u32) -> u32 {
+    finish_json(|s| Ok(json!({ "refused": s.session.library(readings as usize)? })))
+}
+
+/// The work of `cs_library`, to keep for a next time.
+#[no_mangle]
+pub extern "C" fn cs_save() -> u32 {
+    finish(|s| s.session.save())
+}
+
+/// Takes the work of `cs_save` back, after the same lists and scripts were added.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn cs_load(p: *const u8, len: u32) -> u32 {
+    let bytes = slice(p, len);
+    finish_json(|s| Ok(json!({ "refused": s.session.load(bytes)? })))
+}
+
+/// Script `i` as C#.
+#[no_mangle]
+pub extern "C" fn cs_text(i: u32) -> u32 {
+    finish(|s| {
+        let (text, stats) = s.session.text(i as usize)?;
+        s.stats = stats;
+        Ok(text.into_bytes())
+    })
+}
+
+/// The numbers of the last `cs_text`.
+#[no_mangle]
+pub extern "C" fn cs_stats() -> u32 {
+    finish_json(|s| {
+        let n = &s.stats;
+        Ok(json!({ "functions": n.functions, "failed": n.incomplete, "gotos": n.gotos_out, "nativeCalls": n.native_calls, "nativesNamed": n.natives_named }))
+    })
+}

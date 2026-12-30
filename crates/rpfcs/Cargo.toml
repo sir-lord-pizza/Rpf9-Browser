@@ -1,0 +1,18 @@
+[package]
+name = "rpfcs"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+or-gta6-script = { git = "https://github.com/ragetools/openrage", rev = "5f5c0d5dd4e38c6938434a289377b9694ededafc" }
+or-io = { git = "https://github.com/ragetools/openrage", rev = "5f5c0d5dd4e38c6938434a289377b9694ededafc", features = ["gta5", "gta6"] }
+anyhow = "1"
+serde_json = "1"
+
+[dev-dependencies]
+vicerpf-core = { path = "../../vendor/vicerpf-core" }
