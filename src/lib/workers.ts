@@ -1,9 +1,12 @@
 import wasmUrl from '../wasm/rpfweb.wasm?url';
-import csharpUrl from '../wasm/rpfcs.wasm?url';
+import csharpFile from '../wasm/rpfcs.wasm?url';
 import archive from '../workers/archive.worker.ts?worker&url';
 import csharp from '../workers/csharp.worker.ts?worker&url';
 import script from '../workers/script.worker.ts?worker&url';
 import search from '../workers/search.worker.ts?worker&url';
+
+// has a new name when the decompiler changed
+export const csharpUrl: string = csharpFile;
 
 const urls = { archive, csharp, script, search };
 let wasm: Promise<WebAssembly.Module>;

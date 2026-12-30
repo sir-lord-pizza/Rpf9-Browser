@@ -11,6 +11,13 @@ export interface CsList {
   bytes: Uint8Array;
 }
 
+export interface Gathered {
+  index: number;
+  missing: number;
+  ready: boolean;
+  better: boolean;
+}
+
 export interface CsWritten {
   data: Uint8Array;
   about: string;
@@ -118,10 +125,10 @@ export class CsReader {
   }
 
   // reads the script and all scripts that it needs
-  gather(entry: number, bytes?: Uint8Array): { index: number; missing: number; ready: boolean } {
+  gather(entry: number, bytes?: Uint8Array): Gathered {
     let program = this.programs.get(entry);
     const known = program === undefined ? undefined : this.indexes.get(program);
-    if (known !== undefined) return { index: known, missing: 0, ready: true };
+    if (known !== undefined) return { index: known, missing: 0, ready: true, better: false };
     if (program === undefined || !this.kept.has(program)) ({ program } = this.add(bytes ?? this.read(entry), entry));
     if (bytes) this.programs.set(entry, program);
     const absent = new Set<number>();
@@ -129,7 +136,7 @@ export class CsReader {
       const c = this.cs.closure(program);
       this.kept = new Set(c.kept);
       const next = c.missing.filter((p) => !absent.has(p));
-      if (!next.length) return { index: c.index, missing: c.missing.length, ready: c.ready };
+      if (!next.length) return { index: c.index, missing: c.missing.length, ready: c.ready, better: c.better };
       for (const p of next) {
         const found = this.find(p);
         if (found) this.add(found, this.entries.get(p));
@@ -140,6 +147,31 @@ export class CsReader {
 
   connect(): string[] {
     return this.cs.tables();
+  }
+
+  // the slow work on the scripts that many others use, or null when there are none
+  library(): Uint8Array | null {
+    const imports: Record<number, number[]> = {};
+    for (const entry of this.hashes.keys()) {
+      try {
+        const x = this.cs.imports(this.read(entry));
+        imports[x.program] = x.imports;
+      } catch {
+        // a script that can not be read is not used by the others either
+      }
+    }
+    const shared = this.cs.shared(imports);
+    if (!shared.length) return null;
+    for (const program of shared) this.add(this.find(program)!, this.entries.get(program));
+    return this.cs.library();
+  }
+
+  keep(library: Uint8Array) {
+    this.cs.keep(library);
+  }
+
+  better(): string[] {
+    return this.cs.better();
   }
 
   text(index: number, names: Record<string, string>, texts: Record<string, string> = {}): CsWritten {

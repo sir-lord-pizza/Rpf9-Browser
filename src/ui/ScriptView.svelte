@@ -86,6 +86,11 @@
     localStorage.setItem('scriptTab', t);
   }
 
+  function showBetter() {
+    const better = csharp.showBetter();
+    if (better) done = { ...done, cs: better };
+  }
+
   function save() {
     if (shown) download(`${node.name.replace(/[\\/:*?"<>|]/g, '_')}.${EXTENSION[tab]}`, shown as BlobPart, 'text/plain');
   }
@@ -106,6 +111,20 @@
   {#each now?.notices ?? [] as notice (notice)}
     <div class="notice"><Icon name="alert" size={13} />{notice}</div>
   {/each}
+  {#if tab === 'cs' && now && csharp.better}
+    <div class="notice better" role="status">
+      {#if csharp.better === 'working' || csharp.better === 'adding'}
+        <Icon name="spinner" size={13} />Making a better version of this code in the background. The first time, that takes a minute or two for each archive. You can read on.
+        <span class="grow"></span>{#if csharp.better === 'working'}<button class="btn small" onclick={() => csharp.stopBetter()}>Stop</button>{/if}
+      {:else if csharp.better === 'made'}
+        <Icon name="check" size={13} />A better version of this code is ready. The place where you are reading can move.
+        <span class="grow"></span><button class="btn small" onclick={showBetter}>Show the better version</button>
+      {:else}
+        <Icon name="info" size={13} />{csharp.better === 'failed' ? 'The better version of this code could not be made. This version still works.' : 'A better version of this code is possible. Your computer needs a minute or two and about 2 GB of free memory for it, one time for each archive.'}
+        <span class="grow"></span><button class="btn small" onclick={() => csharp.makeBetter(node)}>{csharp.better === 'failed' ? 'Try again' : 'Make the better version'}</button>
+      {/if}
+    </div>
+  {/if}
   {#if help && now?.about.length}
     <div class="help">
       <p>The game does not keep everything of its original code. These are the notes of the decompiler of <a href="https://github.com/ragetools/openrage" target="_blank" rel="noreferrer">OpenRage</a> on how to read this script.</p>
@@ -183,6 +202,10 @@
     background: var(--amber-bg);
     color: var(--amber);
     font-size: 12px;
+  }
+  .notice.better {
+    background: var(--bg-2);
+    color: var(--fg-1);
   }
   .help {
     max-height: 40%;

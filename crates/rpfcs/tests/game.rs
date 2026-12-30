@@ -1,7 +1,8 @@
 //! These read the game: VICERPF_GAME_DIR=... OPENRAGE_LISTS=... cargo test --release -p rpfcs -- --ignored --nocapture
 //! OPENRAGE_LISTS is the folder assets/gta6_script_names of OpenRage, and can be left out.
+use rpfcs::kept;
 use rpfcs::session::{ListKind, Session, Text};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -85,36 +86,36 @@ fn every_script_becomes_csharp() {
 #[ignore = "reads the game"]
 fn saved_work_gives_the_same_text() {
     let Some(scripts) = scripts() else { return };
-    let mut every = Session::default();
-    let programs: HashMap<u32, (Vec<u32>, &(u64, Vec<u8>))> = scripts
-        .iter()
-        .map(|s| {
-            let at = every.add_script(s.0, s.1.clone()).unwrap();
-            let program = every.program(at).unwrap();
-            (program.program, (program.imports.iter().map(|i| i.program).collect(), s))
-        })
-        .collect();
+    let mut imports = BTreeMap::new();
+    let mut by_program: HashMap<u32, &(u64, Vec<u8>)> = HashMap::new();
+    for script in &scripts {
+        let (program, used) = kept::imports(&script.1).unwrap();
+        imports.insert(program, used);
+        by_program.insert(program, script);
+    }
     let closure = |start: u32| {
         let (mut seen, mut todo) = (Vec::new(), vec![start]);
         while let Some(at) = todo.pop() {
-            if !seen.contains(&at) && programs.contains_key(&at) {
+            if !seen.contains(&at) && by_program.contains_key(&at) {
                 seen.push(at);
-                todo.extend(&programs[&at].0);
+                todo.extend(&imports[&at]);
             }
         }
         seen
     };
-    let all = programs.keys().map(|p| closure(*p)).filter(|c| c.len() > 2);
-    let smallest = all.min_by_key(|c| (c.iter().map(|p| programs[p].1 .1.len()).sum::<usize>(), c[0])).unwrap();
+    let all = imports.keys().map(|p| closure(*p)).filter(|c| c.len() > 2);
+    let smallest = all.min_by_key(|c| (c.iter().map(|p| by_program[p].1.len()).sum::<usize>(), c[0])).unwrap();
+    let start = smallest[0];
+    let add = |session: &mut Session, program: u32| {
+        let (file, bytes) = by_program[&program];
+        session.add_script(*file, bytes.clone()).unwrap();
+    };
     let mut session = session();
     for program in &smallest {
-        let (file, bytes) = programs[program].1;
-        session.add_script(*file, bytes.clone()).unwrap();
+        add(&mut session, *program);
     }
     // one that is not needed
-    let (file, bytes) = scripts.iter().find(|s| smallest.iter().all(|p| programs[p].1 != *s)).unwrap();
-    session.add_script(*file, bytes.clone()).unwrap();
-    let start = smallest[0];
+    add(&mut session, *imports.keys().find(|p| !smallest.contains(p)).unwrap());
     let closure = session.closure(start).unwrap();
     assert!(closure.missing.is_empty());
     assert!((0..smallest.len()).all(|i| smallest.contains(&session.program(i).unwrap().program)) && session.program(smallest.len()).is_none());
@@ -123,7 +124,9 @@ fn saved_work_gives_the_same_text() {
         let before = session.text(closure.index, &[]).unwrap();
         let saved = session.save().unwrap();
         session.tables().unwrap();
-        session.load(&saved).unwrap();
+        assert!(!session.is_better());
+        session.keep(&saved).unwrap();
+        session.better().unwrap();
         let after = session.text(closure.index, &[]).unwrap();
         assert!(session.modules().unwrap().iter().any(|(_, program)| *program == start));
         assert!(before.types.values().all(|program| *program != start));
@@ -131,4 +134,84 @@ fn saved_work_gives_the_same_text() {
         assert_eq!(before.stats, after.stats);
         assert!(before.code == after.code && before.about == after.about);
     });
+}
+
+/// Shared scripts are read once, and every other script is added to that. PART=0/4 does a quarter of the scripts, SAVED
+/// is a file that keeps the shared scripts for the next part, and OUT is a folder for the text.
+#[test]
+#[ignore = "reads the game"]
+fn every_script_gets_better() {
+    let Some(scripts) = scripts() else { return };
+    let part = std::env::var("PART").unwrap_or("0/1".into());
+    let (part, parts) = part.split_once('/').map(|(a, b)| (a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap())).unwrap();
+    let read: Vec<(u32, Vec<u32>)> = scripts.iter().map(|s| kept::imports(&s.1).unwrap()).collect();
+    let shared = kept::shared(&read.iter().cloned().collect());
+    let place: HashMap<u32, usize> = read.iter().enumerate().map(|(i, r)| (r.0, i)).collect();
+    println!("{} shared scripts", shared.len());
+    let add = |session: &mut Session, program: u32| {
+        let (file, bytes) = &scripts[place[&program]];
+        session.add_script(*file, bytes.clone()).unwrap();
+    };
+    let make = || {
+        let mut library = session();
+        shared.iter().for_each(|p| add(&mut library, *p));
+        deep(|| library.library(1).unwrap());
+        library.save().unwrap()
+    };
+    let saved = match std::env::var_os("SAVED").map(PathBuf::from) {
+        Some(file) if file.exists() => std::fs::read(file).unwrap(),
+        Some(file) => {
+            let saved = make();
+            std::fs::write(file, &saved).unwrap();
+            saved
+        }
+        None => make(),
+    };
+    let (next, functions, failed, crashed) = (AtomicUsize::new(0), AtomicUsize::new(0), Mutex::new(Vec::new()), Mutex::new(Vec::new()));
+    std::thread::scope(|s| {
+        for _ in 0..THREADS / 2 {
+            let work = || {
+                let mut session = session();
+                session.keep(&saved).unwrap();
+                while let Some((program, _)) = read.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if place[program] % parts != part {
+                        continue;
+                    }
+                    let mut one = || {
+                        add(&mut session, *program);
+                        let closure = loop {
+                            let closure = session.closure(*program).unwrap();
+                            let found: Vec<u32> = closure.missing.iter().copied().filter(|p| place.contains_key(p)).collect();
+                            if found.is_empty() {
+                                break closure;
+                            }
+                            found.iter().for_each(|p| add(&mut session, *p));
+                        };
+                        session.tables().unwrap();
+                        let quick = session.text(closure.index, &[]).unwrap().stats;
+                        session.better().unwrap();
+                        let text = session.text(closure.index, &[]).unwrap();
+                        // the shared scripts know more functions, because other scripts call them
+                        assert!(quick.functions <= text.stats.functions);
+                        functions.fetch_add(text.stats.functions, Ordering::Relaxed);
+                        if text.stats.incomplete > quick.incomplete {
+                            let why = text.code.lines().filter(|l| l.contains("not lifted: ")).map(|l| format!("{program:08X} {}", l.trim()));
+                            failed.lock().unwrap().extend(why);
+                        }
+                        if let Some(out) = std::env::var_os("OUT") {
+                            std::fs::write(PathBuf::from(out).join(format!("{program:08X}.cs")), text.code).unwrap();
+                        }
+                    };
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut one)).is_err() {
+                        crashed.lock().unwrap().push(format!("{program:08X}"));
+                    }
+                }
+            };
+            std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, work).unwrap();
+        }
+    });
+    let (failed, crashed) = (failed.into_inner().unwrap(), crashed.into_inner().unwrap());
+    println!("{} functions, {} fail that did not before: {failed:#?}", functions.load(Ordering::Relaxed), failed.len());
+    assert!(crashed.is_empty(), "{crashed:?}");
+    assert!(failed.is_empty());
 }

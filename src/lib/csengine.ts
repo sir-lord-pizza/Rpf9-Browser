@@ -6,15 +6,27 @@ interface Exports {
   out_len(): number;
   out_free(): void;
   cs_init(exact: number): number;
+  cs_reserve(len: number): void;
   cs_list(kind: number, label: number, labelLen: number, p: number, len: number): number;
   cs_program(file: bigint, p: number, len: number): number;
   cs_closure(program: number): number;
   cs_tables(): number;
+  cs_library(readings: number): number;
+  cs_save(): number;
+  cs_keep(p: number, len: number): number;
+  cs_better(): number;
+  cs_imports(p: number, len: number): number;
+  cs_shared(p: number, len: number): number;
   cs_text(i: number, names: number, namesLen: number): number;
   cs_links(): number;
   cs_about(): number;
   cs_stats(): number;
 }
+
+// how much memory the work needs, because to get it in small steps is slow
+const QUICK = 300 << 20;
+const BETTER = 1300 << 20;
+const LIBRARY = 1800 << 20;
 
 export enum ListKind {
   Names = 0,
@@ -41,6 +53,7 @@ export interface Closure {
   kept: number[];
   missing: number[];
   ready: boolean;
+  better: boolean;
 }
 
 export class CsEngine {
@@ -49,12 +62,17 @@ export class CsEngine {
   static async create(module: WebAssembly.Module): Promise<CsEngine> {
     const e = new CsEngine();
     e.w = (await WebAssembly.instantiate(module, {})).exports as unknown as Exports;
+    e.reserve(QUICK);
     e.json(e.w.cs_init(0));
     return e;
   }
 
   get memory(): number {
     return this.w.memory.buffer.byteLength;
+  }
+
+  private reserve(total: number) {
+    if (this.memory < total) this.w.cs_reserve(total - this.memory);
   }
 
   private bytes(code: number): Uint8Array {
@@ -94,6 +112,32 @@ export class CsEngine {
 
   tables(): string[] {
     return this.json<{ refused: string[] }>(this.w.cs_tables()).refused;
+  }
+
+  // the program of a script and those it uses, without adding it
+  imports(bytes: Uint8Array): { program: number; imports: number[] } {
+    return this.json(this.with([bytes], (p, len) => this.w.cs_imports(p, len)));
+  }
+
+  // the programs that many scripts use, from what each program uses
+  shared(imports: Record<number, number[]>): number[] {
+    return this.json(this.with([new TextEncoder().encode(JSON.stringify(imports))], (p, len) => this.w.cs_shared(p, len)));
+  }
+
+  // slow, reads the code of every script that was added
+  library(): Uint8Array {
+    this.reserve(LIBRARY);
+    this.json(this.w.cs_library(1));
+    return this.bytes(this.w.cs_save());
+  }
+
+  keep(library: Uint8Array) {
+    this.reserve(BETTER);
+    this.json(this.with([library], (p, len) => this.w.cs_keep(p, len)));
+  }
+
+  better(): string[] {
+    return this.json<{ refused: string[] }>(this.w.cs_better()).refused;
   }
 
   text(i: number, names: Record<string, string>): { data: Uint8Array; about: string; stats: CsStats; links: CsLinks } {

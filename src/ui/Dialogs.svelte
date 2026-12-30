@@ -2,7 +2,8 @@
   import { app } from '../lib/app.svelte';
   import { closeDialog } from '../lib/dialogs';
   import { canPickFolder, extract, type ExtractWhat } from '../lib/extract.svelte';
-  import { count } from '../lib/format';
+  import { savedWork } from '../lib/csshared';
+  import { bytes, count } from '../lib/format';
   import { sources, type NameSource } from '../lib/namesources';
   import { stopScripts } from '../lib/csharp.svelte';
   import Icon from './Icon.svelte';
@@ -14,13 +15,20 @@
   let list = $state<(NameSource & { on: boolean })[]>([]);
   let newUrl = $state('');
   let changed = $state(false);
+  let savedSize = $state(0);
 
   $effect(() => {
     if (app.dialog === 'names') {
       list = sources.all().map((x) => ({ ...x, on: sources.enabled(x.id) }));
       changed = false;
+      void savedWork.size().then((n) => (savedSize = n));
     }
   });
+
+  async function clearSaved() {
+    await savedWork.clear();
+    savedSize = await savedWork.size();
+  }
 
   function toggle(x: NameSource & { on: boolean }) {
     x.on = !x.on;
@@ -189,6 +197,9 @@
           <button class="btn" type="button" onclick={() => namesInput?.click()}><Icon name="upload" size={14} />Add a file</button>
         </form>
         <p class="muted small">A list can be file paths (one a line), names (one a line), a table of hash and name, or JSON of hash to names. The page finds out which one it is. Gzip files are fine too.</p>
+        {#if savedSize}
+          <p class="muted small">The browser keeps the work on the scripts that many other scripts use ({bytes(savedSize)}), so that C# code opens fast and with better names. <button class="btn ghost small" onclick={clearSaved}><Icon name="trash" size={13} />Remove it</button></p>
+        {/if}
         <input type="file" hidden multiple bind:this={namesInput} accept=".txt,.tsv,.gz,.lst,.list,.json" onchange={addNames} />
         <div class="row">
           <span class="grow"></span>
@@ -284,7 +295,7 @@
         <h3>Use it from an AI assistant</h3>
         <p class="muted small">Assistants such as Claude can look through your game files and scripts with this tool too. <a href="https://github.com/sir-lord-pizza/Rpf9-Browser#use-it-from-an-ai-assistant" target="_blank" rel="noreferrer">See how to set that up</a>.</p>
         <h3>Credits</h3>
-        <p class="muted small">Archive reading, decryption and texture decoding come from <a href="https://github.com/0x000NULL/vicerpf" target="_blank" rel="noreferrer">vicerpf</a> (MIT) and <a href="https://github.com/Ahmet-Dedeler/bcpack-rs" target="_blank" rel="noreferrer">bcpack-rs</a> (MIT or Apache 2.0), compiled to WebAssembly. Not affiliated with Rockstar Games.</p>
+        <p class="muted small">Archive reading, decryption and texture decoding come from <a href="https://github.com/0x000NULL/vicerpf" target="_blank" rel="noreferrer">vicerpf</a> (MIT) and <a href="https://github.com/Ahmet-Dedeler/bcpack-rs" target="_blank" rel="noreferrer">bcpack-rs</a> (MIT or Apache 2.0), compiled to WebAssembly. The C# decompiler comes from <a href="https://github.com/ragetools/openrage" target="_blank" rel="noreferrer">OpenRage</a> (<a href="licenses/openrage.txt" target="_blank">MIT license</a>). Not affiliated with Rockstar Games.</p>
       {/if}
     </div>
   </div>

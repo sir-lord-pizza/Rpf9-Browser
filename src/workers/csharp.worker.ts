@@ -2,6 +2,7 @@ import { CsEngine } from '../lib/csengine';
 import { CsReader, type CsList } from '../lib/csreader';
 import { Engine } from '../lib/engine';
 import { Archives } from '../lib/open';
+import { gunzipIfNeeded, gzip } from '../lib/storage';
 import { serve } from '../lib/rpc';
 import type { ArchiveRef } from '../lib/types';
 
@@ -32,5 +33,13 @@ serve({
   hashes: ({ entry, bytes }: { entry: number; bytes?: Uint8Array }) => reader.numbers(entry, bytes),
   gather: ({ entry, bytes }: { entry: number; bytes?: Uint8Array }) => reader.gather(entry, bytes),
   tables: () => reader.connect(),
+  async library() {
+    const data = reader.library();
+    return data && gzip(data);
+  },
+  async keep({ data }: { data: Uint8Array }) {
+    reader.keep(await gunzipIfNeeded(data));
+  },
+  better: () => reader.better(),
   text: ({ index, names, texts }: { index: number; names: Record<string, string>; texts: Record<string, string> }) => reader.text(index, names, texts),
 });

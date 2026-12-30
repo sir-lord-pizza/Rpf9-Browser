@@ -1,4 +1,5 @@
 pub mod builtins;
+pub mod kept;
 pub mod session;
 
 use anyhow::{Context, Result};
@@ -58,6 +59,16 @@ pub extern "C" fn alloc(len: u32) -> *mut u8 {
 #[no_mangle]
 pub unsafe extern "C" fn dealloc(p: *mut u8, len: u32) {
     drop(Vec::from_raw_parts(p, len.max(1) as usize, len.max(1) as usize));
+}
+
+/// Gets this much memory at once and gives it back for later use. WebAssembly memory grows in small steps, and thousands of
+/// those cost far more time than the work itself.
+#[no_mangle]
+pub extern "C" fn cs_reserve(len: u32) {
+    let mut room: Vec<u8> = Vec::new();
+    // without that much memory the small steps still work
+    let _ = room.try_reserve_exact(len as usize);
+    std::hint::black_box(&mut room);
 }
 
 #[no_mangle]
@@ -125,7 +136,7 @@ pub extern "C" fn cs_closure(program: u32) -> u32 {
     finish_json(|s| {
         let c = s.session.closure(program)?;
         let kept: Vec<u32> = (0..).map_while(|i| s.session.program(i)).map(|p| p.program).collect();
-        Ok(json!({ "index": c.index, "kept": kept, "missing": c.missing, "ready": s.session.is_ready() }))
+        Ok(json!({ "index": c.index, "kept": kept, "missing": c.missing, "ready": s.session.is_ready(), "better": s.session.is_better() }))
     })
 }
 
@@ -147,14 +158,43 @@ pub extern "C" fn cs_save() -> u32 {
     finish(|s| s.session.save())
 }
 
-/// Takes the work of `cs_save` back, after the same lists and scripts were added.
+/// Holds on to the work of `cs_save` for `cs_better`. The same lists must be there again.
 ///
 /// # Safety
 /// `p` must point to `len` readable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn cs_load(p: *const u8, len: u32) -> u32 {
+pub unsafe extern "C" fn cs_keep(p: *const u8, len: u32) -> u32 {
     let bytes = slice(p, len);
-    finish_json(|s| Ok(json!({ "refused": s.session.load(bytes)? })))
+    finish_json(|s| s.session.keep(bytes).map(|()| Value::Null))
+}
+
+/// Gets the scripts ready for `cs_text` with the work of `cs_keep`, which is as good as `cs_library` and much faster.
+#[no_mangle]
+pub extern "C" fn cs_better() -> u32 {
+    finish_json(|s| Ok(json!({ "refused": s.session.better()? })))
+}
+
+/// The program of a script and the ones that it uses. This does not add it.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn cs_imports(p: *const u8, len: u32) -> u32 {
+    let bytes = slice(p, len);
+    finish_json(|_| {
+        let (program, imports) = kept::imports(bytes)?;
+        Ok(json!({ "program": program, "imports": imports }))
+    })
+}
+
+/// Which programs are worth the work of `cs_library`. `list` is a JSON object of each program to the ones that it uses.
+///
+/// # Safety
+/// `list` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn cs_shared(list: *const u8, len: u32) -> u32 {
+    let list = slice(list, len);
+    finish_json(|_| Ok(json!(kept::shared(&serde_json::from_slice(list)?))))
 }
 
 /// Script `i` as C#. `names` is a JSON object of hash to name, with names that the lists may not have.

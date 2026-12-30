@@ -8,6 +8,7 @@ use or_io::hash::string_hash_str;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::builtins;
+use crate::kept::{self, Kept};
 
 /// The commit of OpenRage in `Cargo.toml`.
 pub const OPENRAGE: &str = "5f5c0d5dd4e38c6938434a289377b9694ededafc";
@@ -51,6 +52,9 @@ pub struct Text {
     pub types: BTreeMap<String, u32>,
 }
 
+/// A script alone is small, so a second reading costs little and gives more types.
+const OWN_READINGS: usize = 2;
+
 const TEXTS: &str = "hash32\ttext\n";
 
 /// Other names for hashes, as a list that `Names` reads. Where a list already has a name, that one stays: two names for
@@ -69,6 +73,7 @@ struct Ready {
     names: Names,
     project: Project,
     index: lift::Index,
+    better: bool,
 }
 
 pub struct Session {
@@ -77,6 +82,8 @@ pub struct Session {
     labels: Vec<List>,
     natives: Vec<NativeDb>,
     scripts: Vec<Script>,
+    tables: Option<index::Tables>,
+    kept: Option<Kept>,
     ready: Option<Ready>,
 }
 
@@ -92,6 +99,21 @@ fn read_script(bytes: &[u8]) -> Result<Program> {
     Ok(program)
 }
 
+fn first_parts(bodies: &[&[u8]], tables: &index::Tables, names: &Names) -> Result<Vec<Project>> {
+    let first = lift::Index::of(tables.project());
+    bodies.iter().map(|body| Ok(index::of_program_in_program(&mut Program::read(body)?, tables, &first, names))).collect()
+}
+
+/// Reads the code again with what `project` knows by now, which gives more types.
+fn read_again(project: &mut Project, bodies: &[&[u8]], tables: &index::Tables, names: &Names) -> Result<()> {
+    let reading = index::for_reading(project);
+    let known = lift::Index::of(&reading);
+    let typed = bodies.iter().map(|body| index::typed_part_with_index(body, tables, &reading, project, names, &known)).collect::<Result<Vec<_>, _>>()?;
+    drop(reading);
+    index::refine(project, typed);
+    Ok(())
+}
+
 fn split_header(text: &str) -> (&str, &str) {
     let end = text.split_inclusive('\n').take_while(|line| line.starts_with("//")).map(str::len).sum();
     text.split_at(end)
@@ -99,7 +121,7 @@ fn split_header(text: &str) -> (&str, &str) {
 
 impl Session {
     pub fn new(profile: Profile) -> Session {
-        let mut session = Session { options: Options::default().profiled(profile), lists: Vec::new(), labels: Vec::new(), natives: Vec::new(), scripts: Vec::new(), ready: None };
+        let mut session = Session { options: Options::default().profiled(profile), lists: Vec::new(), labels: Vec::new(), natives: Vec::new(), scripts: Vec::new(), tables: None, kept: None, ready: None };
         for (label, text) in builtins::lists() {
             session.add_list(ListKind::Names, label, text.as_bytes()).expect("our own list reads");
         }
@@ -128,6 +150,7 @@ impl Session {
     /// Adds a script, or takes the place of the one with the same program hash. `file` is the hash of its file name, or 0.
     pub fn add_script(&mut self, file: u64, bytes: Vec<u8>) -> Result<usize> {
         let script = Script { program: read_script(&bytes)?, file, bytes };
+        self.tables = None;
         self.ready = None;
         match self.scripts.iter().position(|s| s.program.program == script.program.program) {
             Some(at) => {
@@ -157,6 +180,7 @@ impl Session {
         if needed.len() != self.scripts.len() || !self.scripts.is_sorted_by_key(|s| s.program.program) {
             self.scripts.retain(|s| needed.contains(&s.program.program));
             self.scripts.sort_by_key(|s| s.program.program);
+            self.tables = None;
             self.ready = None;
         }
         let index = self.scripts.iter().position(|s| s.program.program == program).context("there is no such script")?;
@@ -165,6 +189,11 @@ impl Session {
 
     pub fn is_ready(&self) -> bool {
         self.ready.is_some()
+    }
+
+    /// Whether the text comes from the code of the scripts, and not only from their type tables.
+    pub fn is_better(&self) -> bool {
+        self.ready.as_ref().is_some_and(|r| r.better)
     }
 
     pub fn program(&self, at: usize) -> Option<&Program> {
@@ -193,9 +222,9 @@ impl Session {
         (names, refused)
     }
 
-    fn settle(&mut self, names: Names, project: Project) {
+    fn settle(&mut self, names: Names, project: Project, better: bool) {
         let index = lift::Index::of(&project);
-        self.ready = Some(Ready { names, project, index });
+        self.ready = Some(Ready { names, project, index, better });
     }
 
     fn bodies(&self) -> impl Iterator<Item = &[u8]> + Clone {
@@ -206,9 +235,14 @@ impl Session {
     pub fn tables(&mut self) -> Result<Vec<String>> {
         ensure!(!self.scripts.is_empty(), "there is no script yet");
         let (names, refused) = self.names();
-        let project = index::tables(self.bodies()).project().clone();
-        self.settle(names, project);
+        let tables = self.take_tables();
+        self.settle(names, tables.project().clone(), false);
+        self.tables = Some(tables);
         Ok(refused)
+    }
+
+    fn take_tables(&mut self) -> index::Tables {
+        self.tables.take().unwrap_or_else(|| index::tables(self.bodies()))
     }
 
     /// The better project, which also reads the code of every script. Each of the `readings` after the first knows more types.
@@ -217,57 +251,90 @@ impl Session {
         self.ready = None;
         let (listed, refused) = self.names();
         let mut names = listed.clone();
-        let tables = index::tables(self.bodies());
-        let first = lift::Index::of(tables.project());
-        let mut parts = Vec::new();
-        for body in self.bodies() {
-            let mut program = Program::read(body)?;
-            parts.push(index::of_program_in_program(&mut program, &tables, &first, &names));
-        }
-        drop(first);
-        let mut project = index::merge(parts);
-        if self.options.on(Pass::NativeTypes) {
-            signatures::state_natives(&mut project, &names);
-        }
+        let tables = self.take_tables();
+        let every: Vec<&[u8]> = self.bodies().collect();
+        let mut project = index::merge(first_parts(&every, &tables, &names)?);
+        self.state_natives(&mut project, &names);
         self.name_slots(&mut names, &project);
         for _ in 0..readings {
-            let reading = index::for_reading(&project);
-            let known = lift::Index::of(&reading);
-            let typed = self.bodies().map(|body| index::typed_part_with_index(body, &tables, &reading, &project, &names, &known)).collect::<Result<Vec<_>, _>>()?;
-            drop(reading);
-            index::refine(&mut project, typed);
+            read_again(&mut project, &every, &tables, &names)?;
         }
         signatures::switched(&mut project, &self.options);
-        // from the lists alone, as `load` does, so that saved work gives the same text
-        names = listed;
-        self.name_slots(&mut names, &project);
         project.trim_scratch();
-        self.settle(names, project);
+        self.settle_named(listed, project);
         Ok(refused)
+    }
+
+    /// The better project from the work of `keep`, where only the scripts that it does not have are read.
+    pub fn better(&mut self) -> Result<Vec<String>> {
+        ensure!(self.kept.is_some() && !self.scripts.is_empty(), "there is no saved work, or no script");
+        self.ready = None;
+        let tables = self.take_tables();
+        let kept = self.kept.as_ref().context("there is no saved work")?;
+        let mut own = Vec::new();
+        for script in &self.scripts {
+            match kept.has(script.program.program, &script.bytes) {
+                Some(true) => {}
+                Some(false) => bail!("the saved work is of another version of program {:08X}", script.program.program),
+                None => own.push(script.bytes.as_slice()),
+            }
+        }
+        let (listed, refused) = self.names();
+        if own.is_empty() {
+            let project = kept.project.clone();
+            self.settle_named(listed, project);
+            self.tables = Some(tables);
+            return Ok(refused);
+        }
+        let mut names = listed.clone();
+        let mut parts = first_parts(&own, &tables, &names)?;
+        parts.push(kept.as_part());
+        let mut project = index::merge(parts);
+        self.state_natives(&mut project, &names);
+        kept.put_back(&mut project, tables.project());
+        self.name_slots(&mut names, &project);
+        for _ in 0..OWN_READINGS {
+            read_again(&mut project, &own, &tables, &names)?;
+            kept.put_back(&mut project, tables.project());
+        }
+        signatures::switched(&mut project, &self.options);
+        kept.put_back(&mut project, tables.project());
+        project.trim_scratch();
+        self.settle_named(listed, project);
+        self.tables = Some(tables);
+        Ok(refused)
+    }
+
+    fn state_natives(&self, project: &mut Project, names: &Names) {
+        if self.options.on(Pass::NativeTypes) {
+            signatures::state_natives(project, names);
+        }
     }
 
     fn name_slots(&self, names: &mut Names, project: &Project) {
         slots::derive(names, self.scripts.iter().map(|s| &s.program), project, &self.options);
     }
 
+    fn settle_named(&mut self, mut names: Names, project: Project) {
+        self.name_slots(&mut names, &project);
+        self.settle(names, project, true);
+    }
+
     fn ready(&self) -> Result<&Ready> {
         self.ready.as_ref().context("the scripts and lists changed, make the tables first")
     }
 
+    /// The work of `library`, for `keep`.
     pub fn save(&self) -> Result<Vec<u8>> {
-        Ok(index::save(&self.ready()?.project)?)
+        let ready = self.ready()?;
+        ensure!(ready.better, "there is only the quick project, which is not worth saving");
+        kept::save(&ready.project, self.scripts.iter().map(|s| (s.program.program, s.bytes.as_slice())))
     }
 
-    /// Takes a project of `save`. The same lists and scripts must be there again, because it holds no names.
-    pub fn load(&mut self, bytes: &[u8]) -> Result<Vec<String>> {
-        let project = index::load(bytes)?;
-        if let Some(missing) = self.scripts.iter().find(|s| !project.programs.contains_key(&s.program.program)) {
-            bail!("the saved work does not know program {:08X}", missing.program.program);
-        }
-        let (mut names, refused) = self.names();
-        self.name_slots(&mut names, &project);
-        self.settle(names, project);
-        Ok(refused)
+    /// Holds on to the work of `save` for `better`. The lists must be the same as they were then.
+    pub fn keep(&mut self, bytes: &[u8]) -> Result<()> {
+        self.kept = Some(Kept::read(bytes)?);
+        Ok(())
     }
 
     fn header(&self, program: &Program, names: &Names, stats: &Stats) -> String {
@@ -357,6 +424,8 @@ mod tests {
         assert!(session.text(0, &[]).is_err());
         assert!(session.modules().is_err());
         assert!(session.save().is_err());
+        assert!(session.better().is_err());
+        assert!(session.keep(b"{}").is_err());
     }
 
     #[test]
