@@ -3,7 +3,7 @@
   import { app } from '../lib/app.svelte';
   import { extract } from '../lib/extract.svelte';
   import { bytes, count, download } from '../lib/format';
-  import { looksLikeText, viewKindByName, type ViewKind } from '../lib/kinds';
+  import { extOf, looksLikeText, viewKindByName, type ViewKind } from '../lib/kinds';
   import { isContainer, pathOf, type TreeNode } from '../lib/tree';
   import HexView from './HexView.svelte';
   import Icon from './Icon.svelte';
@@ -24,6 +24,10 @@
   type Kind = ViewKind | 'archive' | 'container' | null;
 
   let n = $derived(app.file);
+  type About = ReturnType<typeof describe>;
+  // what the last file of each type turned out to be, so that the tabs do not jump while the next one is read
+  const seen = new Map<string, { preview: boolean; about: About }>();
+  let guess = $state.raw<{ preview: boolean; about: About }>({ preview: true, about: null });
   type Tab = 'preview' | 'hex' | 'info';
   const TABS: Tab[] = ['preview', 'info', 'hex'];
 
@@ -49,8 +53,8 @@
   let explainOpen = $state(localStorage.getItem('explainer') !== '0');
   let token = 0;
 
-  let about = $derived(n ? (describe(n) ?? (parts[0] ? describeContent(parts[0].kind, parts[0].lang) : null)) : null);
-  let hasPreview = $derived(kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'model' || kind === 'video' || kind === 'menu' || kind === 'archive' || kind === 'view');
+  let about = $derived(n ? (describe(n) ?? (parts[0] ? describeContent(parts[0].kind, parts[0].lang) : kind === null ? guess.about : null)) : null);
+  let hasPreview = $derived(kind === null ? guess.preview : kind !== 'hex' && kind !== 'container');
 
   function baseKind(x: TreeNode): Kind {
     if (x.kind === 'texture') return 'texture';
@@ -66,6 +70,10 @@
     untrack(() => reset(x));
   });
 
+  $effect(() => {
+    if (n?.kind === 'file' && kind !== null) seen.set(extOf(n.name), { preview: hasPreview, about });
+  });
+
   function reset(x: TreeNode | null) {
     token++;
     picked = false;
@@ -78,6 +86,7 @@
     converting = false;
     if (!x) return;
     kind = baseKind(x);
+    guess = seen.get(extOf(x.name)) ?? { preview: true, about: null };
     chooseTab();
     if ((kind === 'text' || kind === 'image') && x.size <= AUTO_READ) void load(x);
     else if (kind === null && x.size <= AUTO_READ) void convert(x);
@@ -122,16 +131,15 @@
     } else if (x.size <= SNIFF_LIMIT) {
       error = '';
       await load(x);
-    } else kind = 'hex';
-  }
-
-  function previewable(): boolean {
-    return kind === 'text' || kind === 'image' || kind === 'texture' || kind === 'model' || kind === 'video' || kind === 'menu' || kind === 'archive' || kind === 'view';
+    } else {
+      kind = 'hex';
+      chooseTab();
+    }
   }
 
   function chooseTab() {
-    if (picked) return;
-    const can = (t: Tab) => (t === 'preview' ? previewable() : t === 'hex' ? kind !== 'container' : true);
+    const can = (t: Tab) => (t === 'preview' ? hasPreview : t === 'hex' ? kind !== 'container' : true);
+    if (picked && can(tab)) return;
     tab = order.find(can) ?? 'info';
   }
 
@@ -244,9 +252,9 @@
           <button class="btn primary" onclick={() => n && app.navigate(n)}><Icon name="open" size={14} />Open it</button>
         </div>
       {:else if tab === 'preview' && converting}
-        <div class="blank muted"><Icon name="spinner" size={20} />Reading the data</div>
+        <div class="blank muted wait"><Icon name="spinner" size={20} />Reading the data</div>
       {:else if loading}
-        <div class="blank muted"><Icon name="spinner" size={20} />Reading {bytes(n.size)}</div>
+        <div class="blank muted wait"><Icon name="spinner" size={20} />Reading {bytes(n.size)}</div>
       {:else if error}
         <div class="blank"><Icon name="alert" size={24} /><p>{error}</p></div>
       {:else if !data}
@@ -271,6 +279,14 @@
 </div>
 
 <style>
+  .wait {
+    animation: appear 0.1s 0.15s both;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
   .preview {
     height: 100%;
     display: flex;
