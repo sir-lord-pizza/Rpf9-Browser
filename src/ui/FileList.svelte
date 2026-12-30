@@ -104,6 +104,8 @@
     anchor = 0;
     verified = null;
     if (scroller) scroller.scrollTop = 0;
+    // a list that was away while the folder was read starts at the top, without a scroll event
+    scrollTop = 0;
   });
 
   $effect(() => {
