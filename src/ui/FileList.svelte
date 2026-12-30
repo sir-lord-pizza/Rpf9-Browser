@@ -408,6 +408,7 @@
   }
   .table {
     min-height: 100%;
+    user-select: none;
   }
   .head {
     position: sticky;
