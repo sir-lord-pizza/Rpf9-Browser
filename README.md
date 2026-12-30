@@ -37,6 +37,7 @@ Everything happens on your own computer. When you "open" a file, the page reads 
   * **Explain words and natives in a comment at the top of each file.** When you read code on the page, you can hold the mouse on a word to see what it means, or to see other names for a native. This option writes the same information at the top of each file. Words with the same meaning, such as all functions without a name, are explained one time together.
 * Save lists of all vehicles, peds, weapons, weapon attachments and objects, with their hash and names. See [Model lists](#model-lists).
 * Check the signature of an archive. A valid signature means the archive is exactly as the game made it.
+* Go back and forward. The back and forward buttons of your browser or your mouse go to the file, folder or search that you had open before. Every text and code view also has its own two arrow buttons, which go to the places where your cursor was. The page remembers the last 100 places for each file, also when you look at other files in between. It forgets them when you reload the page.
 * Remember your choices: which preview tab you like (Preview, Details or Hex), whether long lines wrap, and the size of the panels. They are still there after you reload the page.
 
 ## How to use it

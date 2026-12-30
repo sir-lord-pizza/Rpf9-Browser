@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { version } from '../package.json';
   import { app } from './lib/app.svelte';
   import { closeDialog } from './lib/dialogs';
   import { count } from './lib/format';
+  import { trail } from './lib/trail';
   import Dialogs from './ui/Dialogs.svelte';
   import GfxView from './ui/GfxView.svelte';
   import FileList from './ui/FileList.svelte';
@@ -22,7 +23,16 @@
   onMount(() => {
     app.init().catch((e) => (failed = (e as Error).message));
     window.addEventListener('vite:preloadError', updated);
-    return () => window.removeEventListener('vite:preloadError', updated);
+    const stop = trail.start();
+    return () => {
+      stop();
+      window.removeEventListener('vite:preloadError', updated);
+    };
+  });
+
+  $effect(() => {
+    const place = { dir: app.dir, file: app.file, menu: app.menu, mode: app.mode };
+    untrack(() => trail.note(place));
   });
 
   function picked(e: Event) {

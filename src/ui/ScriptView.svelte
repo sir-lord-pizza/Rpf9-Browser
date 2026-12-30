@@ -108,7 +108,7 @@
     </div>
   {/if}
   {#if tab === 'asm'}
-    <TextView data={listing.data} {node} lang="asm" />
+    <TextView data={listing.data} {node} part="asm" lang="asm" />
   {:else if now}
     <TextView data={now.data} {node} lang="c#" isCs />
   {:else if error}

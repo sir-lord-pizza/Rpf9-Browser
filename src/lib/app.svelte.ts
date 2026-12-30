@@ -586,6 +586,18 @@ class App {
     this.jumpTo = { node: n, line: 1, column: 1, length: 0, exact };
   }
 
+  // back to what was open before
+  restore({ dir, file, menu, mode }: { dir: TreeNode | null; file: TreeNode | null; menu: TreeNode | null; mode: 'browse' | 'search' }) {
+    this.jumpTo = null;
+    if (file) this.show(file);
+    else this.file = null;
+    if (dir) void this.navigate(dir);
+    else this.dir = null;
+    this.file = file;
+    this.menu = menu;
+    this.mode = mode;
+  }
+
   private show(n: TreeNode) {
     if (n.parent) {
       this.dir = n.parent;

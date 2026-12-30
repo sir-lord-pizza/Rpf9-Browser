@@ -308,7 +308,7 @@
               </div>
               <button class="btn small" onclick={() => download(`${s.name}.as`, s.text, 'text/plain')}><Icon name="download" size={13} />Save</button>
             </div>
-            <TextView data={code} {node} lang={session.asInstructions ? 'plain' : 'actionscript'} />
+            <TextView data={code} {node} part={`${s.full}${session.asInstructions ? ' instructions' : ''}`} lang={session.asInstructions ? 'plain' : 'actionscript'} />
           {:else if session.picked.kind === 'stage'}
             <div class="bar"><b>Main screen</b><span class="muted">What the menu holds before its scripts run. Most menus are built by their scripts, so this is often empty.</span></div>
             <GfxStage {session} id={null} />

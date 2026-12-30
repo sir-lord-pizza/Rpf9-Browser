@@ -65,7 +65,7 @@
         <span class="grow"></span>
         <button class="btn small" onclick={() => save(first)}><Icon name="download" size={13} />Save as .{EXT[first.lang] ?? 'txt'}</button>
       </div>
-      <TextView data={first.data} {node} lang={first.lang} />
+      <TextView data={first.data} {node} part={first.label} lang={first.lang} />
     {:else if first.kind === 'image'}
       <div class="bar">
         <span class="muted">{first.label}</span>

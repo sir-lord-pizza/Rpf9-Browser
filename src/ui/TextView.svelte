@@ -19,7 +19,7 @@
   import { tags as t } from '@lezer/highlight';
   import { onDestroy } from 'svelte';
   import { app } from '../lib/app.svelte';
-  import { codeBack } from '../lib/codeback.svelte';
+  import { cursorsOf, keepFunctions, moveTo, place as placeCursor, type Cursors } from '../lib/cursors';
   import { codeLinks, type Link } from '../lib/codelinks';
   import { csharp as csharpCode } from '../lib/csharp.svelte';
   import * as csLinks from '../lib/cslinks';
@@ -30,9 +30,10 @@
   import { languageOf } from '../lib/kinds';
   import { nativeHover } from '../lib/nativehover';
   import { nativeNames } from '../lib/nativelists';
+  import Icon from './Icon.svelte';
   import type { TreeNode } from '../lib/tree';
 
-  let { data, node, lang: forced = '', isCs = false }: { data: Uint8Array; node: TreeNode; lang?: string; isCs?: boolean } = $props();
+  let { data, node, part = '', lang: forced = '', isCs = false }: { data: Uint8Array; node: TreeNode; part?: string; lang?: string; isCs?: boolean } = $props();
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
@@ -40,6 +41,9 @@
   let lang = $state('plain');
   let linksOn = $state(localStorage.getItem('codeLinks') !== '0');
   let choices = $state.raw<{ x: number; y: number; name: string; from: number; list: { pos: number; line: number; text: string }[] } | null>(null);
+  // where the cursor was in this file, for the buttons to go back and forward
+  let cursors: Cursors | null = null;
+  let way = $state.raw({ back: false, forward: false });
   const wrapping = new Compartment();
   const linking = new Compartment();
   const hovering = new Compartment();
@@ -104,8 +108,44 @@
     return map[name]?.() ?? [];
   }
 
-  function build(text: string) {
+  const FAR = 10;
+
+  function noteCursor(from: number, jump: boolean) {
+    if (!cursors || !view) return;
+    const { doc } = view.state;
+    const was = cursors.list[cursors.at].pos;
+    if (was === from) return;
+    const lines = Math.abs(doc.lineAt(from).number - doc.lineAt(Math.min(was, doc.length)).number);
+    placeCursor(cursors, from, lines < (jump ? 1 : FAR));
+    showWay();
+  }
+
+  function showWay() {
+    way = { back: !!cursors?.at, forward: !!cursors && cursors.at < cursors.list.length - 1 };
+  }
+
+  function toCursor() {
+    const pos = Math.min(cursors!.list[cursors!.at].pos, view!.state.doc.length);
+    view!.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }), userEvent: 'history' });
+    showWay();
+  }
+
+  function travel(step: number) {
+    if (!cursors?.list[cursors.at + step]) return;
+    choices = null;
+    cursors.at += step;
+    toCursor();
+    view!.focus();
+  }
+
+  // the C# code can come back as another version, with other places
+  function leave() {
+    if (isCs && cursors && view) keepFunctions(cursors, view.state.doc.toString());
     view?.destroy();
+  }
+
+  function build(text: string) {
+    leave();
     lang = forced || languageOf(node.name, data);
     view = new EditorView({
       parent: host,
@@ -129,10 +169,22 @@
           wrapping.of(wrap ? EditorView.lineWrapping : []),
           linking.of(linkExtension()),
           hovering.of([]), isCs ? wordHover() : [],
+          EditorView.updateListener.of((u) => {
+            if (!u.selectionSet || u.transactions.some((t) => t.isUserEvent('history'))) return;
+            const { head, empty } = u.state.selection.main;
+            const click = u.transactions.some((t) => t.isUserEvent('jump') || (t.isUserEvent('select.pointer') && empty));
+            noteCursor(head, click);
+          }),
         ],
       }),
     });
     view.contentDOM.tabIndex = 0;
+    // CodeMirror counts a line end as one character, also in files where it is two
+    const { length } = view.state.doc;
+    cursors = cursorsOf(node, part, length);
+    if (isCs) moveTo(cursors, text);
+    if (cursors.list[cursors.at].pos) toCursor();
+    else showWay();
     if (isCs) void showNatives(view);
   }
 
@@ -163,7 +215,7 @@
     return new TextDecoder('utf-8').decode(b);
   }
 
-  onDestroy(() => view?.destroy());
+  onDestroy(leave);
 
   let built = $state.raw<Uint8Array | null>(null);
   // for a moment after another file is picked, this still shows the text of the one before
@@ -201,7 +253,7 @@
         if (view !== at) return;
         const found = csLinks.codePlace(doc.toString(), place, what);
         if (!found) return app.toast('info', 'This place is not in the C# code of this script.');
-        at.dispatch({ selection: EditorSelection.range(found.from, found.from + found.length), effects: EditorView.scrollIntoView(found.from, { y: 'center' }) });
+        at.dispatch({ selection: EditorSelection.range(found.from, found.from + found.length), effects: EditorView.scrollIntoView(found.from, { y: 'center' }), userEvent: 'jump' });
       });
       return;
     }
@@ -230,6 +282,7 @@
     view.dispatch({
       selection: EditorSelection.range(from, Math.min(from + length, line.to)),
       effects: EditorView.scrollIntoView(from, { y: 'center' }),
+      userEvent: 'jump',
     });
     app.jumpTo = null;
   });
@@ -260,14 +313,14 @@
       if (place >= 0) return goTo(pos, place);
       const target = csharpCode.withType(node, link.name);
       if (!target) return app.toast('info', `The code of ${link.name} is not in this script or in the scripts it uses.`);
-      codeBack.leave(node, pos);
+      noteCursor(pos, true);
       return app.openAt(target, { type: link.name });
     }
     if (link.kind === 'function' || link.script) {
       const target = link.script ? csharpCode.named(node, link.script) : node;
       if (!target) return app.toast('info', `The script "${link.script}" is not in this archive.`);
       if (target === node && link.kind === 'function' && csLinks.functionPlace(text, link.at) < 0) return app.toast('info', 'This function is not in the code of this script.');
-      codeBack.leave(node, pos);
+      noteCursor(pos, true);
       return app.openAt(target, link.kind === 'function' ? { fn: link.at } : { value: link.name });
     }
     const { doc } = view!.state;
@@ -283,7 +336,7 @@
 
   function goTo(from: number, to: number) {
     choices = null;
-    codeBack.leave(node, from);
+    noteCursor(from, true);
     app.openAt(node, { pos: to });
   }
 
@@ -292,9 +345,6 @@
       choices = null;
       e.preventDefault();
       e.stopPropagation();
-    } else if (isCs && linksOn && e.altKey && e.key === 'ArrowLeft' && codeBack.places.length) {
-      e.preventDefault();
-      codeBack.go();
     }
   }
 </script>
@@ -304,7 +354,8 @@
 <div class="text">
   <div class="bar">
     <span class="badge accent">{lang === 'plain' ? 'Text' : lang.toUpperCase()}</span>
-    {#if isCs && linksOn && codeBack.places.length}<button class="btn small" onclick={() => codeBack.go()} title="Back to where you followed a link (Alt+Left)">Back</button>{/if}
+    <button class="btn small way" onclick={() => travel(-1)} disabled={!way.back} aria-label="Back" title="Back to where your cursor was before"><Icon name="chevron" size={13} /></button>
+    <button class="btn small" onclick={() => travel(1)} disabled={!way.forward} aria-label="Forward" title="Forward to where your cursor was after this"><Icon name="chevron" size={13} /></button>
     <span class="muted">Press <kbd>Ctrl</kbd>+<kbd>F</kbd> in the text to search it</span>
     <span class="grow"></span>
     {#if isCs}<label class="check" title="Hold Ctrl and click a function or a value to go to where it comes from"><input type="checkbox" checked={linksOn} onchange={toggleLinks} />Links</label>{/if}
@@ -324,6 +375,9 @@
 {/if}
 
 <style>
+  .way :global(svg) {
+    transform: rotate(180deg);
+  }
   .text {
     flex: 1;
     display: flex;
