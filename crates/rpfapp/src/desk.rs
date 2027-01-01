@@ -9,7 +9,7 @@ use crate::ui::{self, *};
 use crate::video_view::FullVideo;
 use crate::update;
 use gpui::{prelude::*, *};
-use gpui_component::input::{InputEvent, InputState};
+use gpui_component::input::{GoToDefinition, InputEvent, InputState};
 use gpui_component::notification::Notification;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{TitleBar, WindowExt, h_resizable, resizable_panel};
@@ -32,6 +32,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(go_to, GoTo, None),
         KeyBinding::new(search, SearchAll, None),
         KeyBinding::new("escape", Escape, None),
+        KeyBinding::new("f12", GoToDefinition, Some("Input")),
         KeyBinding::new("alt-left", Back, None),
         KeyBinding::new("alt-right", Forward, None),
     ]);
@@ -191,8 +192,8 @@ impl Desk {
     fn answer(&mut self, ask: &Ask, window: &mut Window, cx: &mut Context<Self>) {
         match ask {
             Ask::Go(place) => self.go(place.clone(), window, cx),
-            Ask::Show(path, item, spot) => self.show(path.clone(), item.clone(), *spot, window, cx),
-            Ask::Browse(path, item, spot) => self.browse(path.clone(), item.clone(), *spot, window, cx),
+            Ask::Show(path, item, spot) => self.show(path.clone(), item.clone(), spot.clone(), window, cx),
+            Ask::Browse(path, item, spot) => self.browse(path.clone(), item.clone(), spot.clone(), window, cx),
             Ask::Unselect => self.unselect(window, cx),
             Ask::Extract(target) => self.dialog = Some(Dialog::Extract(target.clone())),
             Ask::SearchHere => {
@@ -420,8 +421,9 @@ impl Desk {
     }
 
     pub fn show(&mut self, path: String, item: Item, spot: Option<Spot>, window: &mut Window, cx: &mut Context<Self>) {
+        let is_link = matches!(spot, Some(Spot::Link(_)));
         self.preview.update(cx, |p, cx| p.show(path.clone(), item, spot, window, cx));
-        if self.is_searching || self.place.is_none() {
+        if is_link || self.is_searching || self.place.is_none() {
             self.follow(path, window, cx);
         }
         self.note(cx);

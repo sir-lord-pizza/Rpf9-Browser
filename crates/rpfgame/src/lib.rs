@@ -3,6 +3,7 @@
 mod code;
 mod extract;
 mod game;
+pub mod links;
 mod modellists;
 mod names;
 mod natives;

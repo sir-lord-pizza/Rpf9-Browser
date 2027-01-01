@@ -2,8 +2,9 @@
 use crate::ask::{Ask, Spot, Target};
 use crate::files::kind_icon;
 use crate::settings::Settings;
+use crate::code_links::Around;
 use crate::colors::{Colored, Lang};
-use crate::text_view::{HexView, TextView};
+use crate::text_view::{Follow, HexView, Places, TextView};
 use crate::texture_view::{Source, TextureView};
 use crate::ui::{self, *};
 use crate::{model_view, sound_view, video_view};
@@ -19,6 +20,7 @@ const MODELS: [&str; 4] = ["zdr", "zft", "zdd", "zvert"];
 const SAMPLE: usize = 8192;
 /// Larger files are not read by themselves.
 const MOST_READ: u64 = 512 << 20;
+const MOST_PLACES: usize = 200;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tab {
@@ -125,6 +127,8 @@ struct Detail {
 pub struct Preview {
     game: Arc<Game>,
     scripts: Arc<ScriptSets>,
+    /// Where the cursor was in files that were open before.
+    places: HashMap<String, Places>,
     open: Option<Open>,
     /// The tabs in the order in which someone likes them.
     order: Vec<Tab>,
@@ -263,7 +267,7 @@ fn details(game: &Game, path: &str, item: &Item) -> Vec<Detail> {
 
 impl Preview {
     pub fn new(game: Arc<Game>, scripts: Arc<ScriptSets>) -> Preview {
-        Preview { game, scripts, open: None, order: vec![Tab::Preview, Tab::Details, Tab::Hex], is_explained: Settings::load().explains.unwrap_or(true), tasks: Vec::new() }
+        Preview { game, scripts, places: HashMap::new(), open: None, order: vec![Tab::Preview, Tab::Details, Tab::Hex], is_explained: Settings::load().explains.unwrap_or(true), tasks: Vec::new() }
     }
 
     pub fn use_scripts(&mut self, scripts: Arc<ScriptSets>) {
@@ -289,8 +293,17 @@ impl Preview {
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tasks.clear();
-        for (_, body) in self.open.take().into_iter().flat_map(|o| o.parts) {
-            Self::drop_body(body, window, cx);
+        if let Some(open) = self.open.take() {
+            for (label, body) in open.parts {
+                if let Body::Text(text) = &body {
+                    // enough for a long walk through many files
+                    if self.places.len() >= MOST_PLACES {
+                        self.places.clear();
+                    }
+                    self.places.insert(format!("{} {label}", open.path), text.read(cx).places());
+                }
+                Self::drop_body(body, window, cx);
+            }
         }
         cx.notify();
     }
@@ -368,7 +381,7 @@ impl Preview {
         match ready {
             Ready::Text(text, end) => {
                 let name = end.map_or(name.to_owned(), |e| format!("{name}.{e}"));
-                Body::Text(cx.new(|cx| TextView::new(text, name, window, cx)))
+                Body::Text(cx.new(|cx| TextView::new(text, name, None, window, cx)))
             }
             Ready::Model(loaded) => Body::Model(cx.new(|cx| model_view::ModelView::new(loaded, name.to_owned(), cx))),
             Ready::Textures(source, list) => {
@@ -476,7 +489,15 @@ impl Preview {
     fn use_code(&mut self, code: Code, text: Arc<Colored>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = &mut self.open else { return };
         let name = format!("{}.cs", open.item.name);
-        let view = Body::Text(cx.new(|cx| TextView::new(text, name, window, cx)));
+        let around = Arc::new(Around { modules: code.modules, types: code.types, lists: self.scripts.lists(&self.game) });
+        let view = cx.new(|cx| TextView::new(text, name, Some(around), window, cx));
+        cx.subscribe(&view, |this, _, Follow(file, spot): &Follow, cx| {
+            if let Some((path, item)) = this.game.item(file) {
+                cx.emit(Ask::Show(path, item, Some(spot.clone())));
+            }
+        })
+        .detach();
+        let view = Body::Text(view);
         if let Some(script) = &mut open.script {
             script.about = code.about;
             script.notice = (code.failed > 0).then(|| format!("{} could not be written as C#. A comment in the code says which. The tab Instructions shows what they do, step by step.", if code.failed == 1 { "One function".into() } else { format!("{} functions", ui::count(code.failed)) }).into());
@@ -496,11 +517,21 @@ impl Preview {
         cx.notify();
     }
 
+    /// Puts the cursor of each text where it was the last time.
+    fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = &self.open else { return };
+        for (label, body) in &open.parts {
+            if let (Body::Text(text), Some(places)) = (body, self.places.remove(&format!("{} {label}", open.path))) {
+                text.update(cx, |t, cx| t.go_back_to(places, window, cx));
+            }
+        }
+    }
+
     /// Goes to what someone clicked in a list of results, when the text is there.
     fn go_to_spot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = &mut self.open else { return };
-        let Some(spot) = open.spot else { return };
-        let wanted = if let Spot::Code(_) = spot { "C#" } else { "" };
+        let Some(spot) = open.spot.clone() else { return self.go_back(window, cx) };
+        let wanted = if let Spot::Line(_) = spot { "" } else { "C#" };
         let Some(i) = open.parts.iter().position(|p| matches!(p.1, Body::Text(_)) && (wanted.is_empty() || p.0 == wanted)) else { return };
         let Body::Text(text) = &open.parts[i].1 else { return };
         let text = text.clone();
@@ -509,6 +540,7 @@ impl Preview {
             let line = match spot {
                 Spot::Line(line) => Some(line),
                 Spot::Code(at) => rpfgame::place_in_code(t.text(), at),
+                Spot::Link(link) => return t.open_link(&link, window, cx),
             };
             line.into_iter().for_each(|l| t.go_to(l, window, cx));
         });

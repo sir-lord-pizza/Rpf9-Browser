@@ -1,5 +1,6 @@
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::OnceLock;
 
 /// A name of a native from one list.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,7 +39,7 @@ struct Native {
 
 /// The names of natives, the functions of the game that scripts call, from more than one list.
 #[derive(Default)]
-pub struct Natives(BTreeMap<String, Native>);
+pub struct Natives(BTreeMap<String, Native>, OnceLock<HashMap<(String, String), String>>);
 
 fn is_unnamed(name: &str) -> bool {
     name.starts_with("_0x")
@@ -52,6 +53,7 @@ impl Natives {
     /// Adds a list. The first list goes first, except where it only has a made up number.
     pub fn add(&mut self, json: &[u8], source: &str) {
         let Ok(Value::Object(all)) = serde_json::from_slice(json) else { return };
+        self.1 = OnceLock::new();
         // ViceHook has one list with a namespace in each native, OpenRage has a list for each namespace
         if let Some(Value::Object(own)) = all.get("natives") {
             for (name, row) in own {
@@ -118,8 +120,15 @@ impl Natives {
 impl Natives {
     /// The other names of a native, by its name as the code writes it.
     pub fn other_names(&self, space: &str, name: &str) -> Vec<&OtherName> {
-        let own = |n: &&Native| n.name == name && (n.space == space || n.space.is_empty() && space == "UNKNOWN");
-        let Some(native) = self.0.values().find(own) else { return Vec::new() };
+        let hashes = self.1.get_or_init(|| {
+            let mut out = HashMap::new();
+            for (hash, n) in &self.0 {
+                let space = if n.space.is_empty() { "UNKNOWN" } else { &n.space };
+                out.entry((space.to_owned(), n.name.clone())).or_insert_with(|| hash.clone());
+            }
+            out
+        });
+        let Some(native) = hashes.get(&(space.to_owned(), name.to_owned())).and_then(|h| self.0.get(h)) else { return Vec::new() };
         let mut seen = vec![bare(&native.name)];
         native.all.iter().filter(|x| !seen.contains(&bare(&x.name)) && { seen.push(bare(&x.name)); true }).collect()
     }

@@ -18,6 +18,8 @@ pub struct Settings {
     pub code_notes: bool,
     /// Long lines of a text go on in the next line.
     pub wraps: bool,
+    /// Words in C# code are no links.
+    pub no_links: bool,
     /// What the view of a 3D model shows.
     pub looks: crate::render::Looks,
     /// From 0 to 1, for sounds and videos.

@@ -1,13 +1,16 @@
 //! What one pane asks of the window around it.
 pub use rpfgame::Target;
+use rpfgame::links::Link;
 use rpfgame::{Item, Place};
 
 /// Where to go in a file that opens.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Spot {
     Line(usize),
     /// The place of an instruction in a script.
     Code(u32),
+    /// What a link in the code of a script points to.
+    Link(Link),
 }
 
 pub enum Ask {

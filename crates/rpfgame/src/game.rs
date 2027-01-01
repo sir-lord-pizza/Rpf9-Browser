@@ -555,6 +555,15 @@ impl Game {
         }
     }
 
+    /// The whole path of a file in an archive, and what the archive says about it.
+    pub fn item(&self, file: &FileId) -> Option<(String, Item)> {
+        let FileId::Entry(id, entry) = file else { return None };
+        let list = self.entries(id).ok()?;
+        let e = list.iter().find(|e| e.index == *entry)?;
+        let name = e.name.rsplit('/').next().unwrap_or(&e.name);
+        Some((format!("{}/{}", self.path(&Place::Archive(id.clone(), String::new())), e.name), item_of(id, e, name)))
+    }
+
     /// A path as people copy it. Parts in front of the name of what is open do not matter. Gives the place that it is in, or
     /// that it is, and the file when it is one.
     pub fn find(&self, path: &str) -> Result<(Place, Option<Item>)> {

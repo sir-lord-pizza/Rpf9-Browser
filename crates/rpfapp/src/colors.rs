@@ -1,7 +1,7 @@
 //! Gives the text of a file the colors of the website. It only looks at what is on the screen, so the size of the file does
 //! not matter.
 use crate::ui::*;
-use gpui::{FontStyle, HighlightStyle, SharedString, Window, rgb};
+use gpui::{FontStyle, HighlightStyle, SharedString, UnderlineStyle, Window, px, rgb};
 use gpui_component::input::{EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter, Rope};
 use std::ops::Range;
 use std::sync::Arc;
@@ -338,22 +338,50 @@ fn folds(text: &str, lang: Lang) -> Vec<FoldRange> {
 }
 
 /// Gives the colors to the editor.
-pub struct Painter(pub Arc<Colored>);
+pub struct Painter {
+    pub text: Arc<Colored>,
+    /// Natives with another name in one of these get a line under them.
+    pub lists: Option<Arc<rpfgame::Lists>>,
+}
+
+impl Painter {
+    fn marks(&self, range: &Range<usize>) -> Vec<Range<usize>> {
+        let Some(lists) = &self.lists else { return Vec::new() };
+        let text = &self.text.text;
+        let start = text.as_bytes()[..range.start.min(text.len())].iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        let end = text.as_bytes()[range.end.min(text.len())..].iter().position(|b| *b == b'\n').map_or(text.len(), |i| range.end + i);
+        let has_other = |n: &(Range<usize>, &str, &str)| !lists.other_names(n.1, n.2).is_empty();
+        rpfgame::links::natives_in(&text[start..end]).filter(has_other).map(|n| start + n.0.start..start + n.0.end).collect()
+    }
+}
 
 impl InputHighlighter for Painter {
     fn language(&self) -> SharedString {
-        self.0.lang.name().into()
+        self.text.lang.name().into()
     }
 
     // the text never changes
     fn update(&mut self, _: Option<InputEdit>, _: &Rope, _: bool, _: &mut Window, _: &mut gpui::Context<EditorState>) {}
 
     fn styles(&self, range: &Range<usize>, _: &dyn HighlightStyleResolver) -> Vec<(Range<usize>, HighlightStyle)> {
-        self.0.parts(range).into_iter().map(|(r, c)| (r, c.style())).collect()
+        let marks = self.marks(range);
+        let line = UnderlineStyle { thickness: px(1.), color: Some(rgb(0x6cb6ff).into()), wavy: true };
+        let mut out = Vec::new();
+        for (r, color) in self.text.parts(range) {
+            let mut at = r.start;
+            for m in marks.iter().filter(|m| m.start < r.end && m.end > r.start) {
+                let (from, to) = (m.start.max(r.start), m.end.min(r.end));
+                out.extend((at < from).then(|| (at..from, color.style())));
+                out.push((from..to, HighlightStyle { underline: Some(line), ..color.style() }));
+                at = to;
+            }
+            out.extend((at < r.end).then(|| (at..r.end, color.style())));
+        }
+        out
     }
 
     fn fold_ranges(&self, _: &Rope) -> Vec<FoldRange> {
-        self.0.folds.clone()
+        self.text.folds.clone()
     }
 }
 

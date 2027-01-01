@@ -46,6 +46,11 @@ pub struct Lists {
 }
 
 impl Lists {
+    /// What other lists call a native, like "ENTITY::GET_X" with where that comes from.
+    pub fn other_names(&self, space: &str, name: &str) -> Vec<(String, String)> {
+        self.names.other_names(space, name).iter().map(|x| (x.name.clone(), format!("{}, {}", x.source, x.sure))).collect()
+    }
+
     pub fn load(choice: &NameChoice) -> Lists {
         let (lists, problems) = names::script_lists(choice);
         let names = names::natives_of(&lists);
