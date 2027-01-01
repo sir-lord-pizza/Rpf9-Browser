@@ -1,4 +1,5 @@
 import { get, set } from 'idb-keyval';
+import lists from '../../shared/names.json';
 
 export enum Format {
   Paths = 0,
@@ -26,146 +27,9 @@ export interface NameSource {
   optional?: boolean;
 }
 
-const RAW = 'https://raw.githubusercontent.com';
-// the same version as the decompiler in crates/rpfcs, because it has to be able to read them
-const OPENRAGE = `${RAW}/ragetools/openrage/5f5c0d5dd4e38c6938434a289377b9694ededafc/assets/gta6_script_names`;
-
-export const BUILTIN: NameSource[] = [
-  {
-    id: 'rpf9-browser',
-    label: 'RPF9 Browser finds',
-    description: 'Names found and checked by this project. Kept in this repository.',
-    homepage: 'https://github.com/sir-lord-pizza/Rpf9-Browser/blob/main/public/names/rpf9-browser-names.txt',
-    urls: [new URL('names/rpf9-browser-names.txt', document.baseURI).href],
-    format: Format.Auto,
-    size: '10 KB',
-  },
-  {
-    id: 'rpf9-browser-unsure',
-    label: 'RPF9 Browser finds: not confirmed',
-    description: 'Names whose hash matches, but whose meaning the data does not confirm. They may be random matches.',
-    homepage: 'https://github.com/sir-lord-pizza/Rpf9-Browser/blob/main/public/names/rpf9-browser-names-unsure.txt',
-    urls: [new URL('names/rpf9-browser-names-unsure.txt', document.baseURI).href],
-    format: Format.Auto,
-    size: '1 KB',
-    unconfirmed: true,
-  },
-  {
-    id: 'vicerpf',
-    label: 'vicerpf file names',
-    description: 'The main list of archive file names, found in the game files by the vicerpf project.',
-    homepage: 'https://github.com/0x000NULL/vicerpf',
-    urls: [`${RAW}/0x000NULL/vicerpf/main/names/vicerpf-names.tsv.gz`],
-    format: Format.Paths,
-    size: '4 MB',
-  },
-  {
-    id: 'tarekmania-confirmed',
-    label: 'gta6-namehash: confirmed',
-    description: 'Names that GTA VI projects matched to real hashes of the game.',
-    homepage: 'https://github.com/tarekmania/gta6-namehash',
-    urls: [`${RAW}/tarekmania/gta6-namehash/main/confirmed.json`],
-    format: Format.Json,
-    size: '0.2 MB',
-  },
-  {
-    id: 'tarekmania-exe',
-    label: 'gta6-namehash: game parser',
-    description: 'Field and structure names matched to the parser table of the game executable.',
-    homepage: 'https://github.com/tarekmania/gta6-namehash',
-    urls: [`${RAW}/tarekmania/gta6-namehash/main/exe.json`],
-    format: Format.Json,
-    size: '0.1 MB',
-  },
-  {
-    id: 'tarekmania-dictionary',
-    label: 'gta6-namehash: GTA V candidates',
-    description: 'Names from GTA V lists. Many of them are used in GTA VI too.',
-    homepage: 'https://github.com/tarekmania/gta6-namehash',
-    urls: [`${RAW}/tarekmania/gta6-namehash/main/dictionary.json`],
-    format: Format.Json,
-    size: '16 MB',
-  },
-  {
-    id: 'sixng',
-    label: 'SixNG: meta field names',
-    description: 'Field, structure and enum names of meta data, with their exact upper and lower case.',
-    homepage: 'https://github.com/holdmysocks/SixNG',
-    urls: [`${RAW}/holdmysocks/SixNG/master/crates/sixng-core/src/names_exe.txt`],
-    format: Format.Words,
-    size: '0.05 MB',
-  },
-  {
-    id: 'rage-tools-vi',
-    label: 'rage-tools-vi names',
-    description: 'Hash names collected by the rage-tools-vi project.',
-    homepage: 'https://github.com/lynxnathan/rage-tools-vi',
-    urls: [`${RAW}/lynxnathan/rage-tools-vi/main/handoff/names.tsv`],
-    format: Format.Table,
-    size: '2.5 MB',
-  },
-  {
-    id: 'nothgm',
-    label: 'gta6-hash-database',
-    description: 'A large community database of 1.7 million hashes and their names, from many sources.',
-    homepage: 'https://github.com/NotHGM/gta6-hash-database',
-    urls: [...'0123456789abcdef'].map((x) => `${RAW}/NotHGM/gta6-hash-database/main/data/community/hashes_${x}.tsv`),
-    format: Format.Table,
-    size: '87 MB',
-  },
-  {
-    id: 'vicehook-natives',
-    label: 'ViceHook: native names',
-    description: 'Names of natives, the functions of the game that scripts call. Only downloaded when you open a script.',
-    homepage: 'https://github.com/0x000NULL/vicehook',
-    urls: [`${RAW}/0x000NULL/vicehook/main/data/natives-1794606036.json`],
-    format: Format.Json,
-    size: '1.2 MB',
-    kind: 'natives',
-  },
-  {
-    id: 'openrage-natives',
-    label: 'OpenRage: native names',
-    description: 'More names of natives, for those that ViceHook has no name for. Most are made up from what the native does, so they are not the names of the game. Only downloaded when you open a script.',
-    homepage: 'https://github.com/ragetools/openrage',
-    urls: [`${RAW}/ragetools/openrage/main/assets/gta6_script_names/natives-gta6-merged.json`],
-    format: Format.Json,
-    size: '3.8 MB',
-    kind: 'natives',
-  },
-  {
-    id: 'openrage-types',
-    label: 'OpenRage: script type and method names',
-    description: 'Names of types and methods inside scripts. Each name has the hash that the script stores. Only downloaded when you open a script.',
-    homepage: 'https://github.com/ragetools/openrage',
-    urls: ['names-types', 'names-methods'].map((x) => `${RAW}/ragetools/openrage/main/assets/gta6_script_names/${x}.tsv`),
-    format: Format.Table,
-    size: '0.2 MB',
-    kind: 'types',
-  },
-  {
-    id: 'openrage-csharp',
-    label: 'OpenRage: names for C# code',
-    description: 'Names of scripts, fields and texts, and the place of each native in the game. Without this list, C# code has no names for natives. Only downloaded when you open a script as C#.',
-    homepage: 'https://github.com/ragetools/openrage',
-    urls: ['names-programs', 'names-fields', 'names-text', 'names-text64', 'names-native-hash-slots', 'handlers'].map((x) => `${OPENRAGE}/${x}.tsv`),
-    format: Format.Table,
-    size: '8.4 MB',
-    kind: 'csharp',
-  },
-  {
-    id: 'openrage-labels',
-    label: 'OpenRage: guessed native names',
-    description: 'Guesses of what a native does, for natives that no list has a name for. They start with a _ in C# code. Only downloaded when you open a script as C#.',
-    homepage: 'https://github.com/ragetools/openrage',
-    urls: [`${OPENRAGE}/natives-gta6-labels.tsv`],
-    format: Format.Table,
-    size: '0.2 MB',
-    kind: 'labels',
-    unconfirmed: true,
-    optional: true,
-  },
-];
+// shared with the desktop app. The lists of OpenRage for C# are of the same version as the decompiler in crates/rpfcs,
+// because it has to be able to read them
+export const BUILTIN: NameSource[] = (lists as NameSource[]).map((x) => ({ ...x, urls: x.urls.map((url) => new URL(url, document.baseURI).href) }));
 
 export interface CustomFile {
   name: string;

@@ -1,0 +1,185 @@
+[
+  {
+    "id": "rpf9-browser",
+    "label": "RPF9 Browser finds",
+    "description": "Names found and checked by this project. Kept in this repository.",
+    "homepage": "https://github.com/sir-lord-pizza/Rpf9-Browser/blob/main/public/names/rpf9-browser-names.txt",
+    "urls": [
+      "names/rpf9-browser-names.txt"
+    ],
+    "format": 9,
+    "size": "10 KB"
+  },
+  {
+    "id": "rpf9-browser-unsure",
+    "label": "RPF9 Browser finds: not confirmed",
+    "description": "Names whose hash matches, but whose meaning the data does not confirm. They may be random matches.",
+    "homepage": "https://github.com/sir-lord-pizza/Rpf9-Browser/blob/main/public/names/rpf9-browser-names-unsure.txt",
+    "urls": [
+      "names/rpf9-browser-names-unsure.txt"
+    ],
+    "format": 9,
+    "size": "1 KB",
+    "unconfirmed": true
+  },
+  {
+    "id": "vicerpf",
+    "label": "vicerpf file names",
+    "description": "The main list of archive file names, found in the game files by the vicerpf project.",
+    "homepage": "https://github.com/0x000NULL/vicerpf",
+    "urls": [
+      "https://raw.githubusercontent.com/0x000NULL/vicerpf/main/names/vicerpf-names.tsv.gz"
+    ],
+    "format": 0,
+    "size": "4 MB"
+  },
+  {
+    "id": "tarekmania-confirmed",
+    "label": "gta6-namehash: confirmed",
+    "description": "Names that GTA VI projects matched to real hashes of the game.",
+    "homepage": "https://github.com/tarekmania/gta6-namehash",
+    "urls": [
+      "https://raw.githubusercontent.com/tarekmania/gta6-namehash/main/confirmed.json"
+    ],
+    "format": 3,
+    "size": "0.2 MB"
+  },
+  {
+    "id": "tarekmania-exe",
+    "label": "gta6-namehash: game parser",
+    "description": "Field and structure names matched to the parser table of the game executable.",
+    "homepage": "https://github.com/tarekmania/gta6-namehash",
+    "urls": [
+      "https://raw.githubusercontent.com/tarekmania/gta6-namehash/main/exe.json"
+    ],
+    "format": 3,
+    "size": "0.1 MB"
+  },
+  {
+    "id": "tarekmania-dictionary",
+    "label": "gta6-namehash: GTA V candidates",
+    "description": "Names from GTA V lists. Many of them are used in GTA VI too.",
+    "homepage": "https://github.com/tarekmania/gta6-namehash",
+    "urls": [
+      "https://raw.githubusercontent.com/tarekmania/gta6-namehash/main/dictionary.json"
+    ],
+    "format": 3,
+    "size": "16 MB"
+  },
+  {
+    "id": "sixng",
+    "label": "SixNG: meta field names",
+    "description": "Field, structure and enum names of meta data, with their exact upper and lower case.",
+    "homepage": "https://github.com/holdmysocks/SixNG",
+    "urls": [
+      "https://raw.githubusercontent.com/holdmysocks/SixNG/master/crates/sixng-core/src/names_exe.txt"
+    ],
+    "format": 1,
+    "size": "0.05 MB"
+  },
+  {
+    "id": "rage-tools-vi",
+    "label": "rage-tools-vi names",
+    "description": "Hash names collected by the rage-tools-vi project.",
+    "homepage": "https://github.com/lynxnathan/rage-tools-vi",
+    "urls": [
+      "https://raw.githubusercontent.com/lynxnathan/rage-tools-vi/main/handoff/names.tsv"
+    ],
+    "format": 2,
+    "size": "2.5 MB"
+  },
+  {
+    "id": "nothgm",
+    "label": "gta6-hash-database",
+    "description": "A large community database of 1.7 million hashes and their names, from many sources.",
+    "homepage": "https://github.com/NotHGM/gta6-hash-database",
+    "urls": [
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_0.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_1.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_2.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_3.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_4.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_5.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_6.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_7.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_8.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_9.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_a.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_b.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_c.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_d.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_e.tsv",
+      "https://raw.githubusercontent.com/NotHGM/gta6-hash-database/main/data/community/hashes_f.tsv"
+    ],
+    "format": 2,
+    "size": "87 MB"
+  },
+  {
+    "id": "vicehook-natives",
+    "label": "ViceHook: native names",
+    "description": "Names of natives, the functions of the game that scripts call. Only downloaded when you open a script.",
+    "homepage": "https://github.com/0x000NULL/vicehook",
+    "urls": [
+      "https://raw.githubusercontent.com/0x000NULL/vicehook/main/data/natives-1794606036.json"
+    ],
+    "format": 3,
+    "size": "1.2 MB",
+    "kind": "natives"
+  },
+  {
+    "id": "openrage-natives",
+    "label": "OpenRage: native names",
+    "description": "More names of natives, for those that ViceHook has no name for. Most are made up from what the native does, so they are not the names of the game. Only downloaded when you open a script.",
+    "homepage": "https://github.com/ragetools/openrage",
+    "urls": [
+      "https://raw.githubusercontent.com/ragetools/openrage/main/assets/gta6_script_names/natives-gta6-merged.json"
+    ],
+    "format": 3,
+    "size": "3.8 MB",
+    "kind": "natives"
+  },
+  {
+    "id": "openrage-types",
+    "label": "OpenRage: script type and method names",
+    "description": "Names of types and methods inside scripts. Each name has the hash that the script stores. Only downloaded when you open a script.",
+    "homepage": "https://github.com/ragetools/openrage",
+    "urls": [
+      "https://raw.githubusercontent.com/ragetools/openrage/main/assets/gta6_script_names/names-types.tsv",
+      "https://raw.githubusercontent.com/ragetools/openrage/main/assets/gta6_script_names/names-methods.tsv"
+    ],
+    "format": 2,
+    "size": "0.2 MB",
+    "kind": "types"
+  },
+  {
+    "id": "openrage-csharp",
+    "label": "OpenRage: names for C# code",
+    "description": "Names of scripts, fields and texts, and the place of each native in the game. Without this list, C# code has no names for natives. Only downloaded when you open a script as C#.",
+    "homepage": "https://github.com/ragetools/openrage",
+    "urls": [
+      "https://raw.githubusercontent.com/ragetools/openrage/5f5c0d5dd4e38c6938434a289377b9694ededafc/assets/gta6_script_names/names-programs.tsv",
+      "https://raw.githubusercontent.com/ragetools/openrage/5f5c0d5dd4e38c6938434a289377b9694ededafc/assets/gta6_script_names/names-fields.tsv",
+      "https://raw.githubusercontent.com/ragetools/openrage/5f5c0d5dd4e38c6938434a289377b9694ededafc/assets/gta6_script_names/names-text.tsv",
+      "https://raw.githubusercontent.com/ragetools/openrage/5f5c0d5dd4e38c6938434a289377b9694ededafc/assets/gta6_script_names/names-text64.tsv",
+      "https://raw.githubusercontent.com/ragetools/openrage/5f5c0d5dd4e38c6938434a289377b9694ededafc/assets/gta6_script_names/names-native-hash-slots.tsv",
+      "https://raw.githubusercontent.com/ragetools/openrage/5f5c0d5dd4e38c6938434a289377b9694ededafc/assets/gta6_script_names/handlers.tsv"
+    ],
+    "format": 2,
+    "size": "8.4 MB",
+    "kind": "csharp"
+  },
+  {
+    "id": "openrage-labels",
+    "label": "OpenRage: guessed native names",
+    "description": "Guesses of what a native does, for natives that no list has a name for. They start with a _ in C# code. Only downloaded when you open a script as C#.",
+    "homepage": "https://github.com/ragetools/openrage",
+    "urls": [
+      "https://raw.githubusercontent.com/ragetools/openrage/5f5c0d5dd4e38c6938434a289377b9694ededafc/assets/gta6_script_names/natives-gta6-labels.tsv"
+    ],
+    "format": 2,
+    "size": "0.2 MB",
+    "kind": "labels",
+    "unconfirmed": true,
+    "optional": true
+  }
+]
