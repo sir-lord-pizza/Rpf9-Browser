@@ -274,6 +274,15 @@ impl Preview {
         self.open.is_some()
     }
 
+    /// The video that is on the screen now.
+    pub fn video(&self) -> Option<Entity<video_view::VideoView>> {
+        let open = self.open.as_ref().filter(|o| o.tab == Tab::Preview)?;
+        match &open.parts.iter().find(|p| p.0 == open.part).or(open.parts.first())?.1 {
+            Body::Video(v) => Some(v.clone()),
+            _ => None,
+        }
+    }
+
     pub fn path(&self) -> Option<&str> {
         self.open.as_ref().map(|o| &*o.path)
     }
@@ -369,7 +378,7 @@ impl Preview {
                 };
                 Body::Textures(cx.new(|cx| TextureView::new(source, name.to_owned(), list, window, cx)))
             }
-            Ready::Sounds(list) => Body::Sounds(cx.new(|cx| sound_view::SoundView::new(game, file.clone(), list, window, cx))),
+            Ready::Sounds(list) => Body::Sounds(cx.new(|cx| sound_view::SoundView::new(game, file.clone(), name.to_owned(), list, window, cx))),
             Ready::Video(loaded) => Body::Video(cx.new(|cx| video_view::VideoView::new(loaded, window, cx))),
             Ready::Other(data, ext) => Body::Other(data, ext),
         }

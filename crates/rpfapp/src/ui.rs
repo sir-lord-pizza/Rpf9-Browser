@@ -258,6 +258,11 @@ pub fn muted(text: impl Into<SharedString>) -> Div {
     div().text_color(rgb(FG_2)).child(text.into())
 }
 
+/// A key of the keyboard.
+pub fn key(text: &'static str) -> Div {
+    div().px(px(5.)).rounded(px(4.)).border_1().border_color(rgb(LINE_2)).bg(rgb(BG_2)).text_color(rgb(FG_1)).font_family(MONO).text_size(px(11.)).child(text)
+}
+
 pub fn grow() -> Div {
     div().flex_1()
 }

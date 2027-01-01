@@ -6,6 +6,7 @@ use crate::finder::Finder;
 use crate::preview::{Preview, ScriptSets};
 use crate::settings::Settings;
 use crate::ui::{self, *};
+use crate::video_view::FullVideo;
 use crate::update;
 use gpui::{prelude::*, *};
 use gpui_component::input::{InputEvent, InputState};
@@ -108,6 +109,8 @@ pub struct Desk {
     pub waiting: Vec<PathBuf>,
     first: Option<String>,
     focus: FocusHandle,
+    /// The video fills the whole screen.
+    is_full: bool,
     opening: Option<Task<()>>,
     naming: Option<Task<()>>,
     _updates: Option<Task<()>>,
@@ -162,6 +165,7 @@ impl Desk {
             waiting: Vec::new(),
             first: args.next().map(|a| a.to_string_lossy().into_owned()),
             focus: cx.focus_handle(),
+            is_full: false,
             opening: None,
             naming: None,
             _updates: None,
@@ -517,6 +521,9 @@ impl Desk {
 
     fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.visit.checked_add_signed(by).filter(|a| *a < self.visits.len() && (*a > 0 || self.visits[0].place.is_some())) else { return };
+        if self.is_full {
+            self.set_full(false, window, cx);
+        }
         self.visit = at;
         let Visit { place, path, is_searching } = self.visits[at].clone();
         self.is_searching = is_searching;
@@ -621,7 +628,37 @@ impl Desk {
         cx.notify();
     }
 
+    fn set_full(&mut self, is_full: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.is_full = is_full;
+        if window.is_fullscreen() != is_full {
+            window.toggle_fullscreen();
+        }
+        // the list is not on the screen, so it can not get the keys
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    /// The keys of a video work everywhere, except where you type.
+    fn video_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = &e.keystroke;
+        let Some(video) = self.preview.read(cx).video() else { return };
+        if self.dialog.is_some() || keys.modifiers.control || keys.modifiers.alt || keys.modifiers.platform || window.context_stack().iter().any(|c| c.contains("Input")) {
+            return;
+        }
+        if keys.key == "f" {
+            if !e.is_held {
+                self.set_full(!self.is_full, window, cx);
+            }
+        } else if !video.update(cx, |v, cx| v.key(&keys.key, e.is_held, window, cx)) {
+            return;
+        }
+        cx.stop_propagation();
+    }
+
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_full {
+            return self.set_full(false, window, cx);
+        }
         if self.dialog.is_some() {
             self.close_dialog(window, cx);
         } else if self.preview.read(cx).is_open() {
@@ -824,7 +861,10 @@ impl Desk {
 
 impl Render for Desk {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = if self.roots.is_empty() {
+        let video = self.preview.read(cx).video().filter(|_| self.is_full);
+        let body = if let Some(video) = &video {
+            video.clone().into_any_element()
+        } else if self.roots.is_empty() {
             self.welcome(cx).into_any_element()
         } else {
             let middle = if self.is_searching { self.finder.clone().into_any_element() } else { self.files.clone().into_any_element() };
@@ -852,6 +892,8 @@ impl Render for Desk {
                     this.ask(Dialog::GoTo, window, cx);
                 }
             }))
+            .capture_key_down(cx.listener(|this, e, window, cx| this.video_key(e, window, cx)))
+            .on_action(cx.listener(|this, _: &FullVideo, window, cx| this.set_full(!this.is_full, window, cx)))
             .on_action(cx.listener(|this, _: &SearchAll, window, cx| this.set_searching(true, window, cx)))
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.escape(window, cx)))
             .on_action(cx.listener(|this, _: &Back, window, cx| this.step(-1, window, cx)))
@@ -860,9 +902,9 @@ impl Render for Desk {
             .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward), cx.listener(|this, _, window, cx| this.step(1, window, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.open(paths.0.to_vec(), None, window, cx)))
             .drag_over::<ExternalPaths>(|d, _, _, _| d.bg(faint(ACCENT, 0.12)))
-            .child(self.header(cx))
+            .children(video.is_none().then(|| self.header(cx)))
             .child(div().flex_1().min_h_0().w_full().child(body))
-            .child(self.footer(cx))
+            .children(video.is_none().then(|| self.footer(cx)))
             .children(over)
     }
 }

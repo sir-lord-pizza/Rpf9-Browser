@@ -20,6 +20,11 @@ pub struct Settings {
     pub wraps: bool,
     /// What the view of a 3D model shows.
     pub looks: crate::render::Looks,
+    /// From 0 to 1, for sounds and videos.
+    pub volume: Option<f32>,
+    pub is_muted: bool,
+    /// Videos start again at the end, unless this is off.
+    pub loops: Option<bool>,
 }
 
 fn file() -> PathBuf {

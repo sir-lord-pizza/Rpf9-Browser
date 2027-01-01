@@ -102,7 +102,6 @@ impl Render for TextView {
         let fonts = window.text_system();
         let digit = fonts.advance(fonts.resolve_font(&font(MONO)), SIZE, '0').map_or(px(0.), |a| a.width);
         let gap = digit * missing_digits(self.text.lines) as f32;
-        let key = |text: &'static str| div().px(px(5.)).rounded(px(4.)).border_1().border_color(rgb(LINE_2)).bg(rgb(BG_2)).text_color(rgb(FG_1)).font_family(MONO).text_size(px(11.)).child(text);
         let main = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
         let back = btn("text-back", "").icon("chevron").turned(0.5).small().off(self.place == 0).tip("Back to where the cursor was").on_click(cx.listener(|this, _, window, cx| this.travel(-1, window, cx)));
         let forward = btn("text-forward", "").icon("chevron").small().off(self.place + 1 >= self.places.len()).tip("Forward again").on_click(cx.listener(|this, _, window, cx| this.travel(1, window, cx)));

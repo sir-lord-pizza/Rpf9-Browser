@@ -17,3 +17,4 @@ mod texture_view;
 pub mod ui;
 pub mod update;
 pub mod video_view;
+mod volume;

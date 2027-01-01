@@ -1,5 +1,7 @@
 use crate::audio::Sound;
+use crate::settings::Settings;
 use crate::ui::{self, *};
+use crate::volume::Volume;
 use gpui::{prelude::*, *};
 use gpui_component::slider::{Slider, SliderEvent, SliderState};
 use rpfgame::rpfcore::bink::Video;
@@ -7,6 +9,8 @@ use rpfgame::sound;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
+
+actions!(video, [FullVideo]);
 
 pub struct Frame {
     number: usize,
@@ -32,7 +36,9 @@ pub struct Loaded {
     sound: Option<sound::Samples>,
     frames: usize,
     rate: f64,
-    facts: String,
+    /// The kind of video, and what it holds.
+    kind: String,
+    facts: Vec<String>,
 }
 
 impl Loaded {
@@ -42,8 +48,17 @@ impl Loaded {
         let number = |key: &str| info[key].as_f64().unwrap_or(0.0);
         let sound = if info["audio"][0]["supported"] == true { video.audio_wav(0).and_then(|wav| sound::wav(&wav)).ok() } else { None };
         let rate = (number("fpsNum") / number("fpsDen").max(1.0)).max(1.0);
-        let facts = format!("{} × {}  ·  {rate:.2} frames a second  ·  {}", number("width"), number("height"), if sound.is_some() { "with sound" } else { "no sound" });
-        Ok(Loaded { video, sound, frames: number("frames") as usize, rate, facts })
+        let tracks = info["audio"].as_array().map_or(0, Vec::len);
+        let mut facts = vec![format!("{}×{}", number("width"), number("height")), format!("{} fps", (rate * 100.0).round() / 100.0), format!("{} frames", number("frames"))];
+        if info["alpha"] == true {
+            facts.push("alpha".into());
+        }
+        facts.push(match tracks {
+            0 => "no sound".into(),
+            1 => "1 sound track".into(),
+            n => format!("{n} sound tracks"),
+        });
+        Ok(Loaded { video, sound, frames: number("frames") as usize, rate, kind: format!("Bink 2{}", info["revision"].as_str().unwrap_or_default()), facts })
     }
 }
 
@@ -54,14 +69,19 @@ pub struct VideoView {
     image: Option<Arc<RenderImage>>,
     frames: usize,
     rate: f64,
-    facts: SharedString,
+    kind: SharedString,
+    facts: Vec<String>,
     /// When the picture started to move, and at which second, without a sound to follow.
     since: Option<(Instant, f64)>,
     at: f64,
     is_playing: bool,
     is_looping: bool,
     place: Entity<SliderState>,
+    /// The time that the slider shows.
+    shown: f64,
     _slider: Subscription,
+    volume: Entity<Volume>,
+    _volume: Subscription,
 }
 
 fn checker(x: usize, y: usize) -> f32 {
@@ -125,7 +145,17 @@ impl VideoView {
         });
         // a video without a sound card still shows its pictures
         let sound = loaded.sound.and_then(|s| Sound::new(s).ok());
-        VideoView { shared, sound, image: None, frames: loaded.frames.max(1), rate: loaded.rate, facts: loaded.facts.into(), since: None, at: 0.0, is_playing: false, is_looping: false, place, _slider: slider }
+        let volume = cx.new(|cx| Volume::new(window, cx));
+        let louder = cx.observe(&volume, |this: &mut Self, volume, cx| {
+            if let Some(sound) = &this.sound {
+                sound.set_volume(volume.read(cx).now());
+            }
+            cx.notify();
+        });
+        if let Some(sound) = &sound {
+            sound.set_volume(volume.read(cx).now());
+        }
+        VideoView { volume, _volume: louder, shared, sound, image: None, frames: loaded.frames.max(1), rate: loaded.rate, kind: loaded.kind.into(), facts: loaded.facts, since: None, at: 0.0, shown: 0.0, is_playing: false, is_looping: Settings::load().loops.unwrap_or(true), place, _slider: slider }
     }
 
     fn seconds(&self) -> f64 {
@@ -158,6 +188,29 @@ impl VideoView {
         cx.notify();
     }
 
+    fn toggle_loop(&mut self, cx: &mut Context<Self>) {
+        self.is_looping = !self.is_looping;
+        let is_on = self.is_looping;
+        Settings::change(|s| s.loops = Some(is_on));
+        cx.notify();
+    }
+
+    /// Does what a key is for. `false` when it is for something else.
+    pub fn key(&mut self, key: &str, is_held: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match key {
+            "," => self.step(-1.0, cx),
+            "." => self.step(1.0, cx),
+            "left" => self.seek(self.at - 1.0, cx),
+            "right" => self.seek(self.at + 1.0, cx),
+            "space" | "l" | "m" if is_held => {}
+            "space" => self.set_playing(!self.is_playing, cx),
+            "l" => self.toggle_loop(cx),
+            "m" if self.sound.is_some() => self.volume.update(cx, |v, cx| v.mute(window, cx)),
+            _ => return false,
+        }
+        true
+    }
+
     /// Follows the clock, and takes the newest frame.
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_playing {
@@ -174,6 +227,9 @@ impl VideoView {
                     self.set_playing(false, cx);
                 }
             }
+        }
+        if self.shown != self.at {
+            self.shown = self.at;
             let to = (self.at / self.seconds()) as f32;
             self.place.update(cx, |p, cx| p.set_value(to, window, cx));
         }
@@ -227,30 +283,77 @@ impl Render for VideoView {
             })
         });
         let error = self.shared.error.lock().unwrap().clone();
+        let (is_full, is_silent) = (window.is_fullscreen(), self.sound.is_none());
+        let frame = ((self.at * self.rate) as usize).min(self.frames - 1) + 1;
+        let small = |id: &'static str, name: &'static str| btn(id, "").icon(name).small().ghost();
+        let hint = |keys: &[&'static str], text: &'static str| row().gap(px(4.)).children(keys.iter().map(|k| key(k))).child(text);
         column()
             .size_full()
-            .child(div().flex_1().min_h_0().w_full().flex().items_center().justify_center().bg(black()).children(self.image.clone().map(|i| img(i).size_full().object_fit(ObjectFit::Contain))).children(error.map(|e| message(e))))
+            .bg(rgb(BG_1))
+            .child(
+                bar()
+                    .child(badge(self.kind.clone(), TEAL))
+                    .children(self.facts.iter().map(|f| muted(f.clone())))
+                    .child(grow())
+                    .child(btn("frame", "PNG").small().tip("Save this frame as a picture").off(self.image.is_none()).on_click(cx.listener(|this, _, window, cx| this.save_frame(window, cx)))),
+            )
+            .child(
+                div()
+                    .id("picture")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(black())
+                    .children(self.image.clone().map(|i| img(i).size_full().object_fit(ObjectFit::Contain)))
+                    .children(error.map(|e| message(e)))
+                    .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
+                        this.set_playing(!this.is_playing, cx);
+                        if e.click_count() == 2 {
+                            window.dispatch_action(Box::new(FullVideo), cx);
+                        }
+                    })),
+            )
             .child(
                 row()
                     .flex_none()
                     .w_full()
-                    .h(px(48.))
-                    .px_3()
-                    .gap_2()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .gap(px(6.))
                     .border_t_1()
                     .border_color(rgb(LINE))
-                    .child(btn("play", if self.is_playing { "Pause" } else { "Play" }).icon(if self.is_playing { "pause" } else { "play" }).small().primary().on_click(cx.listener(|this, _, _, cx| this.set_playing(!this.is_playing, cx))))
-                    .child(btn("back", "−1").small().ghost().tip("One frame back").on_click(cx.listener(|this, _, _, cx| this.step(-1.0, cx))))
-                    .child(btn("next", "+1").small().ghost().tip("One frame forward").on_click(cx.listener(|this, _, _, cx| this.step(1.0, cx))))
-                    .child(div().flex_1().child(Slider::new(&self.place)))
-                    .child(div().text_sm().child(format!("{} of {}", ui::time(self.at), ui::time(self.seconds()))))
-                    .child(btn("frame", "PNG").small().ghost().tip("Save this frame").off(self.image.is_none()).on_click(cx.listener(|this, _, window, cx| this.save_frame(window, cx))))
-                    .child(check("loop", "Loop", self.is_looping).on_click(cx.listener(|this, _, _, cx| {
-                        this.is_looping = !this.is_looping;
-                        cx.notify();
-                    }))),
+                    .text_size(px(11.5))
+                    .child(btn("play", "").icon(if self.is_playing { "pause" } else { "play" }).small().tip(if self.is_playing { "Pause (Space)" } else { "Play (Space)" }).on_click(cx.listener(|this, _, _, cx| this.set_playing(!this.is_playing, cx))))
+                    .child(small("back", "chevron").turned(0.5).tip("Previous frame (,)").on_click(cx.listener(|this, _, _, cx| this.step(-1.0, cx))))
+                    .child(small("next", "chevron").tip("Next frame (.)").on_click(cx.listener(|this, _, _, cx| this.step(1.0, cx))))
+                    .child(div().flex_1().min_w(px(60.)).px(px(6.)).child(Slider::new(&self.place)))
+                    .child(div().flex_none().font_family(MONO).child(format!("{} / {}", ui::time(self.at), ui::time(self.seconds()))))
+                    .child(muted(format!("{frame}/{}", self.frames)).flex_none().min_w(px(60.)).text_right().font_family(MONO).text_size(px(11.)))
+                    .children((!is_silent).then(|| self.volume.clone()))
+                    .child(div().id("loop").flex_none().pl(px(12.)).pr(px(6.)).cursor_pointer().text_color(rgb(if self.is_looping { ACCENT } else { FG_1 })).tooltip(tip("Play again from the start at the end (L)")).child("Loop").on_click(cx.listener(|this, _, _, cx| this.toggle_loop(cx))))
+                    .child(small("full", if is_full { "unfull" } else { "full" }).tip(if is_full { "Leave full screen (F)" } else { "Full screen (F)" }).on_click(|_, window, cx| window.dispatch_action(Box::new(FullVideo), cx))),
             )
-            .child(div().flex_none().px_3().pb_1().text_xs().text_color(rgb(FG_2)).child(self.facts.clone()))
+            .child(
+                row()
+                    .flex_none()
+                    .flex_wrap()
+                    .w_full()
+                    .gap_x(px(16.))
+                    .gap_y(px(4.))
+                    .px(px(10.))
+                    .pb(px(8.))
+                    .text_size(px(11.5))
+                    .text_color(rgb(FG_2))
+                    .child(hint(&["Space"], "play or pause"))
+                    .child(hint(&[",", "."], "previous or next frame"))
+                    .child(hint(&["←", "→"], "1 second back or forward"))
+                    .child(hint(&["L"], "loop"))
+                    .children((!is_silent).then(|| hint(&["M"], "mute")))
+                    .child(hint(&["F"], "full screen")),
+            )
     }
 }
 

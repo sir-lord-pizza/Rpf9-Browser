@@ -337,18 +337,13 @@
       <span class="mono f muted">{frame + 1}/{info.frames}</span>
       {#if audioUrl}
         <button class="btn ghost small icon" onclick={toggleMute} title={muted ? 'Sound on (M)' : 'Mute (M)'} aria-label={muted ? 'Sound on' : 'Mute'}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 9h4l5-4v14l-5-4H4z" />
-            {#if muted || volume === 0}<path d="M16.5 9.5l5 5M21.5 9.5l-5 5" />{:else}<path d="M16 9a4 4 0 0 1 0 6" />{#if volume > 0.5}<path d="M18.5 6.5a8 8 0 0 1 0 11" />{/if}{/if}
-          </svg>
+          <Icon name={muted || volume === 0 ? 'mute' : volume > 0.5 ? 'loud' : 'quiet'} size={15} />
         </button>
         <input class="vol" type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume} oninput={setVolume} aria-label="Volume" title="Volume {Math.round((muted ? 0 : volume) * 100)}%" />
       {/if}
       <button class={['btn ghost small', { on: loop }]} onclick={toggleLoop} title="Play again from the start at the end (L)">Loop</button>
       <button class="btn ghost small icon" onclick={toggleFull} title={full ? 'Leave full screen (F)' : 'Full screen (F)'} aria-label={full ? 'Leave full screen' : 'Full screen'}>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          {#if full}<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />{:else}<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />{/if}
-        </svg>
+        <Icon name={full ? 'unfull' : 'full'} size={15} />
       </button>
     </div>
     <div class="keys muted">
