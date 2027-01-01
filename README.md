@@ -1,10 +1,20 @@
 # RPF9 Browser
 
-**Open it here: [rpf9.devtesting.pizza](https://rpf9.devtesting.pizza)**
+Open the game archives of GTA VI, and look at everything that is in them. Think of it as OpenIV, but for GTA VI.
 
-A website that opens the game archives of GTA VI right in your browser. Think of it as OpenIV, but on a web page, with nothing to install.
+There are two versions. They look and work almost the same:
 
-Everything happens on your own computer. When you "open" a file, the page reads it from your disk. Your files are never uploaded anywhere.
+| | Website | Desktop app |
+|---|---|---|
+| **Get it** | **[rpf9.devtesting.pizza](https://rpf9.devtesting.pizza)** | **[Download the newest version](https://github.com/sir-lord-pizza/Rpf9-Browser/releases/latest)** |
+| **Works on** | Every computer with a modern browser | Windows and Linux |
+| **Install** | Nothing | Nothing, it is one file that you start |
+| **Speed** | Good for looking around | Best for searching, extracting and large files, because it can use all of your processor and memory |
+| **Only here** | Menus (`.gfx`), links and explanations in C# code, saving videos as MP4 | Opens the same folder again at the next start, and updates itself |
+
+Not sure? Start with the website. If something takes long, try the desktop app. You can read more about it in [The desktop app](#the-desktop-app).
+
+Everything happens on your own computer. When you open a file, it is read from your disk. Your files are never uploaded anywhere.
 
 ## What can it do?
 
@@ -324,7 +334,7 @@ Download it from the [releases](https://github.com/sir-lord-pizza/Rpf9-Browser/r
 gh attestation verify rpf9-browser-windows-x64.exe --repo sir-lord-pizza/Rpf9-Browser
 ```
 
-It looks and works like the website: open files and folders, browse, search, extract, make model lists, check signatures, and show textures, 3D models, sounds, videos, data and scripts as C#. What it can not do yet: open menus (`.gfx`), and in C# code it has no links to functions and types, and no explanation when you hold the mouse on a word.
+It looks and works like the website: open files and folders, browse, search, extract, make model lists, check signatures, and show textures, 3D models, sounds, videos, data and scripts as C#. What it can not do yet: open menus (`.gfx`), save a video as MP4, and in C# code it has no links to functions and types, and no explanation when you hold the mouse on a word.
 
 **Updates.** The app has the same version number as the website. It looks for a new version on GitHub when it starts and every 6 hours, and shows at the bottom right when there is one. Click that to see what is new, and to update. The app then downloads the new version, checks that the download is not damaged, and takes its place. You can also let it install new versions by itself: click the version at the bottom right, and tick the box. It never restarts by itself.
 
