@@ -21,18 +21,25 @@ export interface CodeOptions {
   better: boolean;
   // a comment at the top that explains words and natives
   notes: boolean;
+  // how many scripts to write next to each other, or 0 to choose by itself
+  workers: number;
 }
 
 // from this number on, it is faster to connect all scripts of an archive once
 const MANY = 12;
 
-// each worker for the better version needs more than 1 GB, and not every browser tells how much memory there is
-function betterWorkers(): number {
-  const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 0;
-  const most = memory >= 16 ? 3 : memory >= 8 ? 2 : 1;
-  return Math.min(most, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
-}
+// measured: a worker for the better version starts with the first, and is replaced when it reaches the second
+export const WORKER_GB = { start: 1.2, most: 2 };
+export const MAX_WORKERS = navigator.hardwareConcurrency || 2;
+// Firefox and Safari do not tell this
+export const memoryGb = (navigator as { deviceMemory?: number }).deviceMemory;
+export const AUTO_WORKERS = autoWorkers();
 
+function autoWorkers(): number {
+  const unknown = MAX_WORKERS >= 8 ? 2 : 1;
+  const most = memoryGb === undefined ? unknown : memoryGb >= 32 ? 6 : memoryGb >= 16 ? 3 : memoryGb >= 8 ? 2 : 1;
+  return Math.min(most, Math.max(1, MAX_WORKERS - 1));
+}
 
 const SOUND_EXT: Record<string, string> = { 'audio/ogg': 'opus', 'audio/wav': 'wav' };
 
@@ -99,7 +106,7 @@ class Extract {
     }
   }
 
-  async run(target: ExtractTarget, to: 'folder' | 'zip', unpackNested: boolean, what: ExtractWhat = 'all', { better, notes }: CodeOptions = { better: false, notes: false }) {
+  async run(target: ExtractTarget, to: 'folder' | 'zip', unpackNested: boolean, what: ExtractWhat = 'all', { better, notes, workers }: CodeOptions = { better: false, notes: false, workers: 0 }) {
     const only = target.items.length === 1 ? target.items[0].node : null;
     if (only && !isContainer(only) && what === 'all' && to === 'zip') return this.file(only);
     this.cancelled = false;
@@ -126,7 +133,7 @@ class Extract {
       if (what === 'scripts' && !better) this.writers = [new CSharp(items.length > MANY ? 'all' : 'quick')];
       if (what === 'scripts' && better) {
         const libraries: Libraries = new Map();
-        this.writers = Array.from({ length: Math.min(betterWorkers(), items.length) }, () => new CSharp(libraries));
+        this.writers = Array.from({ length: Math.min(workers || AUTO_WORKERS, items.length) }, () => new CSharp(libraries));
       }
       this.total = items.length;
       if (dir) await this.toFolder(dir, items);

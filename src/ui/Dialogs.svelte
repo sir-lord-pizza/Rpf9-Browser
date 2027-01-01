@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
   import { closeDialog } from '../lib/dialogs';
-  import { canPickFolder, extract, type ExtractWhat } from '../lib/extract.svelte';
+  import { AUTO_WORKERS, canPickFolder, extract, MAX_WORKERS, memoryGb, WORKER_GB, type ExtractWhat } from '../lib/extract.svelte';
   import { savedWork } from '../lib/csshared';
   import { bytes, count } from '../lib/format';
   import { sources, type NameSource } from '../lib/namesources';
@@ -56,6 +56,11 @@
   let what = $state<ExtractWhat>('all');
   let better = $state(localStorage.getItem('extractBetter') === '1');
   let notes = $state(localStorage.getItem('extractNotes') === '1');
+  let workers = $state(Math.min(Number(localStorage.getItem('extractWorkers')) || 0, MAX_WORKERS));
+  const used = $derived(workers || AUTO_WORKERS);
+  const mostGb = $derived(Math.ceil(used * WORKER_GB.most));
+  // measured on a fast computer: 80 minutes for one worker, and a bit more than a minute for the shared scripts
+  const minutes = $derived(Math.ceil(78 / used + 1.5));
 
   let forAll = $state(false);
   let gotoPath = $state('');
@@ -124,7 +129,8 @@
     const t = app.extractTarget;
     localStorage.setItem('extractBetter', better ? '1' : '0');
     localStorage.setItem('extractNotes', notes ? '1' : '0');
-    if (t) void extract.run(t, target, unpack, what, { better, notes });
+    localStorage.setItem('extractWorkers', String(workers));
+    if (t) void extract.run(t, target, unpack, what, { better, notes, workers });
   }
 </script>
 
@@ -223,7 +229,19 @@
           <p class="muted small">When this is off, nested archives are saved as <code>.rpf</code> files.</p>
         {:else if what === 'scripts'}
           <label class="check"><input type="checkbox" bind:checked={better} disabled={extract.running} />Better version of the C# code (slow)</label>
-          <p class="muted small">{better ? 'The page first works on the scripts that many others use. That takes a minute or two and about 2 GB of memory, one time for each archive. After that, each script takes a few seconds, so all scripts of the story together can take up to an hour.' : 'You get the quick version, the one that you see first when you open a script. All scripts of the story together take about 5 minutes.'}</p>
+          <p class="muted small">{better ? 'The page first works on the scripts that many others use. That takes a minute or two and about 2 GB of memory, one time for each archive. After that, each script takes a few seconds.' : 'You get the quick version, the one that you see first when you open a script. All scripts of the story together take about 5 minutes.'}</p>
+          {#if better}
+            <label class="workers">Scripts to write at the same time
+              <select class="input" bind:value={workers} disabled={extract.running}>
+                <option value={0}>Automatic ({AUTO_WORKERS})</option>
+                {#each { length: MAX_WORKERS }, i}<option value={i + 1}>{i + 1}</option>{/each}
+              </select>
+            </label>
+            <p class="muted small">Each one is a worker, a part of the page that does its work next to the others. More workers are faster, but each one needs {WORKER_GB.start} to {WORKER_GB.most} GB of memory and keeps one processor thread busy. With {used === 1 ? '1 worker' : `${used} workers`} that is up to {mostGb} GB. All scripts of the story together then take about {minutes} minutes on a fast computer, and longer on others.{memoryGb === undefined ? ' This browser does not tell how much memory your computer has, so Automatic stays careful.' : ''}</p>
+            {#if workers > AUTO_WORKERS}
+              <div class="heavy"><Icon name="alert" size={14} /><span>This is more than Automatic picks for this computer. If the memory runs out, this tab crashes and the extraction stops. Your whole computer can also become slow. Close other programs first, or choose a lower number.</span></div>
+            {/if}
+          {/if}
           <label class="check"><input type="checkbox" bind:checked={notes} disabled={extract.running} />Explain words and natives in a comment at the top of each file</label>
           <p class="muted small">What you see when you hold the mouse on the code: what words mean, and other names for natives.</p>
           <p class="muted small">Every folder and nested archive inside is searched for scripts. Each script becomes one <code>.cs</code> file. All scripts of the story together are more than 500 MB of text, so save those to a folder if your browser can.</p>
@@ -443,6 +461,26 @@
     border-radius: 6px;
     color: var(--red);
     background: var(--red-bg);
+  }
+  .workers {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+  .heavy {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--amber);
+    background: var(--amber-bg);
+  }
+  .heavy :global(svg) {
+    flex: none;
+    margin-top: 2px;
   }
   .status-line {
     display: flex;
