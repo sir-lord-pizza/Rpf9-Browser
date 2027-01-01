@@ -84,7 +84,9 @@ pub fn describe(ext: &str) -> Option<(&'static str, &'static str)> {
 
 /// Where this program keeps its own files.
 pub fn data_dir() -> PathBuf {
-    dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("rpf9-browser")
+    // macOS can empty its cache folder, and the keys and settings are in here too
+    let folder = if cfg!(target_os = "macos") { dirs::data_local_dir() } else { dirs::cache_dir() };
+    folder.unwrap_or_else(std::env::temp_dir).join("rpf9-browser")
 }
 
 fn own(url: &str) -> Option<&'static [u8]> {

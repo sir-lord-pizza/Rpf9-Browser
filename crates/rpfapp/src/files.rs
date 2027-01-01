@@ -439,7 +439,7 @@ impl FileList {
             .text_size(px(11.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(FG_3))
-            .child(row().id("all").flex_none().w(px(28.)).h_full().pl(px(6.)).cursor_pointer().tooltip(tip("Select everything in the list (Ctrl+A)")).child(tick(if shown > 0 && !all { None } else { Some(all) })).on_click(cx.listener(move |this, _, _, cx| {
+            .child(row().id("all").flex_none().w(px(28.)).h_full().pl(px(6.)).cursor_pointer().tooltip(tip(format!("Select everything in the list ({CTRL}+A)"))).child(tick(if shown > 0 && !all { None } else { Some(all) })).on_click(cx.listener(move |this, _, _, cx| {
                 this.pick(this.shown.clone(), !all);
                 cx.notify();
             })))

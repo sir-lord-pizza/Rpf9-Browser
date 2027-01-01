@@ -7,6 +7,7 @@ pub mod desk;
 mod dialogs;
 mod files;
 mod finder;
+pub mod menu;
 mod model_view;
 mod preview;
 pub mod render;

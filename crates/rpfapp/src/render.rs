@@ -1,4 +1,4 @@
-//! Our own 3D renderer. It draws with DirectX 12 or Vulkan into a picture, because GPUI can not show a texture of another
+//! Our own 3D renderer. It draws with DirectX 12, Vulkan or Metal into a picture, because GPUI can not show a texture of another
 //! graphics device yet.
 use crate::scene::{Mesh, Scene, Shape, Vertex, edges};
 use anyhow::{Context, Result};

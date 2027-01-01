@@ -22,7 +22,7 @@ glam = "0.34"
 futures-lite = "2"
 gltf = { version = "1.4", default-features = false, features = ["import", "utils", "names", "KHR_materials_unlit", "extras"] }
 gpui = "0.3.0"
-gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
+gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
 gpui-component = { version = "1.2.0", features = ["tree-sitter-csharp", "tree-sitter-html"] }
 gpui-kit-assets = "1.2.0"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

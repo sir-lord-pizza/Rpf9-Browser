@@ -512,7 +512,7 @@ impl Desk {
             .child(head("How to use it"))
             .child(small("1. Open the game folder. The keys load by themselves. You can also open single .rpf or .ttpf files, or drop them on the window."))
             .child(small("2. Browse the folders. Click a file to see it, and double click a folder or archive to open it. Use Search to look through names or contents."))
-            .child(small("3. Tick files to extract only those. Hold Shift to tick a range, and press Ctrl+A for all of them."))
+            .child(small(format!("3. Tick files to extract only those. Hold Shift to tick a range, and press {CTRL}+A for all of them.")))
             .child(head("Credits"))
             .child(small("Archive reading, decryption and texture decoding come from vicerpf (MIT) and bcpack-rs (MIT or Apache 2.0). The C# decompiler comes from OpenRage (MIT). The window is made with GPUI and GPUI Kit (Apache 2.0). Not affiliated with Rockstar Games."))
             .child(row().gap(px(16.)).text_size(px(12.)).child(link("vicerpf", "vicerpf", "https://github.com/0x000NULL/vicerpf")).child(link("bcpack", "bcpack-rs", "https://github.com/Ahmet-Dedeler/bcpack-rs")).child(link("openrage", "OpenRage", "https://github.com/ragetools/openrage")).child(link("gpui", "GPUI", "https://gpui.rs")).child(link("kit", "GPUI Kit", "https://github.com/longbridge/gpui-kit")))

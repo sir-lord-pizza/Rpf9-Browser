@@ -19,22 +19,24 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-actions!(desk, [GoTo, SearchAll, Escape, Back, Forward]);
+actions!(desk, [GoTo, SearchAll, Escape, Back, Forward, OpenFiles, OpenFolder, About, CloseWindow]);
 
 /// How often the app looks for a new version.
 const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const TREE_ROW: f32 = 26.;
+/// The height of the bar at the top.
+pub const BAR: f32 = 52.;
 const HOME: &str = "https://github.com/sir-lord-pizza/Rpf9-Browser";
 
 pub fn bind_keys(cx: &mut App) {
-    let (go_to, search) = if cfg!(target_os = "macos") { ("cmd-g", "cmd-shift-f") } else { ("ctrl-g", "ctrl-shift-f") };
+    let (go_to, search, back, forward) = if cfg!(target_os = "macos") { ("cmd-g", "cmd-shift-f", "cmd-[", "cmd-]") } else { ("ctrl-g", "ctrl-shift-f", "alt-left", "alt-right") };
     cx.bind_keys([
         KeyBinding::new(go_to, GoTo, None),
         KeyBinding::new(search, SearchAll, None),
         KeyBinding::new("escape", Escape, None),
         KeyBinding::new("f12", GoToDefinition, Some("Input")),
-        KeyBinding::new("alt-left", Back, None),
-        KeyBinding::new("alt-right", Forward, None),
+        KeyBinding::new(back, Back, None),
+        KeyBinding::new(forward, Forward, None),
     ]);
 }
 
@@ -784,14 +786,14 @@ impl Desk {
             .gap(px(8.))
             .child(btn("open-files", "Open files").icon("filePlus").primary().short(is_small).on_click(cx.listener(|this, _, window, cx| this.ask_open(false, window, cx))))
             .child(btn("open-folder", "Open folder").icon("folderPlus").short(is_small).on_click(cx.listener(|this, _, window, cx| this.ask_open(true, window, cx))))
-            .child(btn("go-to", "Go to").icon("open").off(!has_roots).tip("Go to a path (Ctrl+G)").short(is_narrow).on_click(cx.listener(|this, _, window, cx| this.ask(Dialog::GoTo, window, cx))))
+            .child(btn("go-to", "Go to").icon("open").off(!has_roots).tip(format!("Go to a path ({CTRL}+G)")).short(is_narrow).on_click(cx.listener(|this, _, window, cx| this.ask(Dialog::GoTo, window, cx))))
             .child(btn("models", "Model lists").icon("download").off(!has_roots).tip("Model lists: save lists of vehicles, peds, weapons and objects")
                 .short(is_narrow).on_click(cx.listener(|this, _, window, cx| this.ask(Dialog::Models, window, cx))))
             .child(
                 modes()
                     .ml(px(8.))
                     .child(mode("browse", "Browse", !self.is_searching).on_click(cx.listener(|this, _, window, cx| this.set_searching(false, window, cx))))
-                    .child(mode("search", "Search", self.is_searching).flex_row_reverse().child(icon("search", 13.).text_color(rgb(if self.is_searching { FG } else { FG_2 }))).tooltip(tip("Ctrl+Shift+F")).on_click(cx.listener(|this, _, window, cx| this.set_searching(true, window, cx)))),
+                    .child(mode("search", "Search", self.is_searching).flex_row_reverse().child(icon("search", 13.).text_color(rgb(if self.is_searching { FG } else { FG_2 }))).tooltip(tip(format!("{CTRL}+Shift+F"))).on_click(cx.listener(|this, _, window, cx| this.set_searching(true, window, cx)))),
             );
         let status = row()
             .occlude()
@@ -801,7 +803,7 @@ impl Desk {
             .child(pill("names", "tag", names, is_ready, matches!(self.names, NameState::Loading)).on_click(cx.listener(|this, _, window, cx| this.ask(Dialog::Names, window, cx))))
             .child(btn("about", "").icon("help").small().ghost().tip("About").on_click(cx.listener(|this, _, window, cx| this.ask(Dialog::About, window, cx))))
             .child(btn("source", "").icon("github").small().ghost().tip("Source code on GitHub").on_click(|_, _, cx| cx.open_url(HOME)));
-        TitleBar::new().h(px(52.)).child(row().w_full().h_full().gap(px(18.)).pr(px(10.)).child(row().flex_none().gap(px(10.)).child(logo).child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).child("RPF9 Browser"))).child(actions).child(grow()).child(status))
+        TitleBar::new().h(px(BAR)).child(row().w_full().h_full().gap(px(18.)).pr(px(10.)).child(row().flex_none().gap(px(10.)).child(logo).child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).child("RPF9 Browser"))).child(actions).child(grow()).child(status))
     }
 
     fn welcome(&self, cx: &mut Context<Self>) -> Div {
@@ -905,6 +907,10 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &FullVideo, window, cx| this.set_full(!this.is_full, window, cx)))
             .on_action(cx.listener(|this, _: &SearchAll, window, cx| this.set_searching(true, window, cx)))
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.escape(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenFiles, window, cx| this.ask_open(false, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.ask_open(true, window, cx)))
+            .on_action(cx.listener(|this, _: &About, window, cx| this.ask(Dialog::About, window, cx)))
+            .on_action(cx.listener(|_, _: &CloseWindow, window, _| window.remove_window()))
             .on_action(cx.listener(|this, _: &Back, window, cx| this.step(-1, window, cx)))
             .on_action(cx.listener(|this, _: &Forward, window, cx| this.step(1, window, cx)))
             .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), cx.listener(|this, _, window, cx| this.step(-1, window, cx)))

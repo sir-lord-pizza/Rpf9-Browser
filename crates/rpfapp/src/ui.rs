@@ -9,6 +9,8 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 pub const MONO: &str = if cfg!(windows) { "Cascadia Mono" } else if cfg!(target_os = "macos") { "Menlo" } else { "DejaVu Sans Mono" };
+/// The key for shortcuts.
+pub const CTRL: &str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
 const SANS: &str = if cfg!(windows) { "Segoe UI" } else { ".SystemUIFont" };
 
 pub const BG: u32 = 0x0d0b12;

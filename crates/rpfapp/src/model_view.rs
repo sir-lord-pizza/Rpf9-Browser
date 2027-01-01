@@ -203,7 +203,7 @@ impl Render for ModelView {
                 this.change(window, cx, |this| if button == MouseButton::Left && !e.modifiers.shift { this.camera.orbit(x / height, y / height) } else { this.camera.pan(x / height, y / height) });
             }))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
-                let steps = wheel_steps(&e.delta) * if e.modifiers.control { 0.2 } else { 1.0 };
+                let steps = wheel_steps(&e.delta) * if e.modifiers.secondary(cx) { 0.2 } else { 1.0 };
                 this.change(window, cx, |this| this.camera.zoom(steps));
             }));
         let looks = self.looks;
@@ -230,7 +230,7 @@ impl Render for ModelView {
                     .flex_wrap()
                     .justify_between()
                     .child(div().max_w_full().child(if self.note.is_empty() { self.facts.clone() } else { format!("{}  ·  {}", self.facts, self.note).into() }))
-                    .child("Drag to turn, right drag to move, scroll to zoom, hold Ctrl to zoom slowly"),
+                    .child(format!("Drag to turn, right drag to move, scroll to zoom, hold {CTRL} to zoom slowly")),
             )
     }
 }
