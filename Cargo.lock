@@ -5624,6 +5624,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "dirs 7.0.0",
+ "embed-resource",
  "futures-lite",
  "glam",
  "gltf",
