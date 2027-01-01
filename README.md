@@ -324,7 +324,7 @@ Download it from the [releases](https://github.com/sir-lord-pizza/Rpf9-Browser/r
 gh attestation verify rpf9-browser-windows-x64.exe --repo sir-lord-pizza/Rpf9-Browser
 ```
 
-It can open the game folder, show folders and files, and show textures, 3D models, sounds, videos, data and scripts as C#. It can also search in all files and extract them. What it can not do yet: open menus (`.gfx`), make model lists, check signatures, and jump to a function or type when you click it in C# code.
+It looks and works like the website: open files and folders, browse, search, extract, make model lists, check signatures, and show textures, 3D models, sounds, videos, data and scripts as C#. What it can not do yet: open menus (`.gfx`), and in C# code it has no links to functions and types, and no explanation when you hold the mouse on a word.
 
 **Updates.** The app has the same version number as the website. It looks for a new version on GitHub when it starts and every 6 hours, and shows at the bottom right when there is one. Click that to see what is new, and to update. The app then downloads the new version, checks that the download is not damaged, and takes its place. You can also let it install new versions by itself: click the version at the bottom right, and tick the box. It never restarts by itself.
 
