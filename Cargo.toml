@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/rpfcore", "crates/rpfcs", "crates/rpfscript", "crates/rpfweb", "vendor/or-io", "vendor/vicerpf-core"]
+members = ["crates/rpfcore", "crates/rpfcs", "crates/rpfgame", "crates/rpfscript", "crates/rpfweb", "vendor/or-io", "vendor/vicerpf-core"]
 resolver = "2"
 
 [patch."https://github.com/ragetools/openrage"]
@@ -10,3 +10,11 @@ opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# a broken file must not close the whole app, so this one can recover from a crash
+[profile.desktop]
+inherits = "release"
+panic = "unwind"
+lto = "thin"
+codegen-units = 16
+strip = true
