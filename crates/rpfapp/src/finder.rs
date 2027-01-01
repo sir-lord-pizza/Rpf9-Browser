@@ -278,7 +278,7 @@ impl Finder {
         let start = self.start.as_ref().map(|s| s.0.clone());
         let label = start.clone().unwrap_or("Everything that is open".into());
         let is_here = self.here.as_ref().map(|h| &h.0) == start.as_ref();
-        let field = |label: &'static str, input: &Entity<InputState>| column().flex_1().min_w_0().gap(px(4.)).text_size(px(11.5)).text_color(rgb(FG_2)).child(label).child(Input::new(input).small());
+        let field = |label: &'static str, input: &Entity<InputState>| column().flex_1().min_w(px(150.)).gap(px(4.)).text_size(px(11.5)).text_color(rgb(FG_2)).child(label).child(Input::new(input).small());
         let switch = |id: &'static str, label: &'static str, tip_: &'static str, is_on: bool, set: fn(&mut Query), cx: &mut Context<Self>| {
             check(id, label, is_on).when(!tip_.is_empty(), |d| d.tooltip(tip(tip_))).on_click(cx.listener(move |this, _, _, cx| {
                 set(&mut this.query);
@@ -341,6 +341,7 @@ impl Finder {
             .child(
                 row()
                     .w_full()
+                    .flex_wrap()
                     .items_end()
                     .gap(px(10.))
                     .child(field("Files to include", &self.include))
@@ -368,7 +369,9 @@ impl Finder {
         let bold = |n: usize| div().font_weight(FontWeight::BOLD).child(ui::count(n));
         let line = row()
             .w_full()
-            .gap(px(12.))
+            .flex_wrap()
+            .gap_x(px(12.))
+            .gap_y(px(4.))
             .px(px(14.))
             .py(px(7.))
             .bg(rgb(BG_1))

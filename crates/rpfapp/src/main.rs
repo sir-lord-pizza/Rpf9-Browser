@@ -13,7 +13,7 @@ fn main() {
         gpui_component::init(cx);
         ui::use_theme(cx);
         desk::bind_keys(cx);
-        let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1600.), px(950.)), cx))), titlebar: Some(TitleBar::title_bar_options()), ..Default::default() };
+        let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1600.), px(950.)), cx))), window_min_size: Some(size(px(960.), px(640.))), titlebar: Some(TitleBar::title_bar_options()), ..Default::default() };
         let opened = cx.open_window(options, |window, cx| {
             window.set_window_title("RPF9 Browser");
             let desk = cx.new(|cx| Desk::new(window, cx));

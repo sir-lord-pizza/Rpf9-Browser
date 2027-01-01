@@ -126,6 +126,14 @@ impl Btn {
         self.tip = Some(text.into());
         self
     }
+    /// Only the icon, for a window with little room. The text shows when the mouse is on it.
+    pub fn short(mut self, is_short: bool) -> Btn {
+        if is_short {
+            let label = std::mem::take(&mut self.label);
+            self.tip = self.tip.or(Some(label));
+        }
+        self
+    }
     pub fn on_click(mut self, work: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Btn {
         self.click = Some(Box::new(work));
         self
@@ -243,7 +251,7 @@ pub fn radio(id: impl Into<ElementId>, label: impl IntoElement, is_on: bool) -> 
 
 /// The row with buttons above a viewer.
 pub fn bar() -> Div {
-    div().flex().flex_none().w_full().items_center().gap(px(8.)).px(px(10.)).py(px(6.)).min_h(px(39.)).border_b_1().border_color(rgb(LINE)).text_size(px(12.))
+    div().flex().flex_none().flex_wrap().w_full().items_center().gap_x(px(8.)).gap_y(px(6.)).px(px(10.)).py(px(6.)).min_h(px(39.)).border_b_1().border_color(rgb(LINE)).text_size(px(12.))
 }
 
 pub fn row() -> Div {

@@ -760,7 +760,9 @@ impl Desk {
             }))
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> TitleBar {
+    /// `width` is the one of the window.
+    fn header(&self, width: f32, cx: &mut Context<Self>) -> TitleBar {
+        let (is_narrow, is_small) = (width < 1260., width < 1130.);
         let has_roots = !self.roots.is_empty();
         let logo = div().flex().flex_none().items_center().justify_center().size(px(28.)).rounded(px(7.)).bg(linear_gradient(135., linear_color_stop(rgb(ACCENT), 0.), linear_color_stop(rgb(0xb25cff), 1.))).text_color(rgb(0x160a12)).text_size(px(12.)).font_weight(FontWeight::EXTRA_BOLD).child("R9");
         let pill = |id: &'static str, name: &'static str, text: String, is_good: bool, is_busy: bool| {
@@ -778,10 +780,11 @@ impl Desk {
             .occlude()
             .flex_none()
             .gap(px(8.))
-            .child(btn("open-files", "Open files").icon("filePlus").primary().on_click(cx.listener(|this, _, window, cx| this.ask_open(false, window, cx))))
-            .child(btn("open-folder", "Open folder").icon("folderPlus").on_click(cx.listener(|this, _, window, cx| this.ask_open(true, window, cx))))
-            .child(btn("go-to", "Go to").icon("open").off(!has_roots).tip("Go to a path (Ctrl+G)").on_click(cx.listener(|this, _, window, cx| this.ask(Dialog::GoTo, window, cx))))
-            .child(btn("models", "Model lists").icon("download").off(!has_roots).tip("Save lists of vehicles, peds, weapons and objects").on_click(cx.listener(|this, _, window, cx| this.ask(Dialog::Models, window, cx))))
+            .child(btn("open-files", "Open files").icon("filePlus").primary().short(is_small).on_click(cx.listener(|this, _, window, cx| this.ask_open(false, window, cx))))
+            .child(btn("open-folder", "Open folder").icon("folderPlus").short(is_small).on_click(cx.listener(|this, _, window, cx| this.ask_open(true, window, cx))))
+            .child(btn("go-to", "Go to").icon("open").off(!has_roots).tip("Go to a path (Ctrl+G)").short(is_narrow).on_click(cx.listener(|this, _, window, cx| this.ask(Dialog::GoTo, window, cx))))
+            .child(btn("models", "Model lists").icon("download").off(!has_roots).tip("Model lists: save lists of vehicles, peds, weapons and objects")
+                .short(is_narrow).on_click(cx.listener(|this, _, window, cx| this.ask(Dialog::Models, window, cx))))
             .child(
                 modes()
                     .ml(px(8.))
@@ -803,7 +806,7 @@ impl Desk {
         let has_keys = self.game.keys().is_some();
         let step = |id: &'static str, number: AnyElement, title: &'static str, text: &'static str, is_done: bool| {
             let color = if is_done { GREEN } else { ACCENT_2 };
-            row().id(id).flex_1().items_start().gap(px(12.)).p(px(14.)).rounded(px(10.)).border_1().border_color(rgb(LINE_2)).bg(rgb(BG_2)).cursor_pointer().hover(|d| d.border_color(faint(ACCENT, 0.35))).child(div().flex().flex_none().items_center().justify_center().size(px(24.)).rounded_full().bg(faint(color, 0.12)).text_color(rgb(color)).text_size(px(12.)).font_weight(FontWeight::BOLD).child(number)).child(column().gap(px(3.)).min_w_0().child(div().font_weight(FontWeight::BOLD).child(title)).child(muted(text).text_size(px(12.))))
+            row().id(id).flex_1().min_w_0().items_start().gap(px(12.)).p(px(14.)).rounded(px(10.)).border_1().border_color(rgb(LINE_2)).bg(rgb(BG_2)).cursor_pointer().hover(|d| d.border_color(faint(ACCENT, 0.35))).child(div().flex().flex_none().items_center().justify_center().size(px(24.)).rounded_full().bg(faint(color, 0.12)).text_color(rgb(color)).text_size(px(12.)).font_weight(FontWeight::BOLD).child(number)).child(column().gap(px(3.)).min_w_0().child(div().font_weight(FontWeight::BOLD).child(title)).child(muted(text).text_size(px(12.))))
         };
         let first = if has_keys { icon("check", 14.).text_color(rgb(GREEN)).into_any_element() } else { "1".into_any_element() };
         column().size_full().items_center().justify_center().p(px(30.)).child(
@@ -863,7 +866,8 @@ impl Desk {
 }
 
 impl Render for Desk {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let width = f32::from(window.viewport_size().width);
         let video = self.preview.read(cx).video().filter(|_| self.is_full);
         let body = if let Some(video) = &video {
             video.clone().into_any_element()
@@ -874,9 +878,9 @@ impl Render for Desk {
             let is_open = self.preview.read(cx).is_open();
             // the panes keep their own sizes with and without a file on the right
             h_resizable(if is_open { "panes-with-file" } else { "panes" })
-                .child(resizable_panel().size(px(270.)).child(self.tree(cx)))
-                .child(resizable_panel().size(px(if is_open { 760. } else { 1330. })).child(div().size_full().bg(rgb(BG)).child(middle)))
-                .children(is_open.then(|| resizable_panel().size(px(570.)).child(self.preview.clone())))
+                .child(resizable_panel().size(px(270.)).size_range(px(180.)..px(600.)).child(self.tree(cx)))
+                .child(resizable_panel().size(px(if is_open { 760. } else { 1330. })).size_range(px(380.)..Pixels::MAX).child(div().size_full().bg(rgb(BG)).child(middle)))
+                .children(is_open.then(|| resizable_panel().size(px(570.)).size_range(px(380.)..Pixels::MAX).child(self.preview.clone())))
                 .into_any_element()
         };
         let dialog = self.dialog.take();
@@ -905,7 +909,7 @@ impl Render for Desk {
             .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward), cx.listener(|this, _, window, cx| this.step(1, window, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.open(paths.0.to_vec(), None, window, cx)))
             .drag_over::<ExternalPaths>(|d, _, _, _| d.bg(faint(ACCENT, 0.12)))
-            .children(video.is_none().then(|| self.header(cx)))
+            .children(video.is_none().then(|| self.header(width, cx)))
             .child(div().flex_1().min_h_0().w_full().child(body))
             .children(video.is_none().then(|| self.footer(cx)))
             .children(over)

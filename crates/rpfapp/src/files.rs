@@ -46,6 +46,10 @@ pub struct FileList {
     is_verifying: bool,
     is_loading: bool,
     error: Option<SharedString>,
+    /// Moves the list sideways, when the columns do not fit.
+    sideways: ScrollHandle,
+    /// Measured again after another folder is read.
+    columns: Option<Columns>,
     scroll: UniformListScrollHandle,
     focus: FocusHandle,
     task: Option<Task<()>>,
@@ -121,6 +125,8 @@ impl FileList {
             is_loading: false,
             error: None,
             scroll: UniformListScrollHandle::new(),
+            sideways: ScrollHandle::new(),
+            columns: None,
             focus: cx.focus_handle(),
             task: None,
             _filter: changed,
@@ -131,13 +137,14 @@ impl FileList {
     pub fn show(&mut self, place: Option<Place>, name: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let is_same = self.place == place;
         if !is_same {
+            self.sideways.set_offset(Point::default());
             self.filter.update(cx, |f, cx| f.set_value("", window, cx));
             self.scroll.scroll_to_item(0, ScrollStrategy::Top);
             self.verified = None;
         }
         (self.place, self.error, self.is_loading) = (place.clone(), None, place.is_some());
         let Some(place) = place else {
-            (self.crumbs, self.items, self.info) = Default::default();
+            (self.crumbs, self.items, self.info, self.columns) = Default::default();
             self.arrange(cx);
             return;
         };
@@ -165,7 +172,7 @@ impl FileList {
                     this.error = Some(format!("{why:#}").into());
                     Listing { items: Vec::new(), info: None }
                 });
-                (this.items, this.info) = (listing.items, listing.info);
+                (this.items, this.info, this.columns) = (listing.items, listing.info, None);
                 this.arrange(cx);
                 this.select(name.as_deref(), cx);
             });
@@ -349,6 +356,7 @@ impl FileList {
                 .py(px(3.))
                 .rounded(px(4.))
                 .max_w(px(260.))
+                .when(i == last, |d| d.flex_none())
                 .truncate()
                 .cursor_pointer()
                 .text_color(rgb(if i == last { FG } else { FG_2 }))
@@ -366,6 +374,7 @@ impl FileList {
         let up = self.up();
         row()
             .flex_none()
+            .flex_wrap()
             .w_full()
             .gap(px(10.))
             .px(px(10.))
@@ -373,12 +382,12 @@ impl FileList {
             .min_h(px(46.))
             .border_b_1()
             .border_color(rgb(LINE))
-            .child(row().flex_1().min_w_0().gap(px(2.)).overflow_hidden().child(btn("up", "").icon("up").small().ghost().off(up.is_none()).tip("Up (Backspace)").on_click(cx.listener(move |_, _, _, cx| up.iter().for_each(|p| cx.emit(Ask::Go(p.clone())))))).children(crumbs))
+            .child(row().flex_1().min_w(px(260.)).gap(px(2.)).overflow_hidden().child(btn("up", "").icon("up").small().ghost().off(up.is_none()).tip("Up (Backspace)").on_click(cx.listener(move |_, _, _, cx| up.iter().for_each(|p| cx.emit(Ask::Go(p.clone())))))).children(crumbs))
             .child(
                 row()
-                    .flex_none()
+                    .max_w_full()
                     .gap(px(6.))
-                    .child(div().w(px(170.)).child(Input::new(&self.filter).small().cleanable(true)))
+                    .child(div().w(px(170.)).min_w(px(80.)).child(Input::new(&self.filter).small().cleanable(true)))
                     .child(btn("search-here", "Search here").icon("search").small().tip("Search inside this folder").on_click(cx.listener(|_, _, _, cx| cx.emit(Ask::SearchHere))))
                     .child(btn("extract", label).icon("download").small().look(if self.picked.is_empty() { Look::Normal } else { Look::Primary }).off(self.items.is_empty() || self.picked.is_empty() && self.shown.is_empty()).on_click(cx.listener(|this, _, _, cx| this.extract(cx)))),
             )
@@ -392,8 +401,10 @@ impl FileList {
         });
         row()
             .flex_none()
+            .flex_wrap()
             .w_full()
-            .gap(px(10.))
+            .gap_x(px(10.))
+            .gap_y(px(4.))
             .px(px(12.))
             .py(px(6.))
             .border_b_1()
@@ -410,7 +421,7 @@ impl FileList {
             .when(info.is_signed, |d| d.child(btn("verify", "Check signature").icon("shield").small().ghost().busy(self.is_verifying).off(self.is_verifying).on_click(cx.listener(|this, _, _, cx| this.verify(cx)))))
     }
 
-    fn head(&self, widths: f32, cx: &mut Context<Self>) -> Div {
+    fn head(&self, columns: Columns, cx: &mut Context<Self>) -> Div {
         let (key, up) = self.sort;
         let shown = self.shown.iter().filter(|i| self.picked.contains(i)).count();
         let all = !self.shown.is_empty() && shown == self.shown.len();
@@ -432,14 +443,14 @@ impl FileList {
                 this.pick(this.shown.clone(), !all);
                 cx.notify();
             })))
-            .child(one("name", "NAME", Sort::Name, cx).flex_1().min_w_0())
-            .child(one("type", "TYPE", Sort::Type, cx).flex_none().w(px(widths)))
+            .child(one("name", "NAME", Sort::Name, cx).flex_1().min_w(px(columns.name)))
+            .child(one("type", "TYPE", Sort::Type, cx).flex_none().w(px(columns.kind)))
             .child(one("size", "SIZE", Sort::Size, cx).flex_none().w(px(100.)).text_right())
             .child(one("stored", "STORED", Sort::Stored, cx).flex_none().w(px(100.)).text_right())
             .child(div().flex_none().w(px(150.)).pl(px(14.)).child("STORAGE"))
     }
 
-    fn line(&self, at: usize, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn line(&self, at: usize, columns: Columns, cx: &mut Context<Self>) -> Stateful<Div> {
         let item = &self.items[at];
         let (name, color) = kind_icon(item);
         let size = match &item.texture {
@@ -474,13 +485,13 @@ impl FileList {
             .child(
                 row()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(columns.name))
                     .px(px(6.))
                     .gap(px(8.))
                     .child(icon(name, 15.).text_color(rgb(color)))
                     .child(div().id(("name", at)).min_w_0().truncate().when(!item.is_named, |d| d.font_family(MONO).text_size(px(12.)).text_color(rgb(FG_1)).tooltip(tip("The name of this file is not known, so it shows as its name hash"))).child(SharedString::from(item.name.clone()))),
             )
-            .child(muted(type_of(item)).flex_none().w(px(width)).px(px(6.)).truncate())
+            .child(muted(type_of(item)).flex_none().w(px(columns.kind)).px(px(6.)).truncate())
             .child(div().flex_none().w(px(100.)).px(px(6.)).text_right().child(size))
             .child(muted(entry.map_or(String::new(), |e| ui::bytes(e.stored))).flex_none().w(px(100.)).px(px(6.)).text_right())
             .child(div().flex_none().w(px(150.)).pl(px(14.)).children(badges))
@@ -502,10 +513,45 @@ impl FileList {
     }
 }
 
+/// How wide the columns are, so that their longest text fits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Columns {
+    name: f32,
+    kind: f32,
+}
+
+impl Columns {
+    /// What the tick box, the sizes, the storage and the edges need.
+    const FIXED: f32 = 28. + 100. + 100. + 150. + 16.;
+
+    fn of(items: &[Item], named: &dyn Fn(&str) -> f32, hashed: &dyn Fn(&str) -> f32) -> Columns {
+        let name = items.iter().map(|i| if i.is_named { named(&i.name) } else { hashed(&i.name) }).fold(0., f32::max);
+        let kinds: BTreeSet<String> = items.iter().map(type_of).collect();
+        let kind = kinds.iter().map(|k| named(k)).fold(0., f32::max);
+        // the icon and the room around the texts
+        Columns { name: (name.ceil() + 23. + 12. + 8.).max(160.), kind: (kind.ceil() + 12. + 8.).max(110.) }
+    }
+
+    fn all(self) -> f32 {
+        self.name + self.kind + Columns::FIXED
+    }
+}
+
+/// Measures texts by adding up their signs, because drawing thousands of names is slow.
+fn ruler(font: Font, size: Pixels, window: &Window) -> impl Fn(&str) -> f32 {
+    let fonts = window.text_system();
+    let id = fonts.resolve_font(&font);
+    let width = |c: char| fonts.advance(id, size, c).map_or(f32::from(size), |a| f32::from(a.width));
+    let known: Vec<f32> = (0..128u8).map(|c| if c < 32 { 0. } else { width(c as char) }).collect();
+    move |text| text.chars().map(|c| known.get(c as usize).copied().unwrap_or(f32::from(size))).sum()
+}
+
 impl Render for FileList {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let longest = self.items.iter().filter_map(|i| i.texture.as_ref()).map(|t| t.format.len()).max().unwrap_or(0);
-        let width = 110f32.max(longest as f32 * 8. + 20.);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let width = *self.columns.get_or_insert_with(|| {
+            let style = window.text_style();
+            Columns::of(&self.items, &ruler(style.font(), px(13.), window), &ruler(font(MONO), px(12.), window))
+        });
         let hidden = self.picked.iter().filter(|i| !self.shown.contains(i)).take(1000).count();
         let body = match () {
             _ if self.place.is_none() => message("Pick a folder or archive on the left.").into_any_element(),
@@ -516,16 +562,27 @@ impl Render for FileList {
             }
             _ => column()
                 .size_full()
-                .child(self.head(width, cx))
                 .child(
                     div()
                         .relative()
                         .flex_1()
                         .min_h_0()
                         .w_full()
-                        .child(uniform_list("files", self.shown.len(), cx.processor(move |this, range: std::ops::Range<usize>, _, cx| range.filter_map(|r| this.shown.get(r).copied()).collect::<Vec<_>>().into_iter().map(|at| this.line(at, width, cx)).collect::<Vec<_>>())).track_scroll(&self.scroll).size_full())
-                        .when(self.shown.is_empty(), |d| d.child(div().absolute().size_full().child(message(if self.is_filtered(cx) { "Nothing matches this filter." } else { "This folder is empty." }))))
-                        .vertical_scrollbar(&self.scroll),
+                        .child(
+                            div().id("sideways").size_full().overflow_x_scroll().restrict_scroll_to_axis().track_scroll(&self.sideways).child(
+                                column()
+                                    .h_full()
+                                    .w_full()
+                                    .min_w(px(width.all()))
+                                    // room for the scroll bar
+                                    .when(self.sideways.max_offset().x > px(0.), |d| d.pb(px(12.)))
+                                    .child(self.head(width, cx))
+                                    .child(div().flex_1().min_h_0().w_full().child(uniform_list("files", self.shown.len(), cx.processor(move |this, range: std::ops::Range<usize>, _, cx| range.filter_map(|r| this.shown.get(r).copied()).collect::<Vec<_>>().into_iter().map(|at| this.line(at, width, cx)).collect::<Vec<_>>())).track_scroll(&self.scroll).size_full())),
+                            ),
+                        )
+                        .when(self.shown.is_empty(), |d| d.child(div().absolute().top(px(30.)).bottom_0().w_full().child(message(if self.is_filtered(cx) { "Nothing matches this filter." } else { "This folder is empty." }))))
+                        .child(div().absolute().top(px(30.)).bottom_0().w_full().vertical_scrollbar(&self.scroll))
+                        .horizontal_scrollbar(&self.sideways),
                 )
                 .child(
                     foot()
@@ -548,5 +605,23 @@ impl Render for FileList {
             .child(self.top(cx))
             .children(self.info.clone().map(|i| self.summary(&i, cx)))
             .child(div().flex_1().min_h_0().w_full().child(body))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    fn item(name: &str, is_named: bool) -> Item {
+        Item { name: name.into(), kind: Kind::File, size: 0, place: None, file: None, entry: None, texture: None, is_named }
+    }
+
+    #[test]
+    fn a_column_fits_its_longest_text() {
+        let (wide, narrow) = (|t: &str| t.len() as f32 * 10., |t: &str| t.len() as f32);
+        let long = [item("a.xml", true), item("a_name_of_thirty_letters_00.xml", true), item(&"0".repeat(200), false)];
+        assert_eq!(Columns::of(&long, &wide, &narrow), Columns { name: 353., kind: 110. });
+        assert_eq!(Columns::of(&[], &wide, &narrow), Columns { name: 160., kind: 110. });
     }
 }
