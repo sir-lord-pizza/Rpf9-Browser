@@ -1,4 +1,4 @@
-use rpfweb::awc::{ogg_opus, streams, streams_of, Stream};
+use rpfcore::awc::{ogg_opus, streams, streams_of, Stream};
 
 /// Three Opus sounds. The one in the middle has no packets.
 fn file() -> Vec<u8> {

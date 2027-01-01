@@ -1,6 +1,6 @@
 use half::f16;
-use rpfweb::psin::Dict;
-use rpfweb::secondary::{glb, map_json, read, to_json, Motion, Shape};
+use rpfcore::psin::Dict;
+use rpfcore::secondary::{glb, map_json, read, to_json, Motion, Shape};
 use serde_json::{json, Value};
 
 const NONE: Dict = Dict(&|_| None, &|_| None);
@@ -185,7 +185,7 @@ fn broken_files_do_not_panic() {
     }
 }
 
-/// VICERPF_GAME_DIR=... cargo test --release -p rpfweb --test secondary -- --ignored --nocapture
+/// VICERPF_GAME_DIR=... cargo test --release -p rpfcore --test secondary -- --ignored --nocapture
 #[test]
 #[ignore = "reads the game"]
 fn every_file_of_the_game_reads() {

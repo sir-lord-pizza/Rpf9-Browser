@@ -421,6 +421,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpfcore"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bcpack-rs",
+ "bink2",
+ "block_compression",
+ "flate2",
+ "half",
+ "memchr",
+ "ogg",
+ "png",
+ "roxmltree",
+ "rpfscript",
+ "serde_json",
+ "vicerpf-core",
+]
+
+[[package]]
 name = "rpfcs"
 version = "0.1.0"
 dependencies = [
@@ -444,16 +463,7 @@ name = "rpfweb"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "bcpack-rs",
- "bink2",
- "block_compression",
- "flate2",
- "half",
- "memchr",
- "ogg",
- "png",
- "roxmltree",
- "rpfscript",
+ "rpfcore",
  "serde_json",
  "vicerpf-core",
 ]

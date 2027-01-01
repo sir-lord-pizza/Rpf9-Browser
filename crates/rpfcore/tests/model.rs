@@ -1,4 +1,4 @@
-use rpfweb::model::{glb, Alpha, Drawable, Geometry};
+use rpfcore::model::{glb, Alpha, Drawable, Geometry};
 use serde_json::Value;
 
 fn triangle(shader: usize) -> Geometry {

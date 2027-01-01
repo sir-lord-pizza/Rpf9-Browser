@@ -6,19 +6,10 @@ license = "MIT"
 publish = false
 
 [lib]
-crate-type = ["cdylib", "rlib"]
+crate-type = ["cdylib"]
 
 [dependencies]
+rpfcore = { path = "../rpfcore" }
 vicerpf-core = { path = "../../vendor/vicerpf-core" }
-rpfscript = { path = "../rpfscript" }
 anyhow = "1"
 serde_json = "1"
-flate2 = "1"
-png = "0.18"
-memchr = "2"
-half = "2"
-bcpack-rs = { git = "https://github.com/Ahmet-Dedeler/bcpack-rs", rev = "95da8ca", default-features = false, features = ["ttpf"] }
-roxmltree = "0.21"
-bink2 = { git = "https://github.com/codingkoala/bink2-decoder", rev = "2e709c23023d0af75eead5e93cdeb4e5c19f4128" }
-ogg = "0.9"
-block_compression = { version = "0.11", default-features = false, features = ["bc15", "bc6h", "bc7"] }

@@ -1,5 +1,5 @@
 use anyhow::ensure;
-use rpfweb::bounds::{glb, read, to_json, Shape, COMPOSITE, MESH};
+use rpfcore::bounds::{glb, read, to_json, Shape, COMPOSITE, MESH};
 use serde_json::{json, Value};
 
 type V3 = [f32; 3];
@@ -137,7 +137,7 @@ fn broken_files_are_errors() {
     }
 }
 
-/// VICERPF_GAME_DIR=... cargo test --release -p rpfweb --test bounds -- --ignored --nocapture
+/// VICERPF_GAME_DIR=... cargo test --release -p rpfcore --test bounds -- --ignored --nocapture
 #[test]
 #[ignore = "reads the game"]
 fn every_file_of_the_game_reads() {

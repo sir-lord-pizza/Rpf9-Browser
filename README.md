@@ -314,12 +314,13 @@ The published page has a Content Security Policy. This is a rule in the page tha
 
 ## How it is built
 
-* `crates/rpfweb` is the Rust part. It gives the web page a small set of functions: load keys, open an archive, list its files, read a file, decode a texture, turn data into XML or JSON, and load name lists.
+* `crates/rpfcore` reads the files of the game: archives, textures, models, sounds, videos and data. It knows nothing about browsers, so other programs can use it too.
+* `crates/rpfweb` is a thin layer around it for the web page. It gives the page a small set of functions: load keys, open an archive, list its files, read a file, decode a texture, turn data into XML or JSON, and load name lists.
 * `crates/rpfcs` turns script programs into C#. It uses the decompiler of [OpenRage](https://github.com/ragetools/openrage), and makes its text shorter and easier to read. In the page it runs in its own background thread.
 * `crates/rpfscript` lists the instructions of a script, and searches in them. It comes from vicerpf.
 * `vendor/or-io` is a small part of OpenRage that its decompiler needs.
 * `vendor/vicerpf-core` is a copy of the core of [vicerpf](https://github.com/0x000NULL/vicerpf), with one addition: saving and loading the key file (`Exe::to_keyfile` and `Exe::from_keyfile` at the end of `src/exe.rs`).
-* Most other files in `crates/rpfweb/src` come from vicerpf too: the textures, texture stores, meta data, scripts, sounds and the other readers. They were changed only where the browser needs it, for example to read from browser files instead of files on disk.
+* Most files in `crates/rpfcore/src` come from vicerpf too: the textures, texture stores, meta data, scripts, sounds and the other readers. They were changed only where the browser needs it, for example to read from browser files instead of files on disk.
 * `mcp` is the MCP server for AI assistants. It uses the same Rust part and the same code as the web page. `npm run mcp` builds it into `dist/mcp`.
 * `src/lib/gfx` reads menus: the file itself, its scripts and its drawings.
 * `src` is the web page, built with [Svelte](https://svelte.dev) and [Vite](https://vite.dev). The archive work runs in a Web Worker (a background thread), so the page stays smooth.
@@ -334,7 +335,7 @@ The published page has a Content Security Policy. This is a rule in the page tha
 * [Mediabunny](https://mediabunny.dev) (MPL 2.0 license): writing MP4 files.
 * [gifenc](https://github.com/mattdesl/gifenc) (MIT license): writing GIF files.
 * [three.js](https://threejs.org) (MIT license): the 3D model view.
-* [FFmpeg](https://ffmpeg.org) (LGPL 2.1 or later): the XMA2 sound decoder in `crates/rpfweb/src/xma` is a Rust port of FFmpeg's WMA Pro and XMA decoder. That folder stays under the LGPL.
+* [FFmpeg](https://ffmpeg.org) (LGPL 2.1 or later): the XMA2 sound decoder in `crates/rpfcore/src/xma` is a Rust port of FFmpeg's WMA Pro and XMA decoder. That folder stays under the LGPL.
 * The name lists of [gta6-namehash](https://github.com/tarekmania/gta6-namehash), [SixNG](https://github.com/holdmysocks/SixNG), [rage-tools-vi](https://github.com/lynxnathan/rage-tools-vi) and [gta6-hash-database](https://github.com/NotHGM/gta6-hash-database). They are downloaded from their own projects and fall under their own licenses.
 * [CodeMirror](https://codemirror.net) for the text viewer, and [client-zip](https://github.com/Touffy/client-zip) for zip downloads.
 
