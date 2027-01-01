@@ -96,6 +96,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: files
+          pattern: rpf9-browser-*
           merge-multiple: true
       - run: gh release create "v0.0.$NUMBER" files/* --target "$GITHUB_SHA" --title "Version 0.0.$NUMBER" --notes-file changes.md
         env:
