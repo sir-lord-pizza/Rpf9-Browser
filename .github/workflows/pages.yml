@@ -46,6 +46,8 @@ jobs:
         uses: actions/deploy-pages@v4
   desktop:
     strategy:
+      # the systems do not stop each other, see the job "release"
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
@@ -55,11 +57,16 @@ jobs:
           - os: ubuntu-22.04
             built: rpf9-browser
             file: rpf9-browser-linux-x64
+          - os: macos-26
+            file: rpf9-browser-macos-arm64.zip
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
       id-token: write
       attestations: write
+    env:
+      # the oldest macOS that the app is for, the same as in crates/rpfapp/mac/Info.plist
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
     steps:
       - uses: actions/checkout@v4
       - if: runner.os == 'Linux'
@@ -70,7 +77,20 @@ jobs:
       - run: cargo build --locked --profile desktop -p rpfapp
         env:
           APP_VERSION: 0.0.${{ github.run_number }}
-      - run: mv target/desktop/${{ matrix.built }} ${{ matrix.file }}
+      - if: runner.os != 'macOS'
+        run: mv target/desktop/${{ matrix.built }} ${{ matrix.file }}
+      - if: runner.os == 'macOS'
+        run: sh crates/rpfapp/mac/bundle.sh ${{ matrix.file }}
+        env:
+          APP_VERSION: 0.0.${{ github.run_number }}
+      # proof that the app in the zip file starts and stays open
+      - if: runner.os == 'macOS'
+        run: |
+          ditto -x -k ${{ matrix.file }} "$RUNNER_TEMP/start"
+          codesign --verify --strict "$RUNNER_TEMP/start/RPF9 Browser.app"
+          "$RUNNER_TEMP/start/RPF9 Browser.app/Contents/MacOS/rpf9-browser" &
+          sleep 15
+          kill $!
       - uses: actions/attest@v4
         with:
           subject-path: ${{ matrix.file }}
@@ -82,6 +102,8 @@ jobs:
   release:
     # only when the website has the same version
     needs: [deploy, desktop]
+    # a failed macOS build makes the run red, but Windows and Linux still get their new version
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -98,7 +120,16 @@ jobs:
           path: files
           pattern: rpf9-browser-*
           merge-multiple: true
-      - run: gh release create "v0.0.$NUMBER" files/* --target "$GITHUB_SHA" --title "Rpf9 Browser Desktop v0.0.$NUMBER" --notes-file changes.md
+      # the links on the website go to the latest release, so that is always one with the files of every system
+      - run: |
+          test -f files/rpf9-browser-windows-x64.exe
+          test -f files/rpf9-browser-linux-x64
+          latest=true
+          if [ ! -f files/rpf9-browser-macos-arm64.zip ]; then
+            latest=false
+            echo "::warning::This release has no file for macOS, because that build failed."
+          fi
+          gh release create "v0.0.$NUMBER" files/* --latest=$latest --target "$GITHUB_SHA" --title "Rpf9 Browser Desktop v0.0.$NUMBER" --notes-file changes.md
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.run_number }}
