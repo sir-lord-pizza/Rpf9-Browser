@@ -56,6 +56,10 @@ jobs:
             built: rpf9-browser
             file: rpf9-browser-linux-x64
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - if: runner.os == 'Linux'
@@ -67,6 +71,9 @@ jobs:
         env:
           APP_VERSION: 0.0.${{ github.run_number }}
       - run: mv target/desktop/${{ matrix.built }} ${{ matrix.file }}
+      - uses: actions/attest@v4
+        with:
+          subject-path: ${{ matrix.file }}
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.file }}
