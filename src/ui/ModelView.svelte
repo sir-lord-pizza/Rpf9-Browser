@@ -12,6 +12,7 @@
   let error = $state('');
   let wireframe = $state(localStorage.getItem('modelWireframe') === '1');
   let grid = $state(localStorage.getItem('modelGrid') !== '0');
+  let axes = $state(localStorage.getItem('modelAxes') === '1');
   let textures = $state(localStorage.getItem('modelTextures') !== '0');
   let wanted = $state.raw<ModelTexture[]>([]);
   let storeCount = $state(0);
@@ -22,7 +23,7 @@
   let info = $state({ meshes: 0, lines: 0, triangles: 0, materials: 0, textured: 0, size: 0, dims: '' });
   let cleanup: (() => void) | null = null;
   let gone = false;
-  let api = $state.raw<{ setWireframe(on: boolean): void; setGrid(on: boolean): void; setTextures(on: boolean): void; fit(): void } | null>(null);
+  let api = $state.raw<{ setWireframe(on: boolean): void; setGrid(on: boolean): void; setAxes(on: boolean): void; setTextures(on: boolean): void; fit(): void } | null>(null);
 
   onMount(() => {
     void start();
@@ -107,6 +108,25 @@
       helper.position.set(center.x, box.min.y, center.z);
       scene.add(helper);
 
+      // the axes of the game, where Z is up
+      const ends: number[] = [];
+      const shades: number[] = [];
+      for (const [color, x, y, z] of [[0xff4d5e, 1, 0, 0], [0x5ee06a, 0, 0, -1], [0x4d8dff, 0, 1, 0]]) {
+        for (const [side, light] of [[1, 1], [-1, 0.2]]) {
+          const reach = radius * 2 * side;
+          ends.push(center.x, center.y, center.z, center.x + x * reach, center.y + y * reach, center.z + z * reach);
+          const shade = new THREE.Color(color).multiplyScalar(light).toArray();
+          shades.push(...shade, ...shade);
+        }
+      }
+      const axisLines = new THREE.BufferGeometry();
+      axisLines.setAttribute('position', new THREE.Float32BufferAttribute(ends, 3));
+      axisLines.setAttribute('color', new THREE.Float32BufferAttribute(shades, 3));
+      const axisLook = new THREE.LineBasicMaterial({ vertexColors: true });
+      lineMats.add(axisLook);
+      const axisHelper = new THREE.LineSegments(axisLines, axisLook);
+      scene.add(axisHelper);
+
       const fit = () => {
         controls.target.copy(center);
         camera.position.copy(center).add(new THREE.Vector3(1, 0.7, 1.2).normalize().multiplyScalar(radius * 2.6));
@@ -155,6 +175,9 @@
         setGrid(on) {
           helper.visible = on;
         },
+        setAxes(on) {
+          axisHelper.visible = on;
+        },
         fit,
       };
       cleanup = () => {
@@ -191,6 +214,11 @@
     const on = grid;
     localStorage.setItem('modelGrid', on ? '1' : '0');
     api?.setGrid(on);
+  });
+  $effect(() => {
+    const on = axes;
+    localStorage.setItem('modelAxes', on ? '1' : '0');
+    api?.setAxes(on);
   });
   $effect(() => {
     const on = textures;
@@ -240,6 +268,7 @@
     {#if !bounds}<label class="check"><input type="checkbox" bind:checked={textures} disabled={loading || !!error || !found} />Textures</label>{/if}
     <label class="check"><input type="checkbox" bind:checked={wireframe} disabled={loading || !!error || !info.meshes} />Wireframe</label>
     <label class="check"><input type="checkbox" bind:checked={grid} disabled={loading || !!error} />Grid</label>
+    <label class="check" title="Red is X, green is Y and blue is Z, which is up. The bright half is the positive direction."><input type="checkbox" bind:checked={axes} disabled={loading || !!error} />Axes</label>
     <button class="btn ghost small icon" onclick={() => api?.fit()} disabled={!api} title="Reset the view" aria-label="Reset the view"><Icon name="fit" size={14} /></button>
     <button class="btn small" onclick={save} disabled={!glb}><Icon name="download" size={13} />GLB{info.size ? ` (${bytes(info.size)})` : ''}</button>
   </div>

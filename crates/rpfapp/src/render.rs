@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use bytemuck::{Pod, Zeroable, bytes_of, cast_slice};
 use glam::camera::rh;
 use glam::{Mat4, Quat, Vec3};
+use serde::{Deserialize, Serialize};
 use std::f32::consts::TAU;
 use std::sync::{Arc, OnceLock};
 use wgpu::util::DeviceExt;
@@ -66,11 +67,19 @@ impl Camera {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Looks {
     pub textures: bool,
     pub wireframe: bool,
     pub grid: bool,
+    pub axes: bool,
+}
+
+impl Default for Looks {
+    fn default() -> Looks {
+        Looks { textures: true, wireframe: false, grid: true, axes: false }
+    }
 }
 
 /// BGRA, 8 bits each, which is what GPUI draws.
@@ -141,6 +150,7 @@ pub struct Renderer {
     gpu: Arc<Gpu>,
     parts: Vec<Part>,
     grid: Part,
+    axes: Part,
     view: wgpu::Buffer,
     view_group: wgpu::BindGroup,
     target: Option<Target>,
@@ -308,8 +318,21 @@ fn grid(scene: &Scene) -> Mesh {
             vertices.push(Vertex { position: [center.x + x, scene.low.y, center.z + z], normal: [0.0; 3], uv: [0.0; 2], color: shade });
         }
     }
+    lines(vertices, center)
+}
+
+fn lines(vertices: Vec<Vertex>, middle: Vec3) -> Mesh {
     let indices = (0..vertices.len() as u32).collect();
-    Mesh { shape: Shape::Lines, vertices, indices, color: [1.0; 4], image: None, cutoff: 0.0, is_glass: false, is_unlit: true, middle: center }
+    Mesh { shape: Shape::Lines, vertices, indices, color: [1.0; 4], image: None, cutoff: 0.0, is_glass: false, is_unlit: true, middle }
+}
+
+/// The axes of the game, where Z is up: red is X, green is Y and blue is Z. The dark half is the negative direction.
+fn axes(scene: &Scene) -> Mesh {
+    let (center, size) = (scene.center(), scene.radius() * 2.0);
+    let all = [(Vec3::X, [1.0, 0.074, 0.112]), (Vec3::NEG_Z, [0.112, 0.745, 0.144]), (Vec3::Y, [0.074, 0.266, 1.0])];
+    let corner = |at: Vec3, color: [f32; 3], light: f32| Vertex { position: at.into(), normal: [0.0; 3], uv: [0.0; 2], color: [color[0] * light, color[1] * light, color[2] * light, 1.0] };
+    let vertices = all.iter().flat_map(|(way, color)| [(size, 1.0), (-size, 0.2)].map(|(far, light)| [corner(center, *color, light), corner(center + *way * far, *color, light)])).flatten().collect();
+    lines(vertices, center)
 }
 
 impl Renderer {
@@ -319,7 +342,7 @@ impl Renderer {
         let view = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: size_of::<View>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let view_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &gpu.view_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: view.as_entire_binding() }] });
         let parts = scene.meshes.iter().filter(|m| !m.indices.is_empty()).map(|m| gpu.part(m, &images)).collect();
-        Renderer { parts, grid: gpu.part(&grid(scene), &[]), view, view_group, target: None, gpu }
+        Renderer { parts, grid: gpu.part(&grid(scene), &[]), axes: gpu.part(&axes(scene), &[]), view, view_group, target: None, gpu }
     }
 
     /// Draws one picture. This waits for the graphics card, so do not use it on the thread of the window.
@@ -342,6 +365,9 @@ impl Renderer {
             pass.set_bind_group(0, &self.view_group, &[]);
             if looks.grid {
                 self.put(&mut pass, &self.grid, false);
+            }
+            if looks.axes {
+                self.put(&mut pass, &self.axes, false);
             }
             let (mut glass, solid): (Vec<&Part>, Vec<&Part>) = self.parts.iter().partition(|p| p.is_glass && !looks.wireframe);
             solid.into_iter().for_each(|p| self.put(&mut pass, p, looks.wireframe));
@@ -420,9 +446,19 @@ mod tests {
         let mesh = Mesh { shape: Shape::Triangles, vertices: vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(0.0, 1.0)], indices: vec![0, 1, 2], color: [1.0, 0.0, 0.0, 1.0], image: None, cutoff: 0.0, is_glass: false, is_unlit: true, middle: Vec3::ZERO };
         let scene = Scene { meshes: vec![mesh], images: Vec::new(), low: Vec3::new(-1.0, -1.0, 0.0), high: Vec3::new(1.0, 1.0, 0.0), note: String::new() };
         let mut renderer = Renderer::new(gpu, &scene);
-        let looks = Looks { textures: true, wireframe: false, grid: false };
+        let looks = Looks { textures: true, wireframe: false, grid: false, axes: false };
         let p = renderer.draw(&Camera::new(&scene), looks, 101, 77).unwrap();
         let at = |x: u32, y: u32| &p.pixels[((y * 101 + x) * 4) as usize..][..3];
         assert_eq!((p.pixels.len(), at(50, 38), at(0, 0)[2] < 40), (101 * 77 * 4, &[0, 0, 255][..], true));
+    }
+
+    #[test]
+    fn the_blue_axis_goes_up() {
+        let scene = Scene { meshes: Vec::new(), images: Vec::new(), low: Vec3::splat(-1.0), high: Vec3::ONE, note: String::new() };
+        let mesh = axes(&scene);
+        let end = |i: usize| (Vec3::from(mesh.vertices[i].position).normalize().round(), mesh.vertices[i].color);
+        let (x, y, z) = (end(1), end(5), end(9));
+        assert_eq!((x.0, y.0, z.0), (Vec3::X, Vec3::NEG_Z, Vec3::Y));
+        assert!(x.1[0] > 0.9 && y.1[1] > 0.7 && z.1[2] > 0.9 && end(11).1[2] < 0.3);
     }
 }

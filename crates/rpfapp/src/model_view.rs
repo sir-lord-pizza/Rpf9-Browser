@@ -1,5 +1,6 @@
 use crate::render::{Camera, Gpu, Looks, Renderer};
 use crate::scene::{Scene, Shape};
+use crate::settings::Settings;
 use crate::ui::{self, *};
 use gpui::{prelude::*, *};
 use std::cell::Cell;
@@ -58,7 +59,7 @@ impl ModelView {
             renderer: Arc::new(Mutex::new(loaded.renderer)),
             camera: loaded.camera,
             start: loaded.camera,
-            looks: Looks { textures: true, wireframe: false, grid: true },
+            looks: Settings::load().looks,
             image: None,
             area: Rc::default(),
             drawn: Size::default(),
@@ -116,7 +117,11 @@ impl ModelView {
     }
 
     fn switch(&self, id: &'static str, label: &'static str, is_on: bool, cx: &mut Context<Self>, work: impl Fn(&mut Looks) + 'static) -> Stateful<Div> {
-        check(id, label, is_on).on_click(cx.listener(move |this, _, window, cx| this.change(window, cx, |this| work(&mut this.looks))))
+        check(id, label, is_on).on_click(cx.listener(move |this, _, window, cx| {
+            this.change(window, cx, |this| work(&mut this.looks));
+            let looks = this.looks;
+            Settings::change(|s| s.looks = looks);
+        }))
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -176,6 +181,7 @@ impl Render for ModelView {
                     .child(self.switch("textures", "Textures", looks.textures, cx, |l| l.textures = !l.textures))
                     .child(self.switch("wireframe", "Wireframe", looks.wireframe, cx, |l| l.wireframe = !l.wireframe))
                     .child(self.switch("grid", "Grid", looks.grid, cx, |l| l.grid = !l.grid))
+                    .child(self.switch("axes", "Axes", looks.axes, cx, |l| l.axes = !l.axes).tooltip(tip("Red is X, green is Y and blue is Z, which is up. The bright half is the positive direction.")))
                     .child(btn("fit-model", "Fit").icon("fit").small().ghost().on_click(cx.listener(|this, _, window, cx| this.change(window, cx, |this| this.camera = this.start))))
                     .child(div().flex_1())
                     .child(btn("glb", "Save as .glb").icon("download").small().tip("A 3D model that Blender and most other programs can open").on_click(cx.listener(|this, _, window, cx| {
