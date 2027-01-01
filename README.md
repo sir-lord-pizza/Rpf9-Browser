@@ -7,8 +7,8 @@ There are two versions. They look and work almost the same:
 | | Website | Desktop app |
 |---|---|---|
 | **Get it** | **[rpf9.devtesting.pizza](https://rpf9.devtesting.pizza)** | **[Download the newest version](https://github.com/sir-lord-pizza/Rpf9-Browser/releases/latest)** |
-| **Works on** | Every computer with a modern browser | Windows and Linux |
-| **Install** | Nothing | Nothing, it is one file that you start |
+| **Works on** | Every computer with a modern browser | Windows, Linux, and a Mac with an Apple chip (M1 or newer) |
+| **Install** | Nothing | Nothing, it is one file that you start. A Mac asks for a few extra clicks [the first time](#the-first-start-on-a-mac) |
 | **Speed** | Good for looking around | Best for searching, extracting and large files, because it can use all of your processor and memory |
 | **Only here** | Menus (`.gfx`), links and explanations in C# code, saving videos as MP4 | Opens the same folder again at the next start, and updates itself |
 
@@ -326,7 +326,25 @@ The published page has a Content Security Policy. This is a rule in the page tha
 
 There is also a program for your computer, without a browser. It reads the same files with the same code, but it can use all of your processor and memory, and it writes straight to your disk.
 
-Download it from the [releases](https://github.com/sir-lord-pizza/Rpf9-Browser/releases). Take the file with `windows` or `linux` in its name. There is nothing to install, so put it in a folder of your own and start it. On Linux you first have to allow it to run, with `chmod +x rpf9-browser-linux-x64`. Windows can warn you that it does not know the program, because it is not signed.
+Download it from the [releases](https://github.com/sir-lord-pizza/Rpf9-Browser/releases). Take the file with `windows`, `linux` or `macos` in its name. There is nothing to install, so put it in a folder of your own and start it. On Linux you first have to allow it to run, with `chmod +x rpf9-browser-linux-x64`. Windows can warn you that it does not know the program, because it is not signed. For a Mac, read the next part first.
+
+### The first start on a Mac
+
+The app works on a Mac with an Apple chip (M1 or newer) and macOS 13 or newer. It does not work on a Mac with an Intel processor. To see which one you have, open the Apple menu at the top left and click **About This Mac**.
+
+Apple checks apps from makers who pay for an account. This project has no such account, so macOS can not say who made the app, and stops it the first time. You only have to allow it once:
+
+1. Download `rpf9-browser-macos-arm64.zip`. Safari unpacks it by itself. With another browser, double click the file in your Downloads folder.
+2. Drag **RPF9 Browser** to your **Applications** folder. Do not skip this. macOS runs an app that is still in the Downloads folder from a temporary place, and then the app can not update itself.
+3. Open the app. macOS says that it could not check the app. Click **Done**. Do not click **Move to Trash**.
+4. Open **System Settings** from the Apple menu, and click **Privacy & Security**. Scroll down to **Security**. Next to the message about RPF9 Browser, click **Open Anyway**. This button is there for about an hour after step 3.
+5. macOS asks if you are sure. Confirm it, and type the password of your Mac when it asks for that.
+
+After that the app opens like every other app. This only allows this one app, and macOS keeps checking all others. If you want to be sure that the download is real before you allow it, check it as described below. Do that with the `.zip` file, because the proof is for that file.
+
+macOS can also ask if the app may read a folder, such as Downloads or an external disk. The app needs that to open your game files there. It can ask this again after an update.
+
+### More about the app
 
 **Check where a download comes from.** Each file has an attestation, which is a signed proof from GitHub. It says that the file was built by this project, from the code that you can read here, and that nobody changed it after that. To check it, install the [GitHub CLI](https://cli.github.com) and run this in the folder of the download:
 
@@ -336,17 +354,17 @@ gh attestation verify rpf9-browser-windows-x64.exe --repo sir-lord-pizza/Rpf9-Br
 
 It looks and works like the website: open files and folders, browse, search, extract, make model lists, check signatures, and show textures, 3D models, sounds, videos, data and scripts as C#. What it can not do yet: open menus (`.gfx`), save a video as MP4, and in C# code it has no links to functions and types, and no explanation when you hold the mouse on a word.
 
-**Updates.** The app has the same version number as the website. It looks for a new version on GitHub when it starts and every 6 hours, and shows at the bottom right when there is one. Click that to see what is new, and to update. The app then downloads the new version, checks that the download is not damaged, and takes its place. You can also let it install new versions by itself: click the version at the bottom right, and tick the box. It never restarts by itself.
+**Updates.** The app has the same version number as the website. It looks for a new version on GitHub when it starts and every 6 hours, and shows at the bottom right when there is one. Click that to see what is new, and to update. The app then downloads the new version, checks that the download is not damaged, and takes its place. You can also let it install new versions by itself: click the version at the bottom right, and tick the box. It never restarts by itself. If the app says that it can not be changed, move it to a folder of your own, or download the new version yourself.
 
-To build it yourself, install [Rust](https://rustup.rs). On Windows you also need the Build Tools for Visual Studio with "Desktop development with C++". Then run this in the folder of this project:
+To build it yourself, install [Rust](https://rustup.rs). On Windows you also need the Build Tools for Visual Studio with "Desktop development with C++". On a Mac you need the command line tools of Apple, which you get with `xcode-select --install`. Then run this in the folder of this project:
 
 ```sh
 cargo run --profile desktop -p rpfapp
 ```
 
-The program is then in `target/desktop`. You can give it the game folder and a path to open right away: `rpf9-browser "C:/games/Notagame" levels.rpf/levels`.
+The program is then in `target/desktop`. On a Mac, `sh crates/rpfapp/mac/bundle.sh` makes a normal app of it in the same folder. You can give it the game folder and a path to open right away: `rpf9-browser "C:/games/Notagame" levels.rpf/levels`.
 
-The window is drawn by [GPUI](https://gpui.rs), the library of the Zed editor, with parts of [GPUI Kit](https://github.com/longbridge/gpui-kit). Both have the Apache 2.0 license. The 3D view is our own, and uses DirectX 12 or Vulkan.
+The window is drawn by [GPUI](https://gpui.rs), the library of the Zed editor, with parts of [GPUI Kit](https://github.com/longbridge/gpui-kit). Both have the Apache 2.0 license. The 3D view is our own, and uses DirectX 12 on Windows, Vulkan on Linux and Metal on a Mac.
 
 ## How it is built
 
