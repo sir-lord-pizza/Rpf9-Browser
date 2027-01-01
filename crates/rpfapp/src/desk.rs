@@ -394,11 +394,14 @@ impl Desk {
     fn load_kids(&mut self, place: Place, cx: &mut Context<Self>) {
         self.kids.entry(place.clone()).or_insert(None);
         let (game, wanted) = (self.game.clone(), place.clone());
-        let work = cx.background_executor().spawn(async move { rpfgame::guard(|| game.list(&wanted)) });
+        let work = cx.background_executor().spawn(async move { rpfgame::guard(|| Ok((game.list(&wanted)?, game.leaves(&wanted)))) });
         cx.spawn(async move |this, cx| {
             // the list in the middle says why it can not be read
-            let list = work.await.unwrap_or_default();
+            let (list, leaves) = work.await.unwrap_or_default();
             let _ = this.update(cx, |this, cx| {
+                for leaf in leaves {
+                    this.kids.entry(leaf).or_insert(Some(Vec::new()));
+                }
                 this.kids.insert(place, Some(list.into_iter().filter(|i| i.kind != Kind::File).collect()));
                 cx.notify();
             });

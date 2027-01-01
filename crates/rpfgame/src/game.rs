@@ -533,6 +533,28 @@ impl Game {
         Ok(out)
     }
 
+    /// The folders in this place that have no folder or archive in them.
+    pub fn leaves(&self, place: &Place) -> Vec<Place> {
+        let is_opened = |name: &str| is_archive(name) || is_store(name);
+        match place {
+            Place::Folder(_) => {
+                let has_more = |path: &str| std::fs::read_dir(self.disk(path)).is_ok_and(|list| list.flatten().any(|x| x.file_type().is_ok_and(|t| t.is_dir()) || is_opened(&x.file_name().to_string_lossy())));
+                let folders = self.list(place).unwrap_or_default().into_iter().filter(|i| i.kind == Kind::Folder).filter_map(|i| i.place);
+                folders.filter(|p| matches!(p, Place::Folder(path) if !has_more(path))).collect()
+            }
+            Place::Archive(id, at) => {
+                let start = if at.is_empty() { String::new() } else { format!("{at}/") };
+                let Ok(list) = self.entries(id) else { return Vec::new() };
+                let mut folders: BTreeMap<&str, bool> = BTreeMap::new();
+                for (folder, inside) in list.iter().filter_map(|e| e.name.strip_prefix(start.as_str())?.split_once('/')) {
+                    *folders.entry(folder).or_default() |= inside.contains('/') || is_opened(inside);
+                }
+                folders.into_iter().filter(|f| !f.1).map(|(name, _)| Place::Archive(id.clone(), format!("{start}{name}"))).collect()
+            }
+            Place::Store(_) => Vec::new(),
+        }
+    }
+
     /// A path as people copy it. Parts in front of the name of what is open do not matter. Gives the place that it is in, or
     /// that it is, and the file when it is one.
     pub fn find(&self, path: &str) -> Result<(Place, Option<Item>)> {

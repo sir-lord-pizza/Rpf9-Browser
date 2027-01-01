@@ -59,11 +59,18 @@ impl Progress {
     }
 }
 
+/// The order of a browser.
+const SIGNS: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+
 /// Puts names in the order that people expect: `a2` before `a10`, whatever the case is.
 pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     // signs go before digits, and digits before letters
-    let rank = |c: char| if c.is_alphabetic() { 2 } else { c.is_ascii_digit() as u8 };
+    let rank = |c: char| match c {
+        _ if c.is_alphabetic() => (3, 0),
+        '0'..='9' => (2, 0),
+        _ => SIGNS.find(c).map_or((1, 0), |i| (0, i)),
+    };
     let (mut x, mut y) = (a, b);
     loop {
         let (Some(c), Some(d)) = (x.chars().next(), y.chars().next()) else { break };
@@ -96,6 +103,21 @@ pub fn guard<T>(work: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signs_are_in_the_order_of_a_browser() {
+        let mut names = ["a.x", "ab", "a b", "a-b.x", "a_b.x", "a1", "story000.rpf", "story000_script.rpf", "story000"];
+        names.sort_by(|a, b| natural(a, b));
+        assert_eq!(names, ["a b", "a_b.x", "a-b.x", "a.x", "a1", "ab", "story000", "story000_script.rpf", "story000.rpf"]);
+    }
+
+    #[test]
+    fn folders_without_folders_are_known() {
+        let game = Game::new();
+        game.open(std::path::Path::new(env!("CARGO_MANIFEST_DIR")), Again::Skip).unwrap();
+        let place = |path: &str| Place::Folder(path.into());
+        assert!(game.leaves(&place("rpfgame")).contains(&place("rpfgame/src")) && game.leaves(&place("")).is_empty());
+    }
 
     #[test]
     fn a_result_knows_its_file_on_the_computer() {
