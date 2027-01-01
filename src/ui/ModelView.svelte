@@ -91,6 +91,9 @@
       const camera = new THREE.PerspectiveCamera(45, 1, radius / 100, radius * 100);
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
+      // a pinch on a touchpad also comes as a wheel with Ctrl, only the controls know if the key is really down
+      const keys = controls as unknown as { _controlActive: boolean };
+      renderer.domElement.addEventListener('wheel', (e) => (controls.zoomSpeed = e.ctrlKey && keys._controlActive ? 0.2 : 1), { capture: true, passive: true });
 
       scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2536, 1.6));
       const sun = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -267,7 +270,7 @@
         <div class="note muted">The game keeps textures in texture stores (.ttpf files) in <code>data/ttdb</code> and <code>pack/*/data/ttdb</code> of the game folder. Open them here, or open the whole game folder, and the model loads again with its textures. If you already did that, the missing ones are not in your game files.</div>
       {/if}
     {/if}
-    <div class="note muted">Drag to turn, right drag to move, scroll to zoom.{#if note}{' '}{note}{/if}</div>
+    <div class="note muted">Drag to turn, right drag to move, scroll to zoom, hold Ctrl to zoom slowly.{#if note}{' '}{note}{/if}</div>
   {/if}
   <input type="file" hidden multiple accept=".ttpf" bind:this={storeInput} onchange={addStores} />
 </div>

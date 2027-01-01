@@ -162,10 +162,10 @@ impl Render for ModelView {
                 this.held = Some(e.position);
                 let (x, y) = (f32::from(by.x), f32::from(by.y));
                 let height = f32::from(this.area.get().size.height).max(1.0);
-                this.change(window, cx, |this| if button == MouseButton::Left && !e.modifiers.shift { this.camera.orbit(x, y) } else { this.camera.pan(x / height, y / height) });
+                this.change(window, cx, |this| if button == MouseButton::Left && !e.modifiers.shift { this.camera.orbit(x / height, y / height) } else { this.camera.pan(x / height, y / height) });
             }))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
-                let steps = f32::from(e.delta.pixel_delta(px(20.)).y) / 20.0;
+                let steps = wheel_steps(&e.delta) * if e.modifiers.control { 0.2 } else { 1.0 };
                 this.change(window, cx, |this| this.camera.zoom(steps));
             }));
         let looks = self.looks;
@@ -186,9 +186,32 @@ impl Render for ModelView {
             .child(picture)
             .child(
                 foot()
+                    .h_auto()
+                    .py(px(4.))
+                    .flex_wrap()
                     .justify_between()
                     .child(if self.note.is_empty() { self.facts.clone() } else { format!("{}  ·  {}", self.facts, self.note).into() })
-                    .child("Drag to turn, right drag to move, scroll to zoom"),
+                    .child("Drag to turn, right drag to move, scroll to zoom, hold Ctrl to zoom slowly"),
             )
+    }
+}
+
+/// A browser counts one step of the wheel as 100 pixels, and Windows as 3 lines.
+fn wheel_steps(delta: &ScrollDelta) -> f32 {
+    match delta {
+        ScrollDelta::Pixels(by) => f32::from(by.y) / 100.0,
+        ScrollDelta::Lines(by) => by.y / 3.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn a_step_of_the_wheel_is_the_same_as_in_a_browser() {
+        assert_eq!(wheel_steps(&ScrollDelta::Lines(point(0.0, 3.0))), 1.0);
+        assert_eq!(wheel_steps(&ScrollDelta::Pixels(point(px(0.0), px(-100.0)))), -1.0);
     }
 }

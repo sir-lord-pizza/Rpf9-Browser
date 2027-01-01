@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use bytemuck::{Pod, Zeroable, bytes_of, cast_slice};
 use glam::camera::rh;
 use glam::{Mat4, Quat, Vec3};
+use std::f32::consts::TAU;
 use std::sync::{Arc, OnceLock};
 use wgpu::util::DeviceExt;
 
@@ -42,9 +43,10 @@ impl Camera {
         self.target + self.turn() * Vec3::Z * self.distance
     }
 
+    /// Turns one time around for the whole height of the picture, like the website.
     pub fn orbit(&mut self, x: f32, y: f32) {
-        self.yaw -= x * 0.008;
-        self.pitch = (self.pitch + y * 0.008).clamp(-1.55, 1.55);
+        self.yaw -= x * TAU;
+        self.pitch = (self.pitch + y * TAU).clamp(-1.55, 1.55);
     }
 
     /// Moves the model by a part of the height of the picture.
@@ -53,8 +55,9 @@ impl Camera {
         self.target += self.turn() * Vec3::new(-x, y, 0.0) * step;
     }
 
+    /// By steps of the wheel, with the speed of the website.
     pub fn zoom(&mut self, steps: f32) {
-        self.distance = (self.distance * 0.9f32.powf(steps)).clamp(self.radius / 50.0, self.radius * 40.0);
+        self.distance = (self.distance * 0.95f32.powf(steps)).clamp(self.radius / 50.0, self.radius * 40.0);
     }
 
     fn matrix(&self, width: u32, height: u32) -> Mat4 {
@@ -399,6 +402,15 @@ mod tests {
         let pixels: Vec<u8> = [0u8, 100, 200, 100].iter().flat_map(|v| [*v, 0, 0, 255]).collect();
         assert_eq!(half(&pixels, 2, 2), [100, 0, 0, 255]);
         assert_eq!(half(&pixels, 4, 1).len(), 8);
+    }
+
+    #[test]
+    fn ten_steps_of_the_wheel_go_as_far_as_on_the_website() {
+        let mut camera = Camera { target: Vec3::ZERO, distance: 10.0, yaw: 0.0, pitch: 0.0, radius: 4.0 };
+        (0..10).for_each(|_| camera.zoom(1.0));
+        assert!((camera.distance - 5.987).abs() < 0.001);
+        camera.zoom(-10.0);
+        assert!((camera.distance - 10.0).abs() < 0.001);
     }
 
     #[test]
