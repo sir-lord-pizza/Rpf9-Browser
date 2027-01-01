@@ -7,6 +7,9 @@ use or_gta6_script::{lift, Context, Options, Pass, Profile, Stats};
 use or_io::gta5::script::natives::NativeDb;
 use or_io::hash::string_hash_str;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::{Arc, OnceLock};
+#[cfg(not(target_arch = "wasm32"))]
+use rayon::prelude::*;
 
 use crate::builtins;
 use crate::kept::{self, Calls, Kept};
@@ -92,9 +95,11 @@ pub struct Session {
     lists: Vec<List>,
     labels: Vec<List>,
     natives: Vec<NativeDb>,
+    /// What the lists say together, and why some were refused.
+    listed: OnceLock<(Names, Vec<String>)>,
     scripts: Vec<Script>,
     tables: Option<index::Tables>,
-    kept: Option<Kept>,
+    kept: Option<Arc<Kept>>,
     /// What scripts call that are not here.
     calls: Calls,
     ready: Option<Ready>,
@@ -112,6 +117,21 @@ fn read_script(bytes: &[u8]) -> Result<Program> {
     Ok(program)
 }
 
+/// Does `work` for each script, on every thread there is. The decompiler calls itself deeply, so the threads need the large
+/// stack of `with_threads`.
+fn each<T: Send>(bodies: &[&[u8]], work: impl Fn(&&[u8]) -> Result<T> + Send + Sync) -> Result<Vec<T>> {
+    #[cfg(target_arch = "wasm32")]
+    return bodies.iter().map(work).collect();
+    #[cfg(not(target_arch = "wasm32"))]
+    bodies.par_iter().map(work).collect()
+}
+
+/// Runs `work` with `threads` threads, or with one for each core when it is 0.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn with_threads<T: Send>(threads: usize, work: impl FnOnce() -> T + Send) -> Result<T> {
+    Ok(rayon::ThreadPoolBuilder::new().num_threads(threads).stack_size(256 << 20).build()?.install(work))
+}
+
 fn first_parts(bodies: &[&[u8]], tables: &index::Tables, names: &Names, calls: &Calls) -> Result<Vec<Project>> {
     let first = lift::Index::of(tables.project());
     let part = |body: &&[u8]| {
@@ -122,14 +142,14 @@ fn first_parts(bodies: &[&[u8]], tables: &index::Tables, names: &Names, calls: &
         }
         Ok(index::of_program_in_program(&mut program, tables, &first, names))
     };
-    bodies.iter().map(part).collect()
+    each(bodies, part)
 }
 
 /// Reads the code again with what `project` knows by now, which gives more types.
 fn read_again(project: &mut Project, bodies: &[&[u8]], tables: &index::Tables, names: &Names) -> Result<()> {
     let reading = index::for_reading(project);
     let known = lift::Index::of(&reading);
-    let typed = bodies.iter().map(|body| index::typed_part_with_index(body, tables, &reading, project, names, &known)).collect::<Result<Vec<_>, _>>()?;
+    let typed = each(bodies, |body| Ok(index::typed_part_with_index(body, tables, &reading, project, names, &known)?))?;
     drop(reading);
     index::refine(project, typed);
     Ok(())
@@ -142,7 +162,7 @@ fn split_header(text: &str) -> (&str, &str) {
 
 impl Session {
     pub fn new(profile: Profile) -> Session {
-        let mut session = Session { options: Options::default().profiled(profile), lists: Vec::new(), labels: Vec::new(), natives: Vec::new(), scripts: Vec::new(), tables: None, kept: None, calls: Calls::new(), ready: None };
+        let mut session = Session { options: Options::default().profiled(profile), lists: Vec::new(), labels: Vec::new(), natives: Vec::new(), listed: OnceLock::new(), scripts: Vec::new(), tables: None, kept: None, calls: Calls::new(), ready: None };
         for (label, text) in builtins::lists() {
             session.add_list(ListKind::Names, label, text.as_bytes()).expect("our own list reads");
         }
@@ -164,6 +184,7 @@ impl Session {
                 self.lists.push(List { label: label.to_owned(), text, proven });
             }
         }
+        self.listed.take();
         self.ready = None;
         Ok(())
     }
@@ -187,7 +208,14 @@ impl Session {
 
     /// Lets go of every script that `program` does not need, so that its text does not depend on what was open before.
     pub fn closure(&mut self, program: u32) -> Result<Closure> {
-        let (mut needed, mut missing, mut todo) = (BTreeSet::new(), BTreeSet::new(), vec![program]);
+        let missing = self.keep_only(&[program])?;
+        let index = self.scripts.iter().position(|s| s.program.program == program).context("there is no such script")?;
+        Ok(Closure { index, missing })
+    }
+
+    /// Lets go of every script that none of `programs` needs, and says which ones they need that are not here.
+    pub fn keep_only(&mut self, programs: &[u32]) -> Result<Vec<u32>> {
+        let (mut needed, mut missing, mut todo) = (BTreeSet::new(), BTreeSet::new(), programs.to_vec());
         while let Some(next) = todo.pop() {
             match self.scripts.iter().find(|s| s.program.program == next) {
                 Some(script) if needed.insert(next) => todo.extend(script.program.imports.iter().map(|i| i.program)),
@@ -197,15 +225,16 @@ impl Session {
                 }
             }
         }
-        ensure!(!missing.contains(&program), "program {program:08X} was not added");
+        for program in programs {
+            ensure!(!missing.contains(program), "program {program:08X} was not added");
+        }
         if needed.len() != self.scripts.len() || !self.scripts.is_sorted_by_key(|s| s.program.program) {
             self.scripts.retain(|s| needed.contains(&s.program.program));
             self.scripts.sort_by_key(|s| s.program.program);
             self.tables = None;
             self.ready = None;
         }
-        let index = self.scripts.iter().position(|s| s.program.program == program).context("there is no such script")?;
-        Ok(Closure { index, missing: missing.into_iter().collect() })
+        Ok(missing.into_iter().collect())
     }
 
     pub fn is_ready(&self) -> bool {
@@ -222,6 +251,15 @@ impl Session {
     }
 
     fn names(&self) -> (Names, Vec<String>) {
+        let (mut names, refused) = self.listed.get_or_init(|| self.read_lists()).clone();
+        for script in &self.scripts {
+            names.bind(&script.program);
+            names.bind_program(script.program.program, script.file);
+        }
+        (names, refused)
+    }
+
+    fn read_lists(&self) -> (Names, Vec<String>) {
         let (mut names, mut refused) = (Names::default(), Vec::new());
         // a proven row can not be wrong, so those lists get the first say
         let (proven, trusted): (Vec<_>, Vec<_>) = self.lists.iter().partition(|l| l.proven);
@@ -236,10 +274,6 @@ impl Session {
         }
         let hashes = names.native_hashes.values().copied().collect();
         names.natives = Names::merged_natives(&self.natives, &hashes);
-        for script in &self.scripts {
-            names.bind(&script.program);
-            names.bind_program(script.program.program, script.file);
-        }
         (names, refused)
     }
 
@@ -363,8 +397,13 @@ impl Session {
 
     /// Holds on to the work of `save` for `better`. The lists must be the same as they were then.
     pub fn keep(&mut self, bytes: &[u8]) -> Result<()> {
-        self.kept = Some(Kept::read(bytes)?);
+        self.share(Arc::new(Kept::read(bytes)?));
         Ok(())
+    }
+
+    /// The same as `keep`, for work that more sessions use at the same time.
+    pub fn share(&mut self, kept: Arc<Kept>) {
+        self.kept = Some(kept);
     }
 
     /// Our own word for a type that no list has a name for: what kind of type it is, or the name of what it is based on.

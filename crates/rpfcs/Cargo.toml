@@ -14,5 +14,8 @@ or-io = { git = "https://github.com/ragetools/openrage", rev = "5f5c0d5dd4e38c69
 anyhow = "1"
 serde_json = "1"
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = "1.12"
+
 [dev-dependencies]
 vicerpf-core = { path = "../../vendor/vicerpf-core" }
