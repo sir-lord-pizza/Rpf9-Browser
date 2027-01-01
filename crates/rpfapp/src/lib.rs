@@ -1,6 +1,7 @@
 //! RPF9 Browser as a program for the desktop. Reading the game happens in `rpfgame`, this only shows it.
 mod ask;
 pub mod audio;
+mod colors;
 pub mod desk;
 mod dialogs;
 mod files;

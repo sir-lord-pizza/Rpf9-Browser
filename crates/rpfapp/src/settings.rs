@@ -16,6 +16,8 @@ pub struct Settings {
     pub explains: Option<bool>,
     pub better_code: bool,
     pub code_notes: bool,
+    /// Long lines of a text go on in the next line.
+    pub wraps: bool,
 }
 
 fn file() -> PathBuf {

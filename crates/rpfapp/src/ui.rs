@@ -1,5 +1,6 @@
 //! The pieces that every screen uses. They have the sizes and colors of the website, see `src/app.css`.
 use gpui::{prelude::*, *};
+use gpui_component::scroll::ScrollbarMode;
 use gpui_component::theme::{Theme, ThemeMode};
 use image::{Frame, RgbaImage};
 use std::borrow::Cow;
@@ -76,6 +77,8 @@ pub struct Btn {
     id: ElementId,
     look: Look,
     icon: Option<&'static str>,
+    /// How far the icon is turned, from 0 to 1.
+    turn: f32,
     label: SharedString,
     is_small: bool,
     is_off: bool,
@@ -85,7 +88,7 @@ pub struct Btn {
 }
 
 pub fn btn(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Btn {
-    Btn { id: id.into(), look: Look::Normal, icon: None, label: label.into(), is_small: false, is_off: false, is_busy: false, tip: None, click: None }
+    Btn { id: id.into(), look: Look::Normal, icon: None, turn: 0., label: label.into(), is_small: false, is_off: false, is_busy: false, tip: None, click: None }
 }
 
 impl Btn {
@@ -101,6 +104,10 @@ impl Btn {
     }
     pub fn icon(mut self, name: &'static str) -> Btn {
         self.icon = Some(name);
+        self
+    }
+    pub fn turned(mut self, turn: f32) -> Btn {
+        self.turn = turn;
         self
     }
     pub fn small(mut self) -> Btn {
@@ -158,7 +165,7 @@ impl RenderOnce for Btn {
             .font_weight(if self.look == Look::Primary { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
             .whitespace_nowrap()
             .when(self.is_busy, |d| d.child(spinner(size)))
-            .children(self.icon.filter(|_| !self.is_busy).map(|i| icon(i, size).text_color(rgb(color))))
+            .children(self.icon.filter(|_| !self.is_busy).map(|i| icon(i, size).text_color(rgb(color)).with_transformation(Transformation::rotate(percentage(self.turn)))))
             .when(!is_bare, |d| d.child(self.label))
             .when(self.is_off, |d| d.opacity(0.45))
             .when(!self.is_off, |d| d.cursor_pointer().hover(move |d| d.bg(over)))
@@ -384,7 +391,13 @@ pub fn use_theme(cx: &mut App) {
         (t.list_hover, t.list_active) = (rgba(HOVER).into(), rgba(SELECTED).into());
         (t.ring, t.progress_bar, t.slider_bar) = (c(ACCENT), c(ACCENT), c(ACCENT));
         (t.scrollbar_thumb, t.scrollbar_thumb_hover) = (c(BG_4), c(LINE_2));
+        t.selection = faint(ACCENT, 0.28);
+        let mut look = (*theme.highlight_theme).clone();
+        (look.style.editor_background, look.style.editor_gutter_background, look.style.editor_foreground) = (Some(c(BG_1)), Some(c(BG_1)), Some(c(FG)));
+        (look.style.editor_active_line, look.style.editor_line_number, look.style.editor_active_line_number) = (Some(rgba(0xffffff08).into()), Some(c(FG_3)), Some(c(FG_1)));
+        theme.highlight_theme = Arc::new(look);
     });
+    Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
 }
 
 #[cfg(test)]

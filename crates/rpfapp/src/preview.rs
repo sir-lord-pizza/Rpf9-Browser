@@ -2,7 +2,8 @@
 use crate::ask::{Ask, Spot, Target};
 use crate::files::kind_icon;
 use crate::settings::Settings;
-use crate::text_view::{HexView, TextView, language};
+use crate::colors::{Colored, Lang};
+use crate::text_view::{HexView, TextView};
 use crate::texture_view::{Source, TextureView};
 use crate::ui::{self, *};
 use crate::{model_view, sound_view, video_view};
@@ -58,7 +59,8 @@ impl ScriptSets {
 
 /// What a file turned out to be, read on another thread.
 enum Ready {
-    Text(Arc<str>, &'static str, &'static str),
+    /// With the end of the name to save it as, or nothing when the file is a text already.
+    Text(Arc<Colored>, Option<&'static str>),
     Model(model_view::Loaded),
     Textures(Source, Vec<rpfgame::TextureInfo>),
     Sounds(Vec<sound_view::Line>),
@@ -82,7 +84,7 @@ enum Better {
     #[default]
     None,
     Working,
-    Ready(Code),
+    Ready(Code, Arc<Colored>),
     Failed(SharedString),
 }
 
@@ -140,14 +142,14 @@ fn is_text(data: &[u8]) -> bool {
 
 fn of_parts(parts: Vec<Part>, ext: &str) -> Result<Vec<(SharedString, Ready)>> {
     let one = |p: Part| {
-        let name = match p.lang {
+        let end = match p.lang {
             "xml" => "xml",
             "json" => "json",
             "asm" => "asm",
             _ => "txt",
         };
         let ready = match p.kind {
-            "text" => Ready::Text(String::from_utf8_lossy(&p.bytes).into(), language(p.lang, ext), name),
+            "text" => Ready::Text(Colored::new(String::from_utf8_lossy(&p.bytes).into(), Lang::of(p.lang, ext, "")), Some(end)),
             "model" => Ready::Model(model_view::Loaded::read(p.bytes, None)?),
             "image" => {
                 let (width, height, _) = ui::read_image(&p.bytes).ok_or_else(|| anyhow::anyhow!("the picture could not be read"))?;
@@ -194,9 +196,9 @@ fn read(game: &Game, file: &FileId, item: &Item) -> Result<Vec<(SharedString, Re
     if !is_text(&data) {
         return Ok(Vec::new());
     }
-    let head = String::from_utf8_lossy(&data[..data.len().min(256)]).trim_start().to_owned();
-    let lang = if head.starts_with('<') { "xml" } else if head.starts_with(['{', '[']) { "json" } else { "" };
-    one(Ready::Text(String::from_utf8_lossy(&data).into(), language(lang, &ext), "txt"))
+    let text = String::from_utf8_lossy(data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&data));
+    let head: String = text.chars().take(256).collect();
+    one(Ready::Text(Colored::new(text.as_ref().into(), Lang::of("", &ext, &head)), None))
 }
 
 fn details(game: &Game, path: &str, item: &Item) -> Vec<Detail> {
@@ -355,10 +357,9 @@ impl Preview {
     fn body(&self, ready: Ready, file: &FileId, name: &str, window: &mut Window, cx: &mut Context<Self>) -> Body {
         let game = self.game.clone();
         match ready {
-            Ready::Text(text, language, ext) => {
-                // a file that is a text already keeps its name
-                let name = if ext == "txt" { name.to_owned() } else { format!("{name}.{ext}") };
-                Body::Text(cx.new(|cx| TextView::new(text, language, name, window, cx)))
+            Ready::Text(text, end) => {
+                let name = end.map_or(name.to_owned(), |e| format!("{name}.{e}"));
+                Body::Text(cx.new(|cx| TextView::new(text, name, window, cx)))
             }
             Ready::Model(loaded) => Body::Model(cx.new(|cx| model_view::ModelView::new(loaded, name.to_owned(), cx))),
             Ready::Textures(source, list) => {
@@ -435,7 +436,9 @@ impl Preview {
                 if better {
                     scripts.improve(&game, &Default::default())?;
                 }
-                scripts.code(&game, entry)
+                let mut code = scripts.code(&game, entry)?;
+                let text = Colored::new(std::mem::take(&mut code.text).into(), Lang::CSharp);
+                Ok((code, text))
             })
         });
         self.tasks.push(cx.spawn_in(window, async move |this, cx| {
@@ -444,11 +447,11 @@ impl Preview {
                 let Some(script) = this.open.as_mut().and_then(|o| o.script.as_mut()) else { return };
                 script.is_writing = false;
                 match result {
-                    Ok(code) if better => script.better = Better::Ready(code),
-                    Ok(code) => {
+                    Ok((code, text)) if better => script.better = Better::Ready(code, text),
+                    Ok((code, text)) => {
                         let is_better = code.is_better;
                         script.better = if is_better { Better::None } else { Better::Working };
-                        this.use_code(code, window, cx);
+                        this.use_code(code, text, window, cx);
                         if !is_better {
                             this.write_code(true, window, cx);
                         }
@@ -461,11 +464,10 @@ impl Preview {
         }));
     }
 
-    fn use_code(&mut self, code: Code, window: &mut Window, cx: &mut Context<Self>) {
+    fn use_code(&mut self, code: Code, text: Arc<Colored>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = &mut self.open else { return };
         let name = format!("{}.cs", open.item.name);
-        let text: Arc<str> = code.text.into();
-        let view = Body::Text(cx.new(|cx| TextView::new(text, "csharp", name, window, cx)));
+        let view = Body::Text(cx.new(|cx| TextView::new(text, name, window, cx)));
         if let Some(script) = &mut open.script {
             script.about = code.about;
             script.notice = (code.failed > 0).then(|| format!("{} could not be written as C#. A comment in the code says which. The tab Instructions shows what they do, step by step.", if code.failed == 1 { "One function".into() } else { format!("{} functions", ui::count(code.failed)) }).into());
@@ -479,8 +481,8 @@ impl Preview {
 
     fn show_better(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(script) = self.open.as_mut().and_then(|o| o.script.as_mut()) else { return };
-        if let Better::Ready(code) = std::mem::take(&mut script.better) {
-            self.use_code(code, window, cx);
+        if let Better::Ready(code, text) = std::mem::take(&mut script.better) {
+            self.use_code(code, text, window, cx);
         }
         cx.notify();
     }
@@ -626,7 +628,7 @@ impl Preview {
         let better = match &script.better {
             Better::None => None,
             Better::Working => Some(self.notice("spinner", FG_1, "Making a better version of this code in the background. The first time, that takes about a minute for each archive. You can read on.")),
-            Better::Ready(_) => Some(self.notice("check", FG_1, "A better version of this code is ready. The place where you are reading can move.").child(btn("better", "Show the better version").small().on_click(cx.listener(|this, _, window, cx| this.show_better(window, cx))))),
+            Better::Ready(..) => Some(self.notice("check", FG_1, "A better version of this code is ready. The place where you are reading can move.").child(btn("better", "Show the better version").small().on_click(cx.listener(|this, _, window, cx| this.show_better(window, cx))))),
             Better::Failed(why) => Some(self.notice("info", FG_1, format!("The better version of this code could not be made. This version still works. ({why})"))),
         };
         let help = script.is_help.then(|| {
@@ -666,17 +668,21 @@ impl Preview {
         let waits = open.script.is_some() && !open.parts.iter().any(|p| p.0 == "C#");
         let labels = waits.then(|| SharedString::from("C#")).into_iter().chain(open.parts.iter().map(|p| p.0.clone())).collect::<Vec<_>>();
         let now = if is_code { Some(open.part.clone()) } else { part.map(|p| p.0.clone()) };
-        let pills = (labels.len() > 1).then(|| {
+        // a file that is a text already has the download button at the top
+        let text = part.filter(|p| p.0 != "Preview").and_then(|p| if let Body::Text(t) = &p.1 { Some(t.read(cx)) } else { None }).map(|t| (t.facts(), t.save_button()));
+        let has_pills = labels.len() > 1;
+        let pills = (has_pills || text.is_some()).then(|| {
             let help = open.script.as_ref().filter(|s| is_code && !s.about.is_empty());
             bar()
                 .gap(px(4.))
-                .children(labels.into_iter().enumerate().map(|(i, label)| {
+                .children(labels.into_iter().enumerate().filter(|_| has_pills).map(|(i, label)| {
                     let is_on = now.as_ref() == Some(&label);
                     pill(("part", i), label.clone(), is_on).on_click(cx.listener(move |this, _, _, cx| {
                         this.open.iter_mut().for_each(|o| o.part = label.clone());
                         cx.notify();
                     }))
                 }))
+                .children(text.as_ref().map(|t| muted(t.0.clone()).px(px(6.))))
                 .child(grow())
                 .when(help.is_some(), |d| {
                     d.child(btn("explain", "Explain").icon("info").small().tip("What the words in this code mean").on_click(cx.listener(|this, _, _, cx| {
@@ -686,6 +692,7 @@ impl Preview {
                         cx.notify();
                     })))
                 })
+                .children(text.map(|t| t.1))
         });
         column().size_full().children(pills).children(open.script.as_ref().filter(|_| is_code).map(|s| self.script(s, cx))).child(div().flex_1().min_h_0().w_full().child(body)).into_any_element()
     }
