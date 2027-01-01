@@ -361,6 +361,11 @@ pub fn file_name(name: &str) -> String {
 
 /// Asks where to save something, and writes it there on another thread. Says how it went at the bottom of the window.
 pub fn save_as(name: &str, work: impl FnOnce() -> anyhow::Result<Vec<u8>> + Send + 'static, window: &mut Window, cx: &mut App) {
+    save_to(name, |_, _| {}, move |to| Ok(std::fs::write(to, work()?)?), |_| {}, window, cx);
+}
+
+/// The same for work that writes the file itself. `start` runs when a place is chosen, and `end` when the work is over.
+pub fn save_to(name: &str, start: impl FnOnce(&mut Window, &mut App) + 'static, work: impl FnOnce(&std::path::Path) -> anyhow::Result<()> + Send + 'static, end: impl FnOnce(&mut App) + 'static, window: &mut Window, cx: &mut App) {
     use gpui_component::{WindowExt, notification::Notification};
     let name = file_name(name);
     let asked = cx.prompt_for_new_path(&downloads(), Some(&name));
@@ -374,9 +379,12 @@ pub fn save_as(name: &str, work: impl FnOnce() -> anyhow::Result<Vec<u8>> + Send
                 }
                 _ => return,
             };
-            let result = cx.background_executor().spawn(async move { anyhow::Ok(std::fs::write(&to, rpfgame::guard(work)?)?) }).await;
+            let _ = cx.update(|window, cx| start(window, cx));
+            let result = cx.background_executor().spawn(async move { rpfgame::guard(|| work(&to)) }).await;
             let _ = cx.update(|window, cx| {
+                end(cx);
                 let note = match result {
+                    Err(why) if why.to_string() == "stopped" => return,
                     Ok(()) => Notification::success(format!("Saved {name}.")),
                     Err(why) => Notification::error(format!("{name} could not be saved: {why:#}")),
                 };

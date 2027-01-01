@@ -3974,6 +3974,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nasm-rs"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "706bf8a5e8c8ddb99128c3291d31bd21f4bcde17f0f4c20ec678d85c74faa149"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "ndk"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4695,6 +4704,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "openh264"
+version = "0.9.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "064e88fc6c8d222594c132d1634bd2b752cc2c0be9d395c319aaaa526fec688a"
+dependencies = [
+ "openh264-sys2",
+ "wide",
+]
+
+[[package]]
+name = "openh264-sys2"
+version = "0.9.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98c7fb8d2aa342c5ca41cea470a9c8bde6c4f98b2ae954c9b2d4ad98b6d17716"
+dependencies = [
+ "cc",
+ "nasm-rs",
+ "walkdir",
+]
+
+[[package]]
 name = "openssl-probe"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4753,6 +4783,26 @@ checksum = "7e27344bab6bd370563c941d3bc338c1af8c6b93245abbe4a9a75f7c03a8c41f"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "oxideav-aac"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2ff4abc0aee8e2a21a075a4a2b1bb12aa9fbde14e0343908effe4037c9f2baf"
+dependencies = [
+ "oxideav-core",
+]
+
+[[package]]
+name = "oxideav-core"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "955674e1e16afb39cbc6332076392acbcad6769b9662340bb084d06cb3a4c3ab"
+dependencies = [
+ "bytemuck",
+ "serde_json",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -5633,6 +5683,7 @@ dependencies = [
  "gpui-kit-assets",
  "gpui_platform",
  "image",
+ "lsp-types",
  "mimalloc",
  "pollster",
  "rodio",
@@ -5685,7 +5736,10 @@ dependencies = [
  "fancy-regex",
  "flate2",
  "mimalloc",
+ "openh264",
  "opus-decoder",
+ "oxideav-aac",
+ "oxideav-core",
  "rayon",
  "regex",
  "rpfcore",
@@ -7771,6 +7825,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "02dcfab1bfc27ac683a5d3575510a6790986484b7ff56ccfc0aece0ec490f7db"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "wide"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbd369bff78f02972ae98b7c4f78e737b626266f55d779fb1e40e91babb72a09"
+dependencies = [
+ "bytemuck",
 ]
 
 [[package]]

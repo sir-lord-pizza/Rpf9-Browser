@@ -392,7 +392,7 @@ impl Preview {
                 Body::Textures(cx.new(|cx| TextureView::new(source, name.to_owned(), list, window, cx)))
             }
             Ready::Sounds(list) => Body::Sounds(cx.new(|cx| sound_view::SoundView::new(game, file.clone(), name.to_owned(), list, window, cx))),
-            Ready::Video(loaded) => Body::Video(cx.new(|cx| video_view::VideoView::new(loaded, window, cx))),
+            Ready::Video(loaded) => Body::Video(cx.new(|cx| video_view::VideoView::new(loaded, (game, file.clone(), name.to_owned()), window, cx))),
             Ready::Other(data, ext) => Body::Other(data, ext),
         }
     }

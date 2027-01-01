@@ -5,7 +5,7 @@ use crate::volume::Volume;
 use gpui::{prelude::*, *};
 use gpui_component::slider::{Slider, SliderEvent, SliderState};
 use rpfgame::rpfcore::bink::Video;
-use rpfgame::sound;
+use rpfgame::{FileId, Game, Progress, mp4, sound};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
@@ -94,6 +94,10 @@ pub struct VideoView {
     at: f64,
     is_playing: bool,
     is_looping: bool,
+    /// Where the video comes from, and its name.
+    source: (Arc<Game>, FileId, String),
+    /// An MP4 file that is being made.
+    saving: Option<Arc<Progress>>,
     place: Entity<SliderState>,
     /// The time that the slider shows.
     shown: f64,
@@ -151,7 +155,7 @@ fn decode(mut video: Video, shared: &Shared) {
 }
 
 impl VideoView {
-    pub fn new(loaded: Loaded, window: &mut Window, cx: &mut Context<Self>) -> VideoView {
+    pub fn new(loaded: Loaded, source: (Arc<Game>, FileId, String), window: &mut Window, cx: &mut Context<Self>) -> VideoView {
         let shared = Arc::new(Shared { wanted: AtomicUsize::new(0), is_closed: AtomicBool::new(false), frame: Mutex::default(), wake: Condvar::new(), lock: Mutex::new(()), error: Mutex::default() });
         let (thread, video) = (shared.clone(), loaded.video);
         std::thread::spawn(move || decode(video, &thread));
@@ -173,7 +177,7 @@ impl VideoView {
         if let Some(sound) = &sound {
             sound.set_volume(volume.read(cx).now());
         }
-        VideoView { volume, _volume: louder, shared, sound, image: None, frames: loaded.frames.max(1), rate: loaded.rate, kind: loaded.kind.into(), facts: loaded.facts, notes: loaded.notes, since: None, at: 0.0, shown: 0.0, is_playing: false, is_looping: Settings::load().loops.unwrap_or(true), place, _slider: slider }
+        VideoView { source, saving: None, volume, _volume: louder, shared, sound, image: None, frames: loaded.frames.max(1), rate: loaded.rate, kind: loaded.kind.into(), facts: loaded.facts, notes: loaded.notes, since: None, at: 0.0, shown: 0.0, is_playing: false, is_looping: Settings::load().loops.unwrap_or(true), place, _slider: slider }
     }
 
     fn seconds(&self) -> f64 {
@@ -263,6 +267,22 @@ impl VideoView {
         }
     }
 
+    fn save_mp4(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_playing(false, cx);
+        let (game, file, name) = self.source.clone();
+        let progress = Arc::new(Progress::default());
+        let (started, view, done) = (progress.clone(), cx.entity(), cx.entity().downgrade());
+        let start = move |_: &mut Window, cx: &mut App| {
+            view.update(cx, |this, cx| {
+                this.saving = Some(started);
+                cx.notify();
+            })
+        };
+        let end = move |cx: &mut App| drop(done.update(cx, |this, _| this.saving = None));
+        let name = format!("{}.mp4", name.rsplit_once('.').map_or(name.as_str(), |n| n.0));
+        ui::save_to(&name, start, move |to| mp4::save(game.read(&file)?, to, &progress), end, window, cx);
+    }
+
     fn save_frame(&self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(image) = self.image.clone() else { return };
         let number = (self.at * self.rate) as usize;
@@ -313,7 +333,15 @@ impl Render for VideoView {
                     .child(badge(self.kind.clone(), TEAL))
                     .children(self.facts.iter().map(|f| muted(f.clone())))
                     .child(grow())
-                    .child(btn("frame", "PNG").small().tip("Save this frame as a picture").off(self.image.is_none()).on_click(cx.listener(|this, _, window, cx| this.save_frame(window, cx)))),
+                    .child(btn("frame", "PNG").small().tip("Save this frame as a picture").off(self.image.is_none()).on_click(cx.listener(|this, _, window, cx| this.save_frame(window, cx))))
+                    .map(|d| match &self.saving {
+                        None => d.child(btn("mp4", "MP4").small().tip("Save the whole video with its sound as an MP4 file").on_click(cx.listener(|this, _, window, cx| this.save_mp4(window, cx)))),
+                        Some(progress) => {
+                            let (done, all) = progress.counts();
+                            let progress = progress.clone();
+                            d.child(muted(format!("Making MP4 {}%", done * 100 / all.max(1)))).child(btn("stop-mp4", "Cancel").small().on_click(move |_, _, _| progress.stop()))
+                        }
+                    }),
             )
             .child(
                 div()

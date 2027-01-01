@@ -5,6 +5,7 @@ mod extract;
 mod game;
 pub mod links;
 mod modellists;
+pub mod mp4;
 mod names;
 mod natives;
 mod scripts;
