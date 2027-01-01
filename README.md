@@ -10,7 +10,7 @@ There are two versions. They look and work almost the same:
 | **Works on** | Every computer with a modern browser | Windows, Linux, and a Mac with an Apple chip (M1 or newer) |
 | **Install** | Nothing | Nothing, it is one file that you start. A Mac asks for a few extra clicks [the first time](#the-first-start-on-a-mac) |
 | **Speed** | Good for looking around | Best for searching, extracting and large files, because it can use all of your processor and memory |
-| **Only here** | Menus (`.gfx`), links and explanations in C# code, saving videos as MP4 | Opens the same folder again at the next start, and updates itself |
+| **Only here** | Nothing, both can open and show the same files | Opens the same folder again at the next start, and updates itself |
 
 Not sure? Start with the website. If something takes long, try the desktop app. You can read more about it in [The desktop app](#the-desktop-app).
 
@@ -352,7 +352,7 @@ macOS can also ask if the app may read a folder, such as Downloads or an externa
 gh attestation verify rpf9-browser-windows-x64.exe --repo sir-lord-pizza/Rpf9-Browser
 ```
 
-It looks and works like the website: open files and folders, browse, search, extract, make model lists, check signatures, and show textures, 3D models, sounds, videos, data and scripts as C#. What it can not do yet: open menus (`.gfx`), save a video as MP4, and in C# code it has no links to functions and types, and no explanation when you hold the mouse on a word.
+It looks and works like the website: open files and folders, browse, search, extract, make model lists, check signatures, and show textures, 3D models, sounds, videos, menus, data and scripts as C#.
 
 **Updates.** The app has the same version number as the website. It looks for a new version on GitHub when it starts and every 6 hours, and shows at the bottom right when there is one. Click that to see what is new, and to update. The app then downloads the new version, checks that the download is not damaged, and takes its place. You can also let it install new versions by itself: click the version at the bottom right, and tick the box. It never restarts by itself. If the app says that it can not be changed, move it to a folder of your own, or download the new version yourself.
 
@@ -370,7 +370,7 @@ The window is drawn by [GPUI](https://gpui.rs), the library of the Zed editor, w
 
 * `crates/rpfcore` reads the files of the game: archives, textures, models, sounds, videos and data. It knows nothing about browsers, so other programs can use it too.
 * `crates/rpfgame` opens a whole game folder from disk, and can list, search and extract it with all processor threads. Only the desktop app uses it.
-* `crates/rpfapp` is the desktop app. It is still being made, see [The desktop app](#the-desktop-app).
+* `crates/rpfapp` is the desktop app, see [The desktop app](#the-desktop-app).
 * `shared` has the name lists and the explanations of file types, which the website and the desktop app both use.
 * `crates/rpfweb` is a thin layer around it for the web page. It gives the page a small set of functions: load keys, open an archive, list its files, read a file, decode a texture, turn data into XML or JSON, and load name lists.
 * `crates/rpfcs` turns script programs into C#. It uses the decompiler of [OpenRage](https://github.com/ragetools/openrage), and makes its text shorter and easier to read. In the page it runs in its own background thread.
@@ -379,7 +379,7 @@ The window is drawn by [GPUI](https://gpui.rs), the library of the Zed editor, w
 * `vendor/vicerpf-core` is a copy of the core of [vicerpf](https://github.com/0x000NULL/vicerpf), with one addition: saving and loading the key file (`Exe::to_keyfile` and `Exe::from_keyfile` at the end of `src/exe.rs`).
 * Most files in `crates/rpfcore/src` come from vicerpf too: the textures, texture stores, meta data, scripts, sounds and the other readers. They were changed only where the browser needs it, for example to read from browser files instead of files on disk.
 * `mcp` is the MCP server for AI assistants. It uses the same Rust part and the same code as the web page. `npm run mcp` builds it into `dist/mcp`.
-* `src/lib/gfx` reads menus: the file itself, its scripts and its drawings.
+* `src/lib/gfx` reads menus: the file itself, its scripts and its drawings. `crates/rpfgfx` does the same for the desktop app.
 * `src` is the web page, built with [Svelte](https://svelte.dev) and [Vite](https://vite.dev). The archive work runs in a Web Worker (a background thread), so the page stays smooth.
 
 ## Credits
@@ -391,6 +391,8 @@ The window is drawn by [GPUI](https://gpui.rs), the library of the Zed editor, w
 * [bink2-decoder](https://github.com/codingkoala/bink2-decoder) (Apache 2.0 license): decoding of Bink 2 videos and their sound.
 * [Mediabunny](https://mediabunny.dev) (MPL 2.0 license): writing MP4 files.
 * [gifenc](https://github.com/mattdesl/gifenc) (MIT license): writing GIF files.
+* [tiny-skia](https://github.com/linebender/tiny-skia) (BSD 3-Clause license): drawing menus in the desktop app. The [gif](https://github.com/image-rs/image-gif) library (MIT or Apache 2.0 license) writes its GIF files.
+* [OpenH264](https://www.openh264.org) by Cisco (BSD 2-Clause license) and [oxideav](https://crates.io/crates/oxideav-aac) (MIT license): the pictures and the sound of MP4 files in the desktop app. The license texts of OpenH264 and tiny-skia are in [public/licenses](public/licenses).
 * [three.js](https://threejs.org) (MIT license): the 3D model view.
 * [FFmpeg](https://ffmpeg.org) (LGPL 2.1 or later): the XMA2 sound decoder in `crates/rpfcore/src/xma` is a Rust port of FFmpeg's WMA Pro and XMA decoder. That folder stays under the LGPL.
 * The name lists of [gta6-namehash](https://github.com/tarekmania/gta6-namehash), [SixNG](https://github.com/holdmysocks/SixNG), [rage-tools-vi](https://github.com/lynxnathan/rage-tools-vi) and [gta6-hash-database](https://github.com/NotHGM/gta6-hash-database). They are downloaded from their own projects and fall under their own licenses.
