@@ -98,7 +98,7 @@ jobs:
           path: files
           pattern: rpf9-browser-*
           merge-multiple: true
-      - run: gh release create "v0.0.$NUMBER" files/* --target "$GITHUB_SHA" --title "Version 0.0.$NUMBER" --notes-file changes.md
+      - run: gh release create "v0.0.$NUMBER" files/* --target "$GITHUB_SHA" --title "Rpf9 Browser Desktop v0.0.$NUMBER" --notes-file changes.md
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.run_number }}
