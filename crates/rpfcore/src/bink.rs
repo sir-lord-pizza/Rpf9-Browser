@@ -13,7 +13,7 @@ impl Video {
         let c = Container::parse(&bytes).map_err(|e| anyhow::anyhow!("not a Bink 2 video: {e:?}"))?;
         let h = &c.header;
         let mut decoder = Decoder::new(h).map_err(|e| anyhow::anyhow!("{e:?}"))?;
-        decoder.set_options(DecoderOptions { threads: 1, conceal_slice_errors: true, ..Default::default() });
+        decoder.set_options(DecoderOptions { threads: if cfg!(target_arch = "wasm32") { 1 } else { 0 }, conceal_slice_errors: true, ..Default::default() });
         let audio: Vec<Value> = h
             .audio_tracks
             .iter()

@@ -183,6 +183,12 @@ impl Engine {
         meta::load_source(text, format, &mut self.names, &mut self.hash_names)
     }
 
+    /// Takes the names of another one, which can load them while this one is in use.
+    pub fn take_names(&mut self, from: Engine) {
+        self.by_hash64.take();
+        (self.names, self.hash_names, self.listed) = (from.names, from.hash_names, from.listed);
+    }
+
     /// Ends a run of `load_name_source`: the joaat names of the parts of the file names.
     pub fn finish_names(&mut self) -> (usize, usize) {
         self.by_hash64.take();
@@ -191,21 +197,29 @@ impl Engine {
     }
 
     pub fn open(&mut self, source: Arc<dyn Source>, size: u64, label: String) -> Result<u32> {
-        let archive = Archive::open_source(self.exe(), source, Path::new(""), 0, size, label).map_err(|e| match self.exe {
-            Some(_) => e,
-            None => e.context("this archive is encrypted: load the game executable or a key file first"),
-        })?;
-        Ok(self.push(archive))
+        let archive = self.read_archive(source, size, label)?;
+        Ok(self.add(archive))
     }
 
     pub fn open_nested(&mut self, h: u32, i: u32) -> Result<u32> {
-        let a = self.archive(h)?;
-        let e = entry(a, i)?;
-        let inner = a.nested(self.exe(), e, &self.display_name(e))?;
-        Ok(self.push(inner))
+        let inner = self.read_nested(h, i)?;
+        Ok(self.add(inner))
     }
 
-    fn push(&mut self, archive: Archive) -> u32 {
+    /// Reads an archive for `add`, which others do not have to wait for.
+    pub fn read_archive(&self, source: Arc<dyn Source>, size: u64, label: String) -> Result<Archive> {
+        Archive::open_source(self.exe(), source, Path::new(""), 0, size, label).map_err(|e| match self.exe {
+            Some(_) => e,
+            None => e.context("this archive is encrypted: load the game executable or a key file first"),
+        })
+    }
+
+    pub fn read_nested(&self, h: u32, i: u32) -> Result<Archive> {
+        let (a, e) = self.entry(h, i)?;
+        a.nested(self.exe(), e, &self.display_name(e))
+    }
+
+    pub fn add(&mut self, archive: Archive) -> u32 {
         self.archives.push(Some(Arc::new(archive)));
         self.archives.len() as u32 - 1
     }
