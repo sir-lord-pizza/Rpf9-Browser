@@ -312,9 +312,32 @@ The repository has a workflow in `.github/workflows/pages.yml`. It builds the si
 
 The published page has a Content Security Policy. This is a rule in the page that tells the browser what the page may load and connect to. Scripts may only come from the site itself. Connections may go to the site itself and to HTTPS addresses, so that name lists can be downloaded from anywhere you choose. The page never sends your files or keys anywhere. You can check this in the code: the only network requests are the downloads of the name lists and the list of native names.
 
+## The desktop app
+
+There is also a program for your computer, without a browser. It reads the same files with the same code, but it can use all of your processor and memory, and it writes straight to your disk.
+
+Download it from the [releases](https://github.com/sir-lord-pizza/Rpf9-Browser/releases). Take the file with `windows` or `linux` in its name. There is nothing to install, so put it in a folder of your own and start it. On Linux you first have to allow it to run, with `chmod +x rpf9-browser-linux-x64`. Windows can warn you that it does not know the program, because it is not signed.
+
+It can open the game folder, show folders and files, and show textures, 3D models, sounds, videos, data and scripts as C#. It can also search in all files and extract them. What it can not do yet: open menus (`.gfx`), make model lists, check signatures, and jump to a function or type when you click it in C# code.
+
+**Updates.** The app has the same version number as the website. It looks for a new version on GitHub when it starts and every 6 hours, and shows at the bottom right when there is one. Click that to see what is new, and to update. The app then downloads the new version, checks that the download is not damaged, and takes its place. You can also let it install new versions by itself: click the version at the bottom right, and tick the box. It never restarts by itself.
+
+To build it yourself, install [Rust](https://rustup.rs). On Windows you also need the Build Tools for Visual Studio with "Desktop development with C++". Then run this in the folder of this project:
+
+```sh
+cargo run --profile desktop -p rpfapp
+```
+
+The program is then in `target/desktop`. You can give it the game folder and a path to open right away: `rpf9-browser "C:/games/Notagame" levels.rpf/levels`.
+
+The window is drawn by [GPUI](https://gpui.rs), the library of the Zed editor, with parts of [GPUI Kit](https://github.com/longbridge/gpui-kit). Both have the Apache 2.0 license. The 3D view is our own, and uses DirectX 12 or Vulkan.
+
 ## How it is built
 
 * `crates/rpfcore` reads the files of the game: archives, textures, models, sounds, videos and data. It knows nothing about browsers, so other programs can use it too.
+* `crates/rpfgame` opens a whole game folder from disk, and can list, search and extract it with all processor threads. Only the desktop app uses it.
+* `crates/rpfapp` is the desktop app. It is still being made, see [The desktop app](#the-desktop-app).
+* `shared` has the name lists and the explanations of file types, which the website and the desktop app both use.
 * `crates/rpfweb` is a thin layer around it for the web page. It gives the page a small set of functions: load keys, open an archive, list its files, read a file, decode a texture, turn data into XML or JSON, and load name lists.
 * `crates/rpfcs` turns script programs into C#. It uses the decompiler of [OpenRage](https://github.com/ragetools/openrage), and makes its text shorter and easier to read. In the page it runs in its own background thread.
 * `crates/rpfscript` lists the instructions of a script, and searches in them. It comes from vicerpf.
