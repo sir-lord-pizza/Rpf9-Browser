@@ -1,4 +1,4 @@
-name: Deploy to GitHub Pages
+name: Deploy the website and the desktop app
 
 on:
   push:
@@ -44,3 +44,53 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+  desktop:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            built: rpf9-browser.exe
+            file: rpf9-browser-windows-x64.exe
+          # an older Ubuntu, because the app only runs on a system that is as new as this one
+          - os: ubuntu-22.04
+            built: rpf9-browser
+            file: rpf9-browser-linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev
+      - run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --profile desktop -p rpfgame -p rpfapp --lib
+      - run: cargo build --locked --profile desktop -p rpfapp
+        env:
+          APP_VERSION: 0.0.${{ github.run_number }}
+      - run: mv target/desktop/${{ matrix.built }} ${{ matrix.file }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+  release:
+    # only when the website has the same version
+    needs: [deploy, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # the app reads these lines, see crates/rpfapp/src/update.rs
+      - run: |
+          before=$(git describe --tags --abbrev=0 --match 'v0.0.*' 2>/dev/null || true)
+          git log --no-merges --format="* %s ([%h]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/%H))" "${before:+$before..}HEAD" > changes.md
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - run: gh release create "v0.0.$NUMBER" files/* --target "$GITHUB_SHA" --title "Version 0.0.$NUMBER" --notes-file changes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.run_number }}
