@@ -65,6 +65,8 @@
       '&': { height: '100%', backgroundColor: 'var(--bg-1)', color: 'var(--fg)', fontSize: '12.5px' },
       '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.55' },
       '.cm-gutters': { backgroundColor: 'var(--bg-1)', color: 'var(--fg-3)', border: 'none', borderRight: '1px solid var(--line)' },
+      // room for 5 digits, so that the text starts at the same place in most files
+      '.cm-lineNumbers .cm-gutterElement': { minWidth: 'calc(5ch + 8px)' },
       '.cm-activeLine': { backgroundColor: 'rgba(255,255,255,0.03)' },
       '.cm-activeLineGutter': { backgroundColor: 'rgba(255,255,255,0.03)', color: 'var(--fg-1)' },
       '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'rgba(255,95,162,0.28) !important' },

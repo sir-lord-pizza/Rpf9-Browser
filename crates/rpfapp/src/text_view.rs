@@ -9,6 +9,16 @@ use std::sync::Arc;
 
 /// A smaller step than this is reading on, and not going to another place.
 const FAR: u32 = 10;
+/// The editor keeps room for 3 digits.
+const EDITOR_DIGITS: usize = 3;
+/// Most files have fewer lines, so their text starts at the same place.
+const DIGITS: usize = 5;
+const SIZE: Pixels = px(12.5);
+
+/// How many digits are missing before the line numbers of a text.
+fn missing_digits(lines: usize) -> usize {
+    DIGITS.saturating_sub((lines.max(1).ilog10() as usize + 1).max(EDITOR_DIGITS))
+}
 
 /// A text that can be read, searched and copied.
 pub struct TextView {
@@ -88,7 +98,10 @@ impl TextView {
 }
 
 impl Render for TextView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let fonts = window.text_system();
+        let digit = fonts.advance(fonts.resolve_font(&font(MONO)), SIZE, '0').map_or(px(0.), |a| a.width);
+        let gap = digit * missing_digits(self.text.lines) as f32;
         let key = |text: &'static str| div().px(px(5.)).rounded(px(4.)).border_1().border_color(rgb(LINE_2)).bg(rgb(BG_2)).text_color(rgb(FG_1)).font_family(MONO).text_size(px(11.)).child(text);
         let main = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
         let back = btn("text-back", "").icon("chevron").turned(0.5).small().off(self.place == 0).tip("Back to where the cursor was").on_click(cx.listener(|this, _, window, cx| this.travel(-1, window, cx)));
@@ -111,7 +124,7 @@ impl Render for TextView {
                         cx.notify();
                     }))),
             )
-            .child(div().flex_1().min_h_0().w_full().child(Editor::new(&self.editor).readonly(true).bordered(false).appearance(false).h(relative(1.)).font_family(MONO).text_size(px(12.5)).line_height(px(19.4))))
+            .child(div().flex_1().min_h_0().w_full().pl(gap).child(Editor::new(&self.editor).readonly(true).bordered(false).appearance(false).h(relative(1.)).font_family(MONO).text_size(SIZE).line_height(px(19.4))))
     }
 }
 
@@ -155,6 +168,11 @@ mod tests {
     use super::*;
     // GPUI has one of its own
     use core::prelude::v1::test;
+
+    #[test]
+    fn most_texts_start_at_the_same_place() {
+        assert_eq!([1, 954, 1294, 99_999, 233_408].map(missing_digits), [2, 2, 1, 0, 0]);
+    }
 
     #[test]
     fn a_short_row_of_bytes_keeps_its_place() {
