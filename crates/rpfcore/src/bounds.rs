@@ -11,7 +11,7 @@ use crate::model::{pack_glb, R};
 
 pub const COMPOSITE: u8 = 6;
 pub const MESH: u8 = 5;
-const NOTE: &str = "Each color is one kind of material, such as stone or wood. The game does not show these shapes, so the colors are made by this page.";
+const NOTE: &str = "Each color is one kind of material, such as stone or wood. The game does not show these shapes, so the colors are made up.";
 const SIDES: usize = 12;
 const RINGS: usize = 3;
 

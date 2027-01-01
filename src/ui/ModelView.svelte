@@ -21,6 +21,7 @@
   let glb: ArrayBuffer | null = null;
   let note = $state('');
   let info = $state({ meshes: 0, lines: 0, triangles: 0, materials: 0, textured: 0, size: 0, dims: '' });
+  let legend = $state.raw<{ id: string; color: string; triangles: number }[]>([]);
   let cleanup: (() => void) | null = null;
   let gone = false;
   let api = $state.raw<{ setWireframe(on: boolean): void; setGrid(on: boolean): void; setAxes(on: boolean): void; setTextures(on: boolean): void; fit(): void } | null>(null);
@@ -59,6 +60,7 @@
       let lines = 0;
       const lineMats = new Set<InstanceType<typeof THREE.Material>>();
       const mats = new Set<InstanceType<typeof THREE.Material>>();
+      const kinds = new Map<string, { id: string; color: string; triangles: number }>();
       model.traverse((o) => {
         const line = o as InstanceType<typeof THREE.LineSegments>;
         if (line.isLineSegments) {
@@ -70,12 +72,20 @@
         if (!mesh.isMesh) return;
         meshes++;
         const g = mesh.geometry;
-        triangles += (g.index ? g.index.count : g.attributes.position.count) / 3;
+        const own = (g.index ? g.index.count : g.attributes.position.count) / 3;
+        triangles += own;
         for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
           m.side = THREE.DoubleSide;
           mats.add(m);
+          // only collision shapes have materials with such a name
+          const id = /^material_([0-9a-f]{4})$/.exec(m.name)?.[1].toUpperCase();
+          if (!id) continue;
+          const kind = kinds.get(id) ?? { id, color: `#${(m as InstanceType<typeof THREE.MeshStandardMaterial>).color.getHexString()}`, triangles: 0 };
+          kind.triangles += own;
+          kinds.set(id, kind);
         }
       });
+      legend = [...kinds.values()].sort((a, b) => b.triangles - a.triangles);
       const textured = [...mats].filter((m) => (m as InstanceType<typeof THREE.MeshStandardMaterial>).map).length;
 
       const box = new THREE.Box3().setFromObject(model);
@@ -277,6 +287,13 @@
       <div class="msg muted"><Icon name="spinner" size={20} />Building the 3D model</div>
     {:else if error}
       <div class="msg"><Icon name="alert" size={22} /><p>This model could not be shown: {error}</p></div>
+    {:else if legend.length}
+      <div class="legend" title="Each color is one material, such as stone or wood. The game has names for its materials, but it is not known which number belongs to which name.">
+        <b>Materials</b>
+        {#each legend as m (m.id)}
+          <div><i style="background:{m.color}"></i><span class="mono">0x{m.id}</span><span class="muted">{count(m.triangles)} {m.triangles === 1 ? 'triangle' : 'triangles'}</span></div>
+        {/each}
+      </div>
     {/if}
   </div>
   {#if !loading && !error}
@@ -332,6 +349,29 @@
   .stage :global(canvas) {
     display: block;
     outline: none;
+  }
+  .legend {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    max-height: calc(100% - 20px);
+    overflow: auto;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: rgba(19, 17, 26, 0.85);
+    font-size: 11.5px;
+  }
+  .legend div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .legend i {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
   }
   .msg {
     position: absolute;

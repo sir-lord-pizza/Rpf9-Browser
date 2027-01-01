@@ -12,6 +12,7 @@ pub struct Loaded {
     renderer: Renderer,
     camera: Camera,
     facts: String,
+    legend: Vec<(u16, u32, usize)>,
     note: String,
     glb: Arc<Vec<u8>>,
 }
@@ -29,7 +30,7 @@ impl Loaded {
         if let Some((found, all)) = missing.filter(|m| m.1 > 0) {
             facts.push(format!("{found} of {all} textures"));
         }
-        Ok(Loaded { renderer: Renderer::new(Gpu::get()?, &scene), camera: Camera::new(&scene), facts: facts.join("  ·  "), note: scene.note, glb: Arc::new(glb) })
+        Ok(Loaded { renderer: Renderer::new(Gpu::get()?, &scene), camera: Camera::new(&scene), legend: scene.legend(), facts: facts.join("  ·  "), note: scene.note, glb: Arc::new(glb) })
     }
 }
 
@@ -47,6 +48,8 @@ pub struct ModelView {
     is_drawing: bool,
     is_old: bool,
     facts: SharedString,
+    /// The number, the color and the triangles of each material of a collision shape.
+    legend: Vec<(u16, u32, usize)>,
     note: SharedString,
     error: Option<SharedString>,
     glb: Arc<Vec<u8>>,
@@ -67,6 +70,7 @@ impl ModelView {
             is_drawing: false,
             is_old: false,
             facts: loaded.facts.into(),
+            legend: loaded.legend,
             note: loaded.note.into(),
             error: None,
             glb: loaded.glb,
@@ -124,6 +128,34 @@ impl ModelView {
         }))
     }
 
+    fn legend(&self) -> Option<Stateful<Div>> {
+        let line = |(id, color, count): &(u16, u32, usize)| {
+            let unit = if *count == 1 { "triangle" } else { "triangles" };
+            row().gap(px(8.)).child(div().flex_none().size(px(12.)).rounded(px(3.)).bg(rgb(*color))).child(div().font_family(MONO).child(format!("0x{id:04X}"))).child(muted(format!("{} {unit}", ui::count(*count))))
+        };
+        (!self.legend.is_empty()).then(|| {
+            column()
+                .id("legend")
+                .absolute()
+                .top(px(10.))
+                .left(px(10.))
+                .max_h(relative(0.9))
+                .overflow_y_scroll()
+                .occlude()
+                .gap(px(2.))
+                .px(px(10.))
+                .py(px(8.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(rgb(LINE))
+                .bg(rgba(0x13111ad9))
+                .text_size(px(11.5))
+                .tooltip(tip("Each color is one material, such as stone or wood. The game has names for its materials, but it is not known which number belongs to which name."))
+                .child(div().font_weight(FontWeight::BOLD).child("Materials"))
+                .children(self.legend.iter().map(line))
+        })
+    }
+
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(old) = self.image.take() {
             cx.drop_image(old, Some(window));
@@ -157,6 +189,7 @@ impl Render for ModelView {
             .child(measure)
             .children(self.image.clone().map(|i| img(i).absolute().size_full().object_fit(ObjectFit::Fill)))
             .children(self.error.clone().map(|e| message(e)))
+            .children(self.legend())
             .on_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| this.held = Some(e.position)))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
                 let (Some(from), Some(button)) = (this.held, e.pressed_button) else {
@@ -196,7 +229,7 @@ impl Render for ModelView {
                     .py(px(4.))
                     .flex_wrap()
                     .justify_between()
-                    .child(if self.note.is_empty() { self.facts.clone() } else { format!("{}  ·  {}", self.facts, self.note).into() })
+                    .child(div().max_w_full().child(if self.note.is_empty() { self.facts.clone() } else { format!("{}  ·  {}", self.facts, self.note).into() }))
                     .child("Drag to turn, right drag to move, scroll to zoom, hold Ctrl to zoom slowly"),
             )
     }

@@ -36,6 +36,8 @@ pub struct Mesh {
     pub is_unlit: bool,
     /// The middle, to draw what is far away first.
     pub middle: Vec3,
+    /// The number of the material, which only collision shapes have.
+    pub material: Option<u16>,
 }
 
 pub struct Image {
@@ -72,6 +74,21 @@ impl Scene {
         self.meshes.iter().filter(|m| m.shape == shape).map(|m| m.indices.len() / per).sum()
     }
 
+    /// The number, the color and the triangles of each material, with the most used one first.
+    pub fn legend(&self) -> Vec<(u16, u32, usize)> {
+        let mut out: Vec<(u16, u32, usize)> = Vec::new();
+        for m in &self.meshes {
+            let Some(id) = m.material else { continue };
+            let count = m.indices.len() / 3;
+            match out.iter_mut().find(|k| k.0 == id) {
+                Some(kind) => kind.2 += count,
+                None => out.push((id, screen_color(m.color), count)),
+            }
+        }
+        out.sort_by_key(|k| (std::cmp::Reverse(k.2), k.0));
+        out
+    }
+
     pub fn read(glb: &[u8]) -> Result<Scene> {
         let (doc, buffers, images) = gltf::import_slice(glb).context("reading the model")?;
         let note = doc.as_json().asset.extras.as_ref().and_then(|x| serde_json::from_str::<serde_json::Value>(x.get()).ok()).and_then(|x| Some(x.get("note")?.as_str()?.to_owned()));
@@ -105,6 +122,14 @@ impl Scene {
         (self.low, self.high) = (self.low.min(low), self.high.max(high));
         self.meshes.push(mesh);
     }
+}
+
+/// From the numbers for light in a model to the ones of a screen.
+fn screen_color(color: [f32; 4]) -> u32 {
+    color[..3].iter().fold(0, |all, c| {
+        let c = if *c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+        all << 8 | (c.clamp(0.0, 1.0) * 255.0).round() as u32
+    })
 }
 
 fn rgba(data: gltf::image::Data) -> Result<Image> {
@@ -173,6 +198,7 @@ fn read_part(p: &gltf::Primitive, buffers: &[gltf::buffer::Data], at: Mat4) -> O
         is_glass: m.alpha_mode() == AlphaMode::Blend,
         is_unlit: m.unlit() || shape != Shape::Triangles,
         middle: Vec3::ZERO,
+        material: m.name().and_then(|n| n.strip_prefix("material_")).filter(|n| n.len() == 4).and_then(|n| u16::from_str_radix(n, 16).ok()),
     })
 }
 
@@ -208,6 +234,14 @@ mod tests {
     fn a_flat_triangle_looks_up() {
         let up = smooth(&[Vec3::ZERO, Vec3::Z, Vec3::X], &[0, 1, 2]);
         assert!(up.iter().all(|n| n.abs_diff_eq(Vec3::Y, 1e-6)));
+    }
+
+    #[test]
+    fn a_legend_has_each_material_one_time() {
+        let mesh = |material, color, triangles: usize| Mesh { shape: Shape::Triangles, vertices: Vec::new(), indices: vec![0; triangles * 3], color, image: None, cutoff: 0.0, is_glass: false, is_unlit: false, middle: Vec3::ZERO, material };
+        let (red, grey) = ([1.0, 0.0, 0.0, 1.0], [0.2158605, 0.2158605, 0.2158605, 1.0]);
+        let scene = Scene { meshes: vec![mesh(Some(1), red, 2), mesh(Some(0x74CE), grey, 4), mesh(Some(1), red, 1), mesh(None, red, 9)], images: Vec::new(), low: Vec3::ZERO, high: Vec3::ONE, note: String::new() };
+        assert_eq!(scene.legend(), [(0x74CE, 0x808080, 4), (1, 0xff0000, 3)]);
     }
 
     #[test]

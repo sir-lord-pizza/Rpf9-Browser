@@ -323,7 +323,7 @@ fn grid(scene: &Scene) -> Mesh {
 
 fn lines(vertices: Vec<Vertex>, middle: Vec3) -> Mesh {
     let indices = (0..vertices.len() as u32).collect();
-    Mesh { shape: Shape::Lines, vertices, indices, color: [1.0; 4], image: None, cutoff: 0.0, is_glass: false, is_unlit: true, middle }
+    Mesh { shape: Shape::Lines, vertices, indices, color: [1.0; 4], image: None, cutoff: 0.0, is_glass: false, is_unlit: true, middle, material: None }
 }
 
 /// The axes of the game, where Z is up: red is X, green is Y and blue is Z. The dark half is the negative direction.
@@ -443,7 +443,7 @@ mod tests {
     fn a_triangle_is_in_the_middle_of_the_picture() {
         let Ok(gpu) = Gpu::get() else { return };
         let corner = |x: f32, y: f32| Vertex { position: [x, y, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0; 2], color: [1.0; 4] };
-        let mesh = Mesh { shape: Shape::Triangles, vertices: vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(0.0, 1.0)], indices: vec![0, 1, 2], color: [1.0, 0.0, 0.0, 1.0], image: None, cutoff: 0.0, is_glass: false, is_unlit: true, middle: Vec3::ZERO };
+        let mesh = Mesh { shape: Shape::Triangles, vertices: vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(0.0, 1.0)], indices: vec![0, 1, 2], color: [1.0, 0.0, 0.0, 1.0], image: None, cutoff: 0.0, is_glass: false, is_unlit: true, middle: Vec3::ZERO, material: None };
         let scene = Scene { meshes: vec![mesh], images: Vec::new(), low: Vec3::new(-1.0, -1.0, 0.0), high: Vec3::new(1.0, 1.0, 0.0), note: String::new() };
         let mut renderer = Renderer::new(gpu, &scene);
         let looks = Looks { textures: true, wireframe: false, grid: false, axes: false };
