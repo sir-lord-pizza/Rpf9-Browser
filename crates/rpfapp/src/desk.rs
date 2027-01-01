@@ -3,6 +3,7 @@ use crate::ask::{Ask, Spot};
 use crate::dialogs::{Dialog, ExtractChoice, ModelChoice};
 use crate::files::{FileList, kind_icon};
 use crate::finder::Finder;
+use crate::gfx_view::{Close, GfxView};
 use crate::preview::{Preview, ScriptSets};
 use crate::settings::Settings;
 use crate::ui::{self, *};
@@ -23,6 +24,8 @@ actions!(desk, [GoTo, SearchAll, Escape, Back, Forward, OpenFiles, OpenFolder, A
 
 /// How often the app looks for a new version.
 const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// So many menus stay as they were, for when they open again.
+const MOST_MENUS: usize = 8;
 const TREE_ROW: f32 = 26.;
 /// The height of the bar at the top.
 pub const BAR: f32 = 52.;
@@ -76,11 +79,13 @@ struct Line {
 }
 
 /// What was open at some moment, for the way back.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 struct Visit {
     place: Option<Place>,
     path: Option<String>,
     is_searching: bool,
+    /// The menu that was open over the rest.
+    menu: Option<String>,
 }
 
 pub struct Desk {
@@ -98,6 +103,9 @@ pub struct Desk {
     finder: Entity<Finder>,
     preview: Entity<Preview>,
     is_searching: bool,
+    /// The menus that were opened, by their path.
+    menus: Vec<(String, Entity<GfxView>)>,
+    menu: Option<String>,
     pub dialog: Option<Dialog>,
     pub names: NameState,
     pub job: Option<Job>,
@@ -150,12 +158,14 @@ impl Desk {
             unfolded: HashSet::new(),
             tree_scroll: UniformListScrollHandle::new(),
             place: None,
-            visits: vec![Visit { place: None, path: None, is_searching: false }],
+            visits: vec![Visit::default()],
             visit: 0,
             files,
             finder,
             preview,
             is_searching: false,
+            menus: Vec::new(),
+            menu: None,
             dialog: None,
             names: NameState::Waiting,
             job: None,
@@ -196,6 +206,7 @@ impl Desk {
             Ask::Go(place) => self.go(place.clone(), window, cx),
             Ask::Show(path, item, spot) => self.show(path.clone(), item.clone(), spot.clone(), window, cx),
             Ask::Browse(path, item, spot) => self.browse(path.clone(), item.clone(), spot.clone(), window, cx),
+            Ask::Menu(path, item) => self.open_menu(path.clone(), item, window, cx),
             Ask::Unselect => self.unselect(window, cx),
             Ask::Extract(target) => self.dialog = Some(Dialog::Extract(target.clone())),
             Ask::SearchHere => {
@@ -301,9 +312,12 @@ impl Desk {
         self.roots.retain(|r| r.name != name);
         self.kids.retain(|p, _| !is_in(p));
         self.unfolded.retain(|p| !is_in(p));
-        self.visits = vec![Visit { place: None, path: None, is_searching: false }];
+        self.visits = vec![Visit::default()];
         self.visit = 0;
         self.finder.update(cx, |f, cx| f.clear(cx));
+        let (gone, left) = std::mem::take(&mut self.menus).into_iter().partition(|m| m.0.split('/').next() == Some(&name));
+        self.menus = left;
+        gone.iter().for_each(|m: &(String, Entity<GfxView>)| m.1.update(cx, |v, cx| v.close(window, cx)));
         if self.preview.read(cx).path().is_some_and(|p| p.split('/').next() == Some(&name)) {
             self.preview.update(cx, |p, cx| p.close(window, cx));
         }
@@ -461,6 +475,52 @@ impl Desk {
         .detach();
     }
 
+    fn open_menu(&mut self, path: String, item: &Item, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(file) = item.file.clone() else { return };
+        // the one that was open last goes to the end
+        match self.menus.iter().position(|m| m.0 == path) {
+            Some(i) => {
+                let known = self.menus.remove(i);
+                self.menus.push(known);
+            }
+            None => {
+                let view = cx.new(|cx| GfxView::new(self.game.clone(), file, item.name.clone(), path.clone(), window, cx));
+                cx.subscribe_in(&view, window, |this, _, _: &Close, window, cx| this.close_menu(window, cx)).detach();
+                self.menus.push((path.clone(), view));
+                if self.menus.len() > MOST_MENUS {
+                    self.menus.remove(0).1.update(cx, |v, cx| v.close(window, cx));
+                }
+            }
+        }
+        self.set_menu(Some(path), window, cx);
+        self.note(cx);
+    }
+
+    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_menu(None, window, cx);
+        self.note(cx);
+    }
+
+    fn set_menu(&mut self, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(old) = self.open_one() {
+            old.update(cx, |v, cx| v.hide(cx));
+        }
+        self.menu = path;
+        match self.open_one() {
+            Some(new) => new.update(cx, |v, cx| v.take_focus(window, cx)),
+            None => {
+                self.menu = None;
+                self.files.read(cx).focus_handle(cx).focus(window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The menu that is over the rest now.
+    fn open_one(&self) -> Option<Entity<GfxView>> {
+        self.menus.iter().find(|m| Some(&m.0) == self.menu.as_ref()).map(|m| m.1.clone())
+    }
+
     fn unselect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.preview.update(cx, |p, cx| p.close(window, cx));
         self.files.update(cx, |f, cx| f.select(None, cx));
@@ -503,7 +563,13 @@ impl Desk {
                         let name = item.as_ref().map(|i| i.name.clone());
                         this.files.update(cx, |f, cx| f.show(Some(place), name, window, cx));
                         match item {
-                            Some(item) => this.show(format!("{at}/{}", item.name), item, None, window, cx),
+                            Some(item) => {
+                                let path = format!("{at}/{}", item.name);
+                                this.show(path.clone(), item.clone(), None, window, cx);
+                                if item.is_menu() {
+                                    this.open_menu(path, &item, window, cx);
+                                }
+                            }
                             None => this.note(cx),
                         }
                     }
@@ -518,7 +584,7 @@ impl Desk {
 
     /// Remembers this moment for the way back.
     fn note(&mut self, cx: &mut Context<Self>) {
-        let now = Visit { place: self.place.clone(), path: self.preview.read(cx).path().map(str::to_owned), is_searching: self.is_searching };
+        let now = Visit { place: self.place.clone(), path: self.preview.read(cx).path().map(str::to_owned), is_searching: self.is_searching, menu: self.menu.clone() };
         if self.visits[self.visit] != now {
             self.visits.truncate(self.visit + 1);
             self.visits.push(now);
@@ -532,7 +598,10 @@ impl Desk {
             self.set_full(false, window, cx);
         }
         self.visit = at;
-        let Visit { place, path, is_searching } = self.visits[at].clone();
+        let Visit { place, path, is_searching, menu } = self.visits[at].clone();
+        if menu != self.menu {
+            self.set_menu(menu, window, cx);
+        }
         self.is_searching = is_searching;
         let Some(place) = place else { return cx.notify() };
         self.place = Some(place.clone());
@@ -649,7 +718,7 @@ impl Desk {
     fn video_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keys = &e.keystroke;
         let Some(video) = self.preview.read(cx).video() else { return };
-        if self.dialog.is_some() || keys.modifiers.control || keys.modifiers.alt || keys.modifiers.platform || window.context_stack().iter().any(|c| c.contains("Input")) {
+        if self.dialog.is_some() || self.menu.is_some() || keys.modifiers.control || keys.modifiers.alt || keys.modifiers.platform || window.context_stack().iter().any(|c| c.contains("Input")) {
             return;
         }
         if keys.key == "f" {
@@ -668,6 +737,8 @@ impl Desk {
         }
         if self.dialog.is_some() {
             self.close_dialog(window, cx);
+        } else if let Some(menu) = self.open_one() {
+            menu.update(cx, |m, cx| m.escape(window, cx));
         } else if self.preview.read(cx).is_open() {
             self.unselect(window, cx);
         }
@@ -887,6 +958,10 @@ impl Render for Desk {
                 .children(is_open.then(|| resizable_panel().size(px(570.)).size_range(px(380.)..Pixels::MAX).child(self.preview.clone())))
                 .into_any_element()
         };
+        let menu = self.open_one().map(|menu| {
+            // the bar at the top stays free, because it has the buttons of the window
+            div().id("menu-scrim").absolute().top(px(BAR)).left_0().right_0().bottom_0().occlude().p(px(20.)).bg(rgba(0x06040ab3)).child(menu)
+        });
         let dialog = self.dialog.take();
         let over = dialog.as_ref().map(|d| self.draw_dialog(d, cx));
         self.dialog = dialog;
@@ -899,13 +974,16 @@ impl Render for Desk {
             .text_size(px(13.))
             .line_height(px(19.))
             .on_action(cx.listener(|this, _: &GoTo, window, cx| {
-                if !this.roots.is_empty() {
+                if !this.roots.is_empty() && this.menu.is_none() {
                     this.ask(Dialog::GoTo, window, cx);
                 }
             }))
             .capture_key_down(cx.listener(|this, e, window, cx| this.video_key(e, window, cx)))
             .on_action(cx.listener(|this, _: &FullVideo, window, cx| this.set_full(!this.is_full, window, cx)))
-            .on_action(cx.listener(|this, _: &SearchAll, window, cx| this.set_searching(true, window, cx)))
+            .on_action(cx.listener(|this, _: &SearchAll, window, cx| match this.open_one() {
+                Some(menu) => menu.update(cx, |m, cx| m.start_search(window, cx)),
+                None => this.set_searching(true, window, cx),
+            }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.escape(window, cx)))
             .on_action(cx.listener(|this, _: &OpenFiles, window, cx| this.ask_open(false, window, cx)))
             .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.ask_open(true, window, cx)))
@@ -920,6 +998,7 @@ impl Render for Desk {
             .children(video.is_none().then(|| self.header(width, cx)))
             .child(div().flex_1().min_h_0().w_full().child(body))
             .children(video.is_none().then(|| self.footer(cx)))
+            .children(menu)
             .children(over)
     }
 }

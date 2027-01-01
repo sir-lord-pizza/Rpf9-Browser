@@ -10,6 +10,7 @@ use std::sync::Arc;
 const CSHARP: &str = " abstract as async await base break case catch checked class const continue default delegate do else enum event explicit extern finally fixed for foreach goto if implicit in init interface internal is lock namespace new operator out override params private protected public readonly record ref required return sealed sizeof stackalloc static struct switch this throw try typeof unchecked unsafe using virtual void volatile while add alias ascending descending dynamic from get global group into join let orderby partial remove select set value var yield ";
 const CSHARP_TYPES: &str = " Action Boolean Byte Char DateTime DateTimeOffset Decimal Double Func Guid Int16 Int32 Int64 Object SByte Single String Task TimeSpan UInt16 UInt32 UInt64 bool byte char decimal double short int long object sbyte float string ushort uint ulong ";
 const SCRIPT: &str = " break case catch class const continue debugger default delete do else export extends finally for from function if import in instanceof interface let new of return static super switch this throw try type typeof var void while with yield async await ";
+const FLASH: &str = " break case catch class const continue default delete do each else extends final finally for function get if implements import in instanceof interface internal namespace new override package private protected public return set static super switch this throw try typeof use var void while with ";
 const LUA: &str = " and break do else elseif end for function goto if in local not or repeat return then until while ";
 const SQL: &str = " select from where insert update delete create table into values and or not join on as order by group having limit drop alter index primary key set distinct union ";
 const SHELL: &str = " if then do else elif while until for in esac fi done case break continue export function return set ";
@@ -22,6 +23,7 @@ pub enum Lang {
     Json,
     CSharp,
     Script,
+    Flash,
     Css,
     Lua,
     Ini,
@@ -88,6 +90,7 @@ impl Lang {
             Lang::Json => "JSON",
             Lang::CSharp => "C#",
             Lang::Script => "JavaScript",
+            Lang::Flash => "ActionScript",
             Lang::Css => "CSS",
             Lang::Lua => "Lua",
             Lang::Ini => "INI",
@@ -103,6 +106,7 @@ impl Lang {
         match self {
             Lang::CSharp => (CSHARP, &["//"], block),
             Lang::Script => (SCRIPT, &["//"], block),
+            Lang::Flash => (FLASH, &["//"], block),
             Lang::Css => ("", &[], block),
             Lang::Lua => (LUA, &["--"], Some(("--[[", "]]"))),
             Lang::Sql => (SQL, &["--"], block),

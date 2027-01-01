@@ -1,9 +1,7 @@
 use crate::ui::{self, *};
 use gpui::{prelude::*, *};
 use gpui_component::Sizable;
-use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::notification::Notification;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::WindowExt;
@@ -319,16 +317,11 @@ impl TextureView {
 
     fn choose(&self, id: &'static str, now: String, labels: Vec<String>, at: u32, cx: &mut Context<Self>, set: fn(&mut Self, u32)) -> impl IntoElement + use<> {
         let view = cx.entity();
-        Button::new(id).small().outline().label(now).dropdown_caret(true).dropdown_menu(move |menu, _, _| {
-            labels.iter().enumerate().fold(menu.scrollable(true).max_h(px(320.)), |menu, (i, label)| {
-                let view = view.clone();
-                menu.item(PopupMenuItem::new(label.clone()).checked(i as u32 == at).on_click(move |_, window, cx| {
-                    view.update(cx, |this, cx| {
-                        set(this, i as u32);
-                        this.zoom = 0.;
-                        this.read(window, cx);
-                    })
-                }))
+        ui::choose(id, now, labels, Some(at as usize), move |to, window, cx| {
+            view.update(cx, |this, cx| {
+                set(this, to as u32);
+                this.zoom = 0.;
+                this.read(window, cx);
             })
         })
     }

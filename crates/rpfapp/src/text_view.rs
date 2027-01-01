@@ -282,7 +282,6 @@ impl Render for TextView {
         let fonts = window.text_system();
         let digit = fonts.advance(fonts.resolve_font(&font(MONO)), SIZE, '0').map_or(px(0.), |a| a.width);
         let gap = digit * missing_digits(self.text.lines) as f32;
-        let main = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
         let back = btn("text-back", "").icon("chevron").turned(0.5).small().off(self.place == 0).tip("Back to where the cursor was").on_click(cx.listener(|this, _, window, cx| this.travel(-1, window, cx)));
         let forward = btn("text-forward", "").icon("chevron").small().off(self.place + 1 >= self.places.len()).tip("Forward again").on_click(cx.listener(|this, _, window, cx| this.travel(1, window, cx)));
         column()
@@ -292,11 +291,11 @@ impl Render for TextView {
                     .child(badge(self.text.lang.name(), ACCENT_2))
                     .child(back)
                     .child(forward)
-                    .child(row().gap(px(4.)).text_color(rgb(FG_2)).child("Press").child(key(main)).child("+").child(key("F")).child("in the text to search it"))
+                    .child(row().gap(px(4.)).text_color(rgb(FG_2)).child("Press").child(key(CTRL)).child("+").child(key("F")).child("in the text to search it"))
                     .child(grow())
                     .child(muted(format!("{} lines", ui::count(self.text.lines))))
                     .children(self.around.is_some().then(|| {
-                        let hint = format!("Hold {main} and click a function or a value to go to where it comes from, or press F12 on it");
+                        let hint = format!("Hold {CTRL} and click a function or a value to go to where it comes from, or press F12 on it");
                         check("links", "Links", self.has_links.get()).tooltip(tip(hint)).on_click(cx.listener(|this, _, _, cx| {
                             let is_on = !this.has_links.get();
                             this.has_links.set(is_on);

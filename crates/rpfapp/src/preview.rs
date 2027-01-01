@@ -67,6 +67,7 @@ enum Ready {
     Textures(Source, Vec<rpfgame::TextureInfo>),
     Sounds(Vec<sound_view::Line>),
     Video(video_view::Loaded),
+    Menu,
     /// Something that this app can not show, with the end of its name.
     Other(Arc<Vec<u8>>, &'static str),
 }
@@ -77,6 +78,8 @@ enum Body {
     Textures(Entity<TextureView>),
     Sounds(Entity<sound_view::SoundView>),
     Video(Entity<video_view::VideoView>),
+    /// It opens in a window of its own.
+    Menu,
     Other(Arc<Vec<u8>>, &'static str),
 }
 
@@ -176,6 +179,7 @@ fn read(game: &Game, file: &FileId, item: &Item) -> Result<Vec<(SharedString, Re
     let is_resource = item.entry.as_ref().is_some_and(|e| e.virt > 0);
     let one = |ready| Ok(vec![("Preview".into(), ready)]);
     match ext.as_str() {
+        _ if item.is_menu() => return one(Ready::Menu),
         _ if item.texture.is_some() => return one(Ready::Textures(Source::Game(Arc::new(Game::default()), file.clone()), game.textures(file)?)),
         "ztd" if is_resource => return one(Ready::Textures(Source::Game(Arc::new(Game::default()), file.clone()), game.textures(file)?)),
         e if MODELS.contains(&e) && is_resource => {
@@ -313,7 +317,7 @@ impl Preview {
             Body::Model(v) => v.update(cx, |v, cx| v.close(window, cx)),
             Body::Textures(v) => v.update(cx, |v, cx| v.close(window, cx)),
             Body::Video(v) => v.update(cx, |v, cx| v.close(window, cx)),
-            Body::Text(_) | Body::Sounds(_) | Body::Other(..) => {}
+            Body::Text(_) | Body::Sounds(_) | Body::Menu | Body::Other(..) => {}
         }
     }
 
@@ -393,6 +397,7 @@ impl Preview {
             }
             Ready::Sounds(list) => Body::Sounds(cx.new(|cx| sound_view::SoundView::new(game, file.clone(), name.to_owned(), list, window, cx))),
             Ready::Video(loaded) => Body::Video(cx.new(|cx| video_view::VideoView::new(loaded, (game, file.clone(), name.to_owned()), window, cx))),
+            Ready::Menu => Body::Menu,
             Ready::Other(data, ext) => Body::Other(data, ext),
         }
     }
@@ -696,6 +701,15 @@ impl Preview {
             (_, Some(Body::Textures(v))) => v.clone().into_any_element(),
             (_, Some(Body::Sounds(v))) => v.clone().into_any_element(),
             (_, Some(Body::Video(v))) => v.clone().into_any_element(),
+            (_, Some(Body::Menu)) => {
+                let (path, item) = (open.path.to_string(), open.item.clone());
+                message("")
+                    .child(icon("store", 28.).text_color(rgb(FG_3)))
+                    .child("This is a menu. Open it to see its scripts, pictures, clips, shapes and fonts.")
+                    .child(btn("open-menu", "Open the menu").icon("open").primary().on_click(cx.listener(move |_, _, _, cx| cx.emit(Ask::Menu(path.clone(), item.clone())))))
+                    .child(muted("You can also double click it in the list."))
+                    .into_any_element()
+            }
             (_, Some(Body::Other(data, ext))) => {
                 let (data, name) = (data.clone(), format!("{}.{ext}", open.item.name));
                 message("").child(icon("file", 28.).text_color(rgb(FG_3))).child(format!("{}: {}", if *ext == "swf" { "Flash movie" } else { "Data" }, ui::bytes(data.len() as u64))).child(muted("This app cannot show this format yet. Save it and open it with a program that knows it.")).child(btn("save-other", format!("Save as .{ext}")).icon("download").primary().on_click(move |_, window, cx| {

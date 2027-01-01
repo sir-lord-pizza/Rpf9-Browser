@@ -15,6 +15,7 @@ name = "rpfapp"
 
 [dependencies]
 rpfgame = { path = "../rpfgame" }
+rpfgfx = { path = "../rpfgfx" }
 anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }
 dirs = "7"
@@ -36,6 +37,8 @@ serde_json = "1"
 sha2 = "0.10"
 ureq = "3"
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
+rayon = "1.12.0"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [build-dependencies]
 embed-resource = "3"

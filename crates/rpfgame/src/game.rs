@@ -103,6 +103,10 @@ impl Item {
         self.name.eq_ignore_ascii_case(name) || self.entry.as_ref().is_some_and(|e| hash() == Some(e.hash))
     }
 
+    pub fn is_menu(&self) -> bool {
+        self.kind == Kind::File && matches!(self.ext().as_str(), "gfx" | "swf")
+    }
+
     pub fn is_script(&self) -> bool {
         self.entry.as_ref().is_some_and(Entry::is_script)
     }

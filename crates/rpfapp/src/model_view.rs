@@ -236,7 +236,7 @@ impl Render for ModelView {
 }
 
 /// A browser counts one step of the wheel as 100 pixels, and Windows as 3 lines.
-fn wheel_steps(delta: &ScrollDelta) -> f32 {
+pub fn wheel_steps(delta: &ScrollDelta) -> f32 {
     match delta {
         ScrollDelta::Pixels(by) => f32::from(by.y) / 100.0,
         ScrollDelta::Lines(by) => by.y / 3.0,

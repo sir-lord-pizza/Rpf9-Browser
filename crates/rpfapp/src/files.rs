@@ -229,7 +229,13 @@ impl FileList {
     fn open(&mut self, at: usize, cx: &mut Context<Self>) {
         match self.items[at].place.clone() {
             Some(place) => cx.emit(Ask::Go(place)),
-            None => self.preview(at, cx),
+            None => {
+                self.preview(at, cx);
+                let item = self.items[at].clone();
+                if item.is_menu() {
+                    cx.emit(Ask::Menu(self.path_of(&item), item));
+                }
+            }
         }
     }
 

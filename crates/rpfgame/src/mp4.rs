@@ -198,18 +198,32 @@ fn nal_units(data: &[u8]) -> impl Iterator<Item = &[u8]> {
     (0..starts.len()).map(move |k| &data[starts[k].1..starts.get(k + 1).map_or(data.len(), |n| n.0)])
 }
 
-fn write(bytes: Vec<u8>, to: &Path, progress: &Progress) -> Result<()> {
+/// What goes into a file: pictures as the video decoder packs them, and their sound.
+struct Film {
+    frames: u32,
+    size: (u32, u32),
+    /// A picture takes `step` parts of a second, which has `scale` of them.
+    scale: u32,
+    step: u32,
+    sound: Option<Samples>,
+}
+
+fn write_video(bytes: Vec<u8>, to: &Path, progress: &Progress) -> Result<()> {
     let (mut video, info) = Video::open(bytes)?;
     let number = |key: &str| info[key].as_u64().unwrap_or(0) as u32;
-    let (frames, size) = (number("frames"), (number("width") & !1, number("height") & !1));
-    let (scale, step) = (number("fpsNum").max(1), number("fpsDen").max(1));
+    let track = info["audio"].as_array().and_then(|t| t.iter().position(|t| t["supported"] == true));
+    // a video with sound that can not be read is still worth saving
+    let sound = track.and_then(|t| video.audio_wav(t).ok()).and_then(|w| sound::wav(&w).ok()).filter(|s| s.data.iter().any(|x| *x != 0.0));
+    let film = Film { frames: number("frames"), size: (number("width") & !1, number("height") & !1), scale: number("fpsNum").max(1), step: number("fpsDen").max(1), sound };
+    write(film, move |n| video.frame_yuv(n, true), to, progress)
+}
+
+fn write(film: Film, mut picture: impl FnMut(usize) -> Result<Vec<u8>> + Send + 'static, to: &Path, progress: &Progress) -> Result<()> {
+    let Film { frames, size, scale, step, sound } = film;
     ensure!(frames > 0 && size.0 > 0 && size.1 > 0, "this video has no pictures");
     progress.total.store(frames as usize, Ordering::Relaxed);
     let rate = scale as f64 / step as f64;
-    let track = info["audio"].as_array().and_then(|t| t.iter().position(|t| t["supported"] == true));
-    // a video with sound that can not be read is still worth saving
-    let samples = track.and_then(|t| video.audio_wav(t).ok()).and_then(|w| sound::wav(&w).ok()).filter(|s| s.data.iter().any(|x| *x != 0.0));
-    let sound = samples.map(|s| sound_packets(&s).map(|(packets, setup)| (s, packets, setup))).transpose()?;
+    let sound = sound.map(|s| sound_packets(&s).map(|(packets, setup)| (s, packets, setup))).transpose()?;
 
     let bits = (size.0 as f64 * size.1 as f64 * rate * BITS).clamp(1e6, MOST_BITS);
     let config = EncoderConfig::new()
@@ -236,7 +250,7 @@ fn write(bytes: Vec<u8>, to: &Path, progress: &Progress) -> Result<()> {
     let piece = rate.ceil() as u32;
     // the next pictures are decoded while this one is encoded
     let (give, next) = std::sync::mpsc::sync_channel(AHEAD);
-    std::thread::spawn(move || (0..frames).all(|n| give.send(video.frame_yuv(n as usize, true)).is_ok()));
+    std::thread::spawn(move || (0..frames).all(|n| give.send(picture(n as usize)).is_ok()));
     for n in 0..frames {
         ensure!(!progress.is_stopped(), "stopped");
         let data = next.recv().context("the video decoder stopped")??;
@@ -287,14 +301,44 @@ fn write(bytes: Vec<u8>, to: &Path, progress: &Progress) -> Result<()> {
     Ok(())
 }
 
-/// Writes the whole video with its sound. A file that is not finished is taken away again.
-pub fn save(bytes: Vec<u8>, to: &Path, progress: &Progress) -> Result<()> {
+/// A file that is not finished is taken away again.
+fn whole(to: &Path, work: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
     let part = to.with_extension("mp4.part");
-    let result = write(bytes, &part, progress).and_then(|()| std::fs::rename(&part, to).with_context(|| format!("writing {}", to.display())));
+    let result = work(&part).and_then(|()| std::fs::rename(&part, to).with_context(|| format!("writing {}", to.display())));
     if result.is_err() {
         let _ = std::fs::remove_file(&part);
     }
     result
+}
+
+/// Writes the whole video with its sound.
+pub fn save(bytes: Vec<u8>, to: &Path, progress: &Progress) -> Result<()> {
+    whole(to, |part| write_video(bytes, part, progress))
+}
+
+/// Writes drawings as a video without sound. `draw` gives RGBA pixels. Both sides of `size` have to be even.
+pub fn save_drawings(frames: usize, rate: f64, size: (u32, u32), mut draw: impl FnMut(usize) -> Result<Vec<u8>> + Send + 'static, to: &Path, progress: &Progress) -> Result<()> {
+    let film = Film { frames: frames as u32, size, scale: (rate * 1000.).round().max(1.) as u32, step: 1000, sound: None };
+    whole(to, |part| write(film, move |n| Ok(planes(&draw(n)?, size)), part, progress))
+}
+
+/// RGBA as the planes that the encoder wants, with the numbers of standard television.
+fn planes(rgba: &[u8], (w, h): (u32, u32)) -> Vec<u8> {
+    let (width, height) = (w as usize, h as usize);
+    let mut out = [w, h, 0].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<u8>>();
+    out.reserve(width * height * 3 / 2);
+    let mix = |p: &[u8], k: [f32; 3], more: f32| (p[0] as f32 * k[0] + p[1] as f32 * k[1] + p[2] as f32 * k[2] + more).round() as u8;
+    out.extend(rgba.chunks_exact(4).map(|p| mix(p, [0.256788, 0.504129, 0.097906], 16.)));
+    for k in [[-0.148223, -0.290993, 0.439216], [0.439216, -0.367788, -0.071427]] {
+        for y in (0..height).step_by(2) {
+            for x in (0..width).step_by(2) {
+                let corner = |i: usize| (0..4).map(|c| rgba[((y + c / 2) * width + x + c % 2) * 4 + i] as f32).sum::<f32>() / 4.;
+                let [r, g, b] = [corner(0), corner(1), corner(2)];
+                out.push((r * k[0] + g * k[1] + b * k[2] + 128.).round() as u8);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -310,6 +354,18 @@ mod tests {
     #[test]
     fn a_box_knows_its_size() {
         assert_eq!(boxed(b"abcd", &[&[1], &[2, 3]]), [0, 0, 0, 11, b'a', b'b', b'c', b'd', 1, 2, 3]);
+    }
+
+    #[test]
+    fn drawings_become_a_video() {
+        let red = [255u8, 0, 0, 255].repeat(32 * 16);
+        let made = planes(&red, (32, 16));
+        assert_eq!((made.len(), made[12], made[12 + 512], made[12 + 640]), (12 + 512 * 3 / 2, 81, 90, 240));
+        let to = std::env::temp_dir().join(format!("drawings{}.mp4", std::process::id()));
+        save_drawings(5, 30., (32, 16), move |_| Ok(red.clone()), &to, &Progress::default()).unwrap();
+        let file = std::fs::read(&to).unwrap();
+        std::fs::remove_file(&to).unwrap();
+        assert!(file[4..].starts_with(b"ftyp") && file.windows(4).any(|w| w == b"avc1"));
     }
 
     #[test]

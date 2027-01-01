@@ -19,6 +19,8 @@ pub enum Ask {
     Show(String, Item, Option<Spot>),
     /// The same, but in the folder that it is in.
     Browse(String, Item, Option<Spot>),
+    /// A menu, in its own window over the rest.
+    Menu(String, Item),
     Unselect,
     Extract(Target),
     SearchHere,

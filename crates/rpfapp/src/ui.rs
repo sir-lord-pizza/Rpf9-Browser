@@ -224,6 +224,11 @@ pub fn pill(id: impl Into<ElementId>, label: impl Into<SharedString>, is_on: boo
         .child(label.into())
 }
 
+/// A small round link to something else.
+pub fn chip(id: impl Into<ElementId>, name: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
+    row().id(id).flex_none().max_w(px(320.)).gap(px(5.)).px(px(8.)).h(px(21.)).rounded(px(10.)).border_1().border_color(rgb(LINE_2)).bg(rgb(BG_2)).text_color(rgb(FG_1)).text_size(px(11.5)).cursor_pointer().hover(|d| d.border_color(faint(ACCENT, 0.35))).child(icon(name, 11.)).child(div().min_w_0().truncate().child(label.into()))
+}
+
 /// The square of a check box. `None` is for a part of a list.
 pub fn tick(is_on: Option<bool>) -> Div {
     let fill = is_on != Some(false);
@@ -294,6 +299,20 @@ pub fn waiting(text: impl Into<SharedString>) -> Div {
 /// The squares behind something that you can look through.
 pub fn checkers(size: f32, dark: u32, light: u32) -> Div {
     div().absolute().size_full().bg(rgb(dark)).child(div().absolute().size_full().bg(checkerboard(rgb(light), size)))
+}
+
+/// A button that opens a list to choose from.
+pub fn choose(id: &'static str, now: impl Into<SharedString>, labels: Vec<String>, at: Option<usize>, pick: impl Fn(usize, &mut Window, &mut App) + 'static) -> AnyElement {
+    use gpui_component::menu::{DropdownMenu, PopupMenuItem};
+    use gpui_component::{Sizable, button::Button};
+    let pick = std::rc::Rc::new(pick);
+    Button::new(id).small().outline().label(now).dropdown_caret(true).dropdown_menu(move |menu, _, _| {
+        labels.iter().enumerate().fold(menu.scrollable(true).max_h(px(320.)), |menu, (i, label)| {
+            let pick = pick.clone();
+            menu.item(PopupMenuItem::new(label.clone()).checked(Some(i) == at).on_click(move |_, window, cx| pick(i, window, cx)))
+        })
+    })
+    .into_any_element()
 }
 
 /// A picture for GPUI from BGRA pixels.
