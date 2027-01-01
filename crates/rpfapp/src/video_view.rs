@@ -39,6 +39,7 @@ pub struct Loaded {
     /// The kind of video, and what it holds.
     kind: String,
     facts: Vec<String>,
+    notes: Vec<String>,
 }
 
 impl Loaded {
@@ -46,19 +47,34 @@ impl Loaded {
     pub fn read(bytes: Vec<u8>) -> anyhow::Result<Loaded> {
         let (video, info) = Video::open(bytes)?;
         let number = |key: &str| info[key].as_f64().unwrap_or(0.0);
-        let sound = if info["audio"][0]["supported"] == true { video.audio_wav(0).and_then(|wav| sound::wav(&wav)).ok() } else { None };
+        let (tracks, mut notes) = (info["audio"].as_array().cloned().unwrap_or_default(), Vec::new());
+        let mut sound = match tracks.iter().position(|t| t["supported"] == true) {
+            Some(track) => video.audio_wav(track).and_then(|wav| sound::wav(&wav)).map_err(|why| notes.push(format!("The sound could not be decoded: {why:#}"))).ok(),
+            None => {
+                if !tracks.is_empty() {
+                    notes.push("The sound of this video uses a format that is not supported yet.".into());
+                }
+                None
+            }
+        };
+        let is_silent = sound.as_ref().is_some_and(|s| s.data.iter().all(|x| *x == 0.0));
+        if is_silent {
+            sound = None;
+            notes.push("The sound track of this video is silent. It is there, but it holds no sound.".into());
+        }
+        if number("keyframes") <= 1.0 && number("frames") > 300.0 {
+            notes.push("This video has no jump points, so jumping back means decoding again from the start. That can take a moment.".into());
+        }
         let rate = (number("fpsNum") / number("fpsDen").max(1.0)).max(1.0);
-        let tracks = info["audio"].as_array().map_or(0, Vec::len);
         let mut facts = vec![format!("{}×{}", number("width"), number("height")), format!("{} fps", (rate * 100.0).round() / 100.0), format!("{} frames", number("frames"))];
         if info["alpha"] == true {
             facts.push("alpha".into());
         }
-        facts.push(match tracks {
+        facts.push(match tracks.len() {
             0 => "no sound".into(),
-            1 => "1 sound track".into(),
-            n => format!("{n} sound tracks"),
+            n => format!("{n} sound track{}{}", if n == 1 { "" } else { "s" }, if is_silent { " (silent)" } else { "" }),
         });
-        Ok(Loaded { video, sound, frames: number("frames") as usize, rate, kind: format!("Bink 2{}", info["revision"].as_str().unwrap_or_default()), facts })
+        Ok(Loaded { video, sound, frames: number("frames") as usize, rate, kind: format!("Bink 2{}", info["revision"].as_str().unwrap_or_default()), facts, notes })
     }
 }
 
@@ -71,6 +87,8 @@ pub struct VideoView {
     rate: f64,
     kind: SharedString,
     facts: Vec<String>,
+    /// What is special about this video.
+    notes: Vec<String>,
     /// When the picture started to move, and at which second, without a sound to follow.
     since: Option<(Instant, f64)>,
     at: f64,
@@ -155,7 +173,7 @@ impl VideoView {
         if let Some(sound) = &sound {
             sound.set_volume(volume.read(cx).now());
         }
-        VideoView { volume, _volume: louder, shared, sound, image: None, frames: loaded.frames.max(1), rate: loaded.rate, kind: loaded.kind.into(), facts: loaded.facts, since: None, at: 0.0, shown: 0.0, is_playing: false, is_looping: Settings::load().loops.unwrap_or(true), place, _slider: slider }
+        VideoView { volume, _volume: louder, shared, sound, image: None, frames: loaded.frames.max(1), rate: loaded.rate, kind: loaded.kind.into(), facts: loaded.facts, notes: loaded.notes, since: None, at: 0.0, shown: 0.0, is_playing: false, is_looping: Settings::load().loops.unwrap_or(true), place, _slider: slider }
     }
 
     fn seconds(&self) -> f64 {
@@ -306,7 +324,10 @@ impl Render for VideoView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .bg(black())
+                    .relative()
+                    .p(px(12.))
+                    .cursor_pointer()
+                    .child(checkers(10., 0x15121d, 0x1b1824).top_0().left_0())
                     .children(self.image.clone().map(|i| img(i).size_full().object_fit(ObjectFit::Contain)))
                     .children(error.map(|e| message(e)))
                     .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
@@ -354,6 +375,7 @@ impl Render for VideoView {
                     .children((!is_silent).then(|| hint(&["M"], "mute")))
                     .child(hint(&["F"], "full screen")),
             )
+            .children(self.notes.iter().map(|n| muted(n.clone()).flex_none().w_full().px(px(10.)).pb(px(8.)).text_size(px(11.5))))
     }
 }
 
