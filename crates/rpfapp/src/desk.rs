@@ -188,6 +188,7 @@ impl Desk {
         match ask {
             Ask::Go(place) => self.go(place.clone(), window, cx),
             Ask::Show(path, item, spot) => self.show(path.clone(), item.clone(), *spot, window, cx),
+            Ask::Browse(path, item, spot) => self.browse(path.clone(), item.clone(), *spot, window, cx),
             Ask::Unselect => self.unselect(window, cx),
             Ask::Extract(target) => self.dialog = Some(Dialog::Extract(target.clone())),
             Ask::SearchHere => {
@@ -412,23 +413,36 @@ impl Desk {
     }
 
     pub fn show(&mut self, path: String, item: Item, spot: Option<Spot>, window: &mut Window, cx: &mut Context<Self>) {
-        let (name, folder) = (item.name.clone(), path.rsplit_once('/').map_or(String::new(), |p| p.0.to_owned()));
-        self.preview.update(cx, |p, cx| p.show(path, item, spot, window, cx));
+        self.preview.update(cx, |p, cx| p.show(path.clone(), item, spot, window, cx));
         if self.is_searching || self.place.is_none() {
-            self.follow(folder, name, window, cx);
+            self.follow(path, window, cx);
         }
         self.note(cx);
         cx.notify();
     }
 
+    /// Opens a search result in its folder.
+    fn browse(&mut self, path: String, item: Item, spot: Option<Spot>, window: &mut Window, cx: &mut Context<Self>) {
+        self.is_searching = false;
+        self.preview.update(cx, |p, cx| p.show(path.clone(), item, spot, window, cx));
+        self.follow(path, window, cx);
+        self.note(cx);
+        cx.notify();
+    }
+
     /// Shows the folder of a file in the list, without leaving the search.
-    fn follow(&mut self, folder: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn follow(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
         let game = self.game.clone();
+        let (folder, name) = path.rsplit_once('/').map_or((String::new(), path.clone()), |p| (p.0.to_owned(), p.1.to_owned()));
         let work = cx.background_executor().spawn(async move { game.find(&folder).ok() });
         cx.spawn_in(window, async move |this, cx| {
             let Some((place, None)) = work.await else { return };
             let _ = this.update_in(cx, |this, window, cx| {
+                if this.preview.read(cx).path() != Some(&path) {
+                    return;
+                }
                 this.place = Some(place.clone());
+                this.visits[this.visit].place = Some(place.clone());
                 this.reveal(place.clone(), cx);
                 this.files.update(cx, |f, cx| f.show(Some(place), Some(name), window, cx));
             });

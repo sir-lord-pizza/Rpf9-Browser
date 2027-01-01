@@ -14,6 +14,8 @@ pub enum Ask {
     Go(Place),
     /// A file, folder or archive, with its whole path.
     Show(String, Item, Option<Spot>),
+    /// The same, but in the folder that it is in.
+    Browse(String, Item, Option<Spot>),
     Unselect,
     Extract(Target),
     SearchHere,

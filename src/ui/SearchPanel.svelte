@@ -3,8 +3,8 @@
   import { extract } from '../lib/extract.svelte';
   import { bytes, count, duration } from '../lib/format';
   import { search, type ResultRow } from '../lib/search.svelte';
-  import { pathOf } from '../lib/tree';
-  import type { CodePlace } from '../lib/types';
+  import { isContainer, pathOf } from '../lib/tree';
+  import ContextMenu from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
   import { iconFor } from './icons';
 
@@ -22,11 +22,33 @@
     void search.run();
   }
 
-  function openRow(r: ResultRow, line = 0, column = 0, length = 0, hash = '', nth = 0, code?: CodePlace) {
-    if (line) void app.openSearchResult(r.node, line, column, length, hash, nth, code);
-    else if (r.node.kind === 'archive' || r.node.kind === 'dir' || r.node.kind === 'store') void app.navigate(r.node);
-    else void app.openSearchResult(r.node, 0, 0, 0);
+  let menu = $state.raw<{ x: number; y: number; row: ResultRow; nth: number } | null>(null);
+
+  async function openRow(r: ResultRow, nth = -1) {
+    const m = r.hit?.matches[nth];
+    if (m?.line) await app.openSearchResult(r.node, m.line, m.column, m.end - m.start, m.find, nth, m.code);
+    else if (isContainer(r.node)) await app.navigate(r.node);
+    else await app.openSearchResult(r.node, 0, 0, 0);
   }
+
+  async function browseRow(r: ResultRow, nth: number) {
+    await openRow(r, nth);
+    app.mode = 'browse';
+  }
+
+  function ask(e: MouseEvent, row: ResultRow, nth = -1) {
+    e.preventDefault();
+    // the menu key of a keyboard has no place on the screen
+    const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu = { x: e.clientX || at.left + 40, y: e.clientY || at.bottom, row, nth };
+  }
+
+  let choices = $derived.by(() => {
+    if (!menu) return [];
+    const { row, nth } = menu;
+    const browse = { label: 'Open in Browse', run: () => browseRow(row, nth) };
+    return isContainer(row.node) ? [browse] : [{ label: 'Open', run: () => openRow(row, nth) }, browse];
+  });
 
   function toggle(i: number) {
     const s = new Set(expanded);
@@ -119,7 +141,7 @@
   <div class="results">
     {#each search.results as r, i (i)}
       <div class="res">
-        <div class="file" role="button" tabindex="0" onclick={() => (r.hit ? toggle(i) : openRow(r))} onkeydown={(e) => e.key === 'Enter' && (r.hit ? toggle(i) : openRow(r))}>
+        <div class="file" role="button" tabindex="0" onclick={() => (r.hit ? toggle(i) : openRow(r))} onkeydown={(e) => e.key === 'Enter' && (r.hit ? toggle(i) : openRow(r))} oncontextmenu={(e) => ask(e, r)}>
           {#if r.hit}<span class="tw" class:open={!expanded.has(i)}><Icon name="chevron" size={11} /></span>{/if}
           <span class="ico {r.node.kind}"><Icon name={iconFor(r.node)} size={14} /></span>
           <span class="nm">{r.node.name}</span>
@@ -129,7 +151,7 @@
         </div>
         {#if r.hit && !expanded.has(i)}
           {#each r.hit.matches.slice(0, 20) as m, j (j)}
-            <button class="match" onclick={() => openRow(r, m.line, m.column, m.end - m.start, m.find, j, m.code)}>
+            <button class="match" onclick={() => openRow(r, j)} oncontextmenu={(e) => ask(e, r, j)}>
               <span class="ln mono">{m.code ? '' : m.line || ''}</span>
               <span class="pv mono">{m.preview.slice(0, m.start)}<mark>{m.preview.slice(m.start, m.end)}</mark>{m.preview.slice(m.end)}</span>
             </button>
@@ -150,6 +172,10 @@
     {/each}
   </div>
 </div>
+
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} items={choices} onclose={() => (menu = null)} />
+{/if}
 
 <style>
   .search {

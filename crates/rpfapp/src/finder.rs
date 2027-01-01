@@ -6,6 +6,7 @@ use crate::ui::{self, *};
 use gpui::{prelude::*, *};
 use gpui_component::Sizable;
 use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement;
 use rpfgame::{Game, Hit, Item, Match, Place, Progress, Query};
 use std::collections::HashSet;
@@ -17,6 +18,13 @@ use std::time::{Duration, Instant};
 /// More results than this are found and can be saved, but not shown.
 const MOST_SHOWN: usize = 20_000;
 const MATCHES_SHOWN: usize = 20;
+const FILE_MANAGER: &str = if cfg!(windows) {
+    "Open in Explorer"
+} else if cfg!(target_os = "macos") {
+    "Open in Finder"
+} else {
+    "Open in the file manager"
+};
 
 /// One line in the list of results.
 #[derive(Clone, Copy)]
@@ -56,6 +64,10 @@ pub struct Finder {
 }
 
 impl EventEmitter<Ask> for Finder {}
+
+fn spot_of(found: Option<&Match>) -> Option<Spot> {
+    found.and_then(|m| m.at.map(Spot::Code).or((m.line > 0).then_some(Spot::Line(m.line))))
+}
 
 impl Finder {
     pub fn new(game: Arc<Game>, scripts: Arc<ScriptSets>, window: &mut Window, cx: &mut Context<Self>) -> Finder {
@@ -222,10 +234,27 @@ impl Finder {
     }
 
     fn open(&self, hit: &Hit, found: Option<&Match>, cx: &mut Context<Self>) {
-        let spot = found.and_then(|m| m.at.map(Spot::Code).or((m.line > 0).then_some(Spot::Line(m.line))));
+        let spot = spot_of(found);
         match &hit.item.place {
             Some(place) if spot.is_none() => cx.emit(Ask::Go(place.clone())),
             _ => cx.emit(Ask::Show(self.full(&hit.path), hit.item.clone(), spot)),
+        }
+    }
+
+    /// What a right click on a result shows.
+    fn menu(&self, hit: &Arc<Hit>, found: Option<&Match>, cx: &mut Context<Self>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let (view, hit, found) = (cx.entity(), hit.clone(), found.cloned());
+        move |menu, _, _| {
+            let item = |label: &'static str, run: fn(&Finder, &Hit, Option<&Match>, &mut Context<Finder>)| {
+                let (view, hit, found) = (view.clone(), hit.clone(), found.clone());
+                PopupMenuItem::new(label).on_click(move |_, _, cx| view.update(cx, |this, cx| run(this, &hit, found.as_ref(), cx)))
+            };
+            menu.when(hit.item.place.is_none(), |m| m.item(item("Open", |this, hit, found, cx| this.open(hit, found, cx))))
+                .item(item("Open in Browse", |this, hit, found, cx| match &hit.item.place {
+                    Some(place) => cx.emit(Ask::Go(place.clone())),
+                    None => cx.emit(Ask::Browse(this.full(&hit.path), hit.item.clone(), spot_of(found))),
+                }))
+                .item(item(FILE_MANAGER, |this, hit, _, cx| cx.reveal_path(&this.game.on_disk(&hit.item))))
         }
     }
 
@@ -365,6 +394,7 @@ impl Finder {
                 let (name, color) = kind_icon(&hit.item);
                 let has_matches = !hit.matches.is_empty();
                 let turn = if self.closed.contains(&i) { 0. } else { 0.25 };
+                let menu = self.menu(&hit, None, cx);
                 let folder = hit.path.rsplit_once('/').map_or("", |p| p.0).to_owned();
                 let (one, two) = (hit.clone(), hit.clone());
                 row()
@@ -395,11 +425,13 @@ impl Finder {
                         this.arrange();
                         cx.notify();
                     }))
+                    .context_menu(menu)
                     .into_any_element()
             }
             Line::Match(i, m) => {
                 let hit = self.results[i].clone();
                 let found = hit.matches[m].clone();
+                let menu = self.menu(&hit, Some(&found), cx);
                 let text = StyledText::new(found.preview.clone()).with_highlights([(Range { start: found.span.start, end: found.span.end }, HighlightStyle { background_color: Some(faint(AMBER, 0.3)), color: Some(rgb(FG).into()), ..HighlightStyle::default() })].into_iter().filter(|h| h.0.start < h.0.end));
                 row()
                     .id(("match", i * 1000 + m))
@@ -416,6 +448,7 @@ impl Finder {
                     .child(div().flex_none().w(px(44.)).text_right().text_color(rgb(FG_3)).child(if found.at.is_none() && found.line > 0 { found.line.to_string() } else { String::new() }))
                     .child(div().flex_1().min_w_0().truncate().child(text))
                     .on_click(cx.listener(move |this, _, _, cx| this.open(&hit, Some(&found), cx)))
+                    .context_menu(menu)
                     .into_any_element()
             }
             Line::More(i) => {

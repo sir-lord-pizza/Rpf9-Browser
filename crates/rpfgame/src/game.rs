@@ -381,6 +381,18 @@ impl Game {
         if rest.is_empty() { root } else { root.join(rest) }
     }
 
+    /// Where this is on the computer. For something in an archive, that is the archive.
+    pub fn on_disk(&self, item: &Item) -> PathBuf {
+        let path = match (&item.file, &item.place) {
+            (Some(FileId::Disk(disk) | FileId::StoreTexture(disk, _)), _) | (_, Some(Place::Store(disk))) => disk,
+            (Some(FileId::Entry(id, _)), _) | (_, Some(Place::Archive(id, _))) => &*id.disk,
+            (_, Some(Place::Folder(path))) => path,
+            _ => "",
+        };
+        // Explorer only knows paths with the slashes of Windows
+        self.disk(path).components().collect()
+    }
+
     /// The number of an archive in the engine, which opens it the first time.
     pub fn handle(&self, id: &ArchiveId) -> Result<u32> {
         if let Some(h) = self.open.lock().unwrap().get(id) {

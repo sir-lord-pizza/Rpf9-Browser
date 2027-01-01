@@ -98,6 +98,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_result_knows_its_file_on_the_computer() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let game = Game::new();
+        game.open(here, Again::Skip).unwrap();
+        let mut item = game.find("rpfgame/src/lib.rs").unwrap().1.unwrap();
+        assert_eq!(game.on_disk(&item), here.join("src").join("lib.rs"));
+        item.file = Some(FileId::Entry(ArchiveId { disk: "rpfgame/src/a.rpf".into(), chain: vec![1] }, 2));
+        assert_eq!(game.on_disk(&item), here.join("src").join("a.rpf"));
+        (item.file, item.place) = (None, Some(Place::Folder("rpfgame/src".into())));
+        assert_eq!(game.on_disk(&item), here.join("src"));
+    }
+
+    #[test]
     fn names_are_in_the_order_of_the_website() {
         let right = ["_a", "0c9b.dds", "0c230a.dds", "2e943.dds", "02eec.dds", "2f8bb.dds", "9dd.dds", "19a5.dds", "A2", "a10", "b"];
         let mut mixed = right;
