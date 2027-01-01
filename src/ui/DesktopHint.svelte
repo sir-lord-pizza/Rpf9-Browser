@@ -18,9 +18,10 @@
       <button class="btn ghost small icon" onclick={close} title="Close, and do not show this again" aria-label="Close"><Icon name="x" size={14} /></button>
     </div>
     <p class="muted">It works like this page, but it can use all of your processor and memory. Searching, extracting and large scripts are much faster. It is one file, and there is nothing to install.</p>
+    {#if appFile.note}<p class="muted">{appFile.note}</p>{/if}
     <div class="acts">
       <a class="btn primary small" href="{RELEASES}/latest/download/{appFile.file}" onclick={close}><Icon name="download" size={13} />Download for {appFile.system}</a>
-      <a class="btn small" href="https://github.com/sir-lord-pizza/Rpf9-Browser#the-desktop-app" target="_blank" rel="noopener">More about it</a>
+      <a class="btn small" href="https://github.com/sir-lord-pizza/Rpf9-Browser#{appFile.note ? 'the-first-start-on-a-mac' : 'the-desktop-app'}" target="_blank" rel="noopener">More about it</a>
     </div>
   </div>
 {/if}
