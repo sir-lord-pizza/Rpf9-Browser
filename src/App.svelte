@@ -3,9 +3,11 @@
   import { version } from '../package.json';
   import icons from '../shared/icons.json';
   import { app } from './lib/app.svelte';
+  import { RELEASES } from './lib/desktop';
   import { closeDialog } from './lib/dialogs';
   import { count } from './lib/format';
   import { trail } from './lib/trail';
+  import DesktopHint from './ui/DesktopHint.svelte';
   import Dialogs from './ui/Dialogs.svelte';
   import GfxView from './ui/GfxView.svelte';
   import FileList from './ui/FileList.svelte';
@@ -196,7 +198,7 @@
     </main>
   {/if}
 
-  <footer inert={!!app.menu}>Version {version}</footer>
+  <footer inert={!!app.menu}><a href="{RELEASES}/latest" target="_blank" rel="noopener">Get the desktop app</a>Version {version}</footer>
 
   {#if dragging}
     <div class="drop"><div><Icon name="upload" size={32} /><b>Drop archives or folders to open them</b><span class="muted">Nothing is uploaded</span></div></div>
@@ -206,6 +208,7 @@
     {#each app.toasts as t (t.id)}
       <div class="toast {t.kind}">{t.text}</div>
     {/each}
+    {#if !app.menu}<DesktopHint />{/if}
   </div>
   {#if app.menu}{#key app.menu}<GfxView node={app.menu} />{/key}{/if}
   <Dialogs />
@@ -413,6 +416,13 @@
     font-size: 11px;
     text-align: right;
   }
+  footer a {
+    margin-right: 16px;
+    color: inherit;
+  }
+  footer a:hover {
+    color: var(--fg);
+  }
   .fatal {
     margin: 40px auto;
     display: flex;
@@ -454,6 +464,7 @@
     bottom: 38px;
     display: flex;
     flex-direction: column;
+    align-items: flex-end;
     gap: 8px;
     z-index: 60;
     max-width: 420px;
