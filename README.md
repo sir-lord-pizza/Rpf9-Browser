@@ -318,6 +318,12 @@ There is also a program for your computer, without a browser. It reads the same 
 
 Download it from the [releases](https://github.com/sir-lord-pizza/Rpf9-Browser/releases). Take the file with `windows` or `linux` in its name. There is nothing to install, so put it in a folder of your own and start it. On Linux you first have to allow it to run, with `chmod +x rpf9-browser-linux-x64`. Windows can warn you that it does not know the program, because it is not signed.
 
+**Check where a download comes from.** Each file has an attestation, which is a signed proof from GitHub. It says that the file was built by this project, from the code that you can read here, and that nobody changed it after that. To check it, install the [GitHub CLI](https://cli.github.com) and run this in the folder of the download:
+
+```sh
+gh attestation verify rpf9-browser-windows-x64.exe --repo sir-lord-pizza/Rpf9-Browser
+```
+
 It can open the game folder, show folders and files, and show textures, 3D models, sounds, videos, data and scripts as C#. It can also search in all files and extract them. What it can not do yet: open menus (`.gfx`), make model lists, check signatures, and jump to a function or type when you click it in C# code.
 
 **Updates.** The app has the same version number as the website. It looks for a new version on GitHub when it starts and every 6 hours, and shows at the bottom right when there is one. Click that to see what is new, and to update. The app then downloads the new version, checks that the download is not damaged, and takes its place. You can also let it install new versions by itself: click the version at the bottom right, and tick the box. It never restarts by itself.
