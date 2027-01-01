@@ -1,4 +1,4 @@
-use crate::names::{self, ListKind, NameList, ScriptList};
+use crate::names::{self, ListKind, NameChoice, ScriptList};
 use crate::natives::Natives;
 use crate::{ArchiveId, FileId, Game, Kind, Place, Progress};
 use anyhow::{Context, Result, ensure};
@@ -24,8 +24,8 @@ const FREE_MEMORY: u64 = 2 << 30;
 /// A script as C#.
 pub struct Code {
     pub text: String,
-    /// What the words in the code mean.
-    pub about: String,
+    /// What the words in the code mean, one sentence each.
+    pub about: Vec<String>,
     /// The scripts that the code names, and the scripts that have a type of it.
     pub modules: HashMap<String, FileId>,
     pub types: HashMap<String, FileId>,
@@ -36,6 +36,7 @@ pub struct Code {
 }
 
 /// The lists for scripts. They take a while to load, so all archives share them.
+#[derive(Default)]
 pub struct Lists {
     lists: Vec<ScriptList>,
     natives: Option<Vec<u8>>,
@@ -45,8 +46,8 @@ pub struct Lists {
 }
 
 impl Lists {
-    pub fn load(is_on: &(dyn Fn(&NameList) -> bool + Sync)) -> Lists {
-        let (lists, problems) = names::script_lists(is_on);
+    pub fn load(choice: &NameChoice) -> Lists {
+        let (lists, problems) = names::script_lists(choice);
         let names = names::natives_of(&lists);
         let mut long = HashMap::new();
         for list in lists.iter().filter(|x| x.file == "names-text64.tsv") {
@@ -206,15 +207,14 @@ impl Scripts {
             crate::guard(|| {
                 let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
                 self.gather(game, &mut session, &[(entry, program)])?;
-                let is_better = self.connect(&mut session)?;
+                let is_better = self.connect(&mut session, self.is_improved())?;
                 let at = place_of(&session, program)?;
                 self.write(game, &session, at, &bytes, is_better)
             })
         })?
     }
 
-    fn connect(&self, session: &mut Session) -> Result<bool> {
-        let is_better = self.is_improved();
+    fn connect(&self, session: &mut Session, is_better: bool) -> Result<bool> {
         if session.is_ready() && session.is_better() == is_better {
             return Ok(is_better);
         }
@@ -256,9 +256,11 @@ impl Scripts {
     }
 
     /// Writes every script of `entries` with as many threads as fit in memory, and gives each one to `done`.
-    pub fn write_all(&self, game: &Game, entries: &[u32], progress: &Progress, done: &(dyn Fn(u32, Result<Code>) + Sync)) -> Result<()> {
-        // without the shared work, the quick text is still possible
-        let _ = self.improve(game, progress);
+    pub fn write_all(&self, game: &Game, entries: &[u32], better: bool, progress: &Progress, done: &(dyn Fn(u32, Result<Code>) + Sync)) -> Result<()> {
+        if better {
+            // without the shared work, the quick text is still possible
+            let _ = self.improve(game, progress);
+        }
         ensure!(!progress.is_stopped(), "stopped");
         progress.say("Writing the code");
         let list = game.entries(&self.id)?;
@@ -286,12 +288,12 @@ impl Scripts {
                     if progress.is_stopped() {
                         return;
                     }
-                    let is_done = self.write_group(game, session, group, progress, done);
+                    let is_done = self.write_group(game, session, group, better, progress, done);
                     if is_done.is_err() {
                         // one of them is broken, so the others get their turn alone
                         for e in group {
                             *session = None;
-                            if let Err(why) = self.write_group(game, session, &[*e], progress, done) {
+                            if let Err(why) = self.write_group(game, session, &[*e], better, progress, done) {
                                 *session = None;
                                 done(*e, Err(why));
                             }
@@ -303,10 +305,10 @@ impl Scripts {
     }
 
     /// An error means that nothing was given to `done` yet.
-    fn write_group(&self, game: &Game, held: &mut Option<Session>, group: &[u32], progress: &Progress, done: &(dyn Fn(u32, Result<Code>) + Sync)) -> Result<()> {
+    fn write_group(&self, game: &Game, held: &mut Option<Session>, group: &[u32], better: bool, progress: &Progress, done: &(dyn Fn(u32, Result<Code>) + Sync)) -> Result<()> {
         let session = held.get_or_insert_with(|| {
             let mut session = self.lists.session();
-            if let Some(kept) = self.shared.lock().unwrap().clone() {
+            if let Some(kept) = self.shared.lock().unwrap().clone().filter(|_| better) {
                 session.share(kept);
             }
             session
@@ -319,7 +321,7 @@ impl Scripts {
         let wanted: Vec<(u32, u32)> = scripts.iter().map(|s| (s.0, s.1)).collect();
         let is_better = crate::guard(|| {
             self.gather(game, session, &wanted)?;
-            self.connect(session)
+            self.connect(session, better && self.is_improved())
         })?;
         for (entry, program, bytes) in scripts {
             if progress.is_stopped() {
@@ -344,7 +346,7 @@ impl Scripts {
         let place = |(name, program): (String, u32)| Some((name, self.file(*self.programs.get(&program)?)));
         Ok(Code {
             text: with_texts(&with_long_names(&code, &long), &texts),
-            about,
+            about: crate::code::sentences(&about),
             modules: session.modules()?.into_iter().filter_map(place).collect(),
             types: types.into_iter().filter_map(place).collect(),
             is_better,
@@ -356,8 +358,9 @@ impl Scripts {
 
 /// Loads the English texts of the game, which stand behind their hash in the code.
 pub(crate) fn load_texts(game: &Game) {
-    for (archive, name) in TEXTS {
-        let mut place = Place::Archive(ArchiveId { disk: archive.into(), chain: Vec::new() }, String::new());
+    let folders = game.game_folders();
+    for (archive, name) in folders.iter().flat_map(|at| TEXTS.map(|(archive, name)| (format!("{at}/{archive}"), name))) {
+        let mut place = Place::Archive(ArchiveId { disk: archive.as_str().into(), chain: Vec::new() }, String::new());
         for part in ["data", "lang", name] {
             let Some(next) = game.list(&place).ok().and_then(|l| l.into_iter().find(|x| x.kind != Kind::File && x.name.eq_ignore_ascii_case(part))?.place) else { break };
             place = next;

@@ -1,10 +1,7 @@
 use crate::render::{Camera, Gpu, Looks, Renderer};
 use crate::scene::{Scene, Shape};
-use crate::ui;
+use crate::ui::{self, *};
 use gpui::{prelude::*, *};
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::theme::ActiveTheme;
-use gpui_component::{Sizable, h_flex, v_flex};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -52,10 +49,11 @@ pub struct ModelView {
     note: SharedString,
     error: Option<SharedString>,
     glb: Arc<Vec<u8>>,
+    name: String,
 }
 
 impl ModelView {
-    pub fn new(loaded: Loaded, _: &mut Context<Self>) -> ModelView {
+    pub fn new(loaded: Loaded, name: String, _: &mut Context<Self>) -> ModelView {
         ModelView {
             renderer: Arc::new(Mutex::new(loaded.renderer)),
             camera: loaded.camera,
@@ -71,6 +69,7 @@ impl ModelView {
             note: loaded.note.into(),
             error: None,
             glb: loaded.glb,
+            name,
         }
     }
 
@@ -116,23 +115,8 @@ impl ModelView {
         self.draw(window, cx);
     }
 
-    fn switch(&self, id: &'static str, label: &'static str, is_on: bool, cx: &mut Context<Self>, work: impl Fn(&mut Looks) + 'static) -> Button {
-        let button = Button::new(id).small().label(label);
-        let button = if is_on { button.primary() } else { button.ghost() };
-        button.on_click(cx.listener(move |this, _, window, cx| this.change(window, cx, |this| work(&mut this.looks))))
-    }
-
-    fn save(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let (glb, to) = (self.glb.clone(), cx.prompt_for_new_path(std::path::Path::new(""), Some("model.glb")));
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(to))) = to.await else { return };
-            let result = cx.background_executor().spawn(async move { std::fs::write(to, &*glb) }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.error = result.err().map(|why| format!("The model could not be saved: {why}").into());
-                cx.notify();
-            });
-        })
-        .detach();
+    fn switch(&self, id: &'static str, label: &'static str, is_on: bool, cx: &mut Context<Self>, work: impl Fn(&mut Looks) + 'static) -> Stateful<Div> {
+        check(id, label, is_on).on_click(cx.listener(move |this, _, window, cx| this.change(window, cx, |this| work(&mut this.looks))))
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -167,7 +151,7 @@ impl Render for ModelView {
             .cursor_grab()
             .child(measure)
             .children(self.image.clone().map(|i| img(i).absolute().size_full().object_fit(ObjectFit::Fill)))
-            .children(self.error.clone().map(|e| ui::message(e, cx)))
+            .children(self.error.clone().map(|e| message(e)))
             .on_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| this.held = Some(e.position)))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
                 let (Some(from), Some(button)) = (this.held, e.pressed_button) else {
@@ -185,28 +169,24 @@ impl Render for ModelView {
                 this.change(window, cx, |this| this.camera.zoom(steps));
             }));
         let looks = self.looks;
-        v_flex()
+        column()
             .size_full()
             .child(
-                ui::bar(cx)
+                bar().gap(px(14.))
                     .child(self.switch("textures", "Textures", looks.textures, cx, |l| l.textures = !l.textures))
                     .child(self.switch("wireframe", "Wireframe", looks.wireframe, cx, |l| l.wireframe = !l.wireframe))
                     .child(self.switch("grid", "Grid", looks.grid, cx, |l| l.grid = !l.grid))
-                    .child(Button::new("fit").small().ghost().label("Reset view").on_click(cx.listener(|this, _, window, cx| this.change(window, cx, |this| this.camera = this.start))))
+                    .child(btn("fit-model", "Fit").icon("fit").small().ghost().on_click(cx.listener(|this, _, window, cx| this.change(window, cx, |this| this.camera = this.start))))
                     .child(div().flex_1())
-                    .child(Button::new("glb").small().ghost().label("Save as .glb").tooltip("A 3D model that Blender and most other programs can open").on_click(cx.listener(|this, _, window, cx| this.save(window, cx)))),
+                    .child(btn("glb", "Save as .glb").icon("download").small().tip("A 3D model that Blender and most other programs can open").on_click(cx.listener(|this, _, window, cx| {
+                        let glb = this.glb.clone();
+                        ui::save_as(&format!("{}.glb", this.name), move || Ok(glb.to_vec()), window, cx);
+                    }))),
             )
             .child(picture)
             .child(
-                h_flex()
-                    .flex_none()
-                    .w_full()
-                    .px_3()
-                    .py_1()
-                    .gap_4()
+                foot()
                     .justify_between()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
                     .child(if self.note.is_empty() { self.facts.clone() } else { format!("{}  ·  {}", self.facts, self.note).into() })
                     .child("Drag to turn, right drag to move, scroll to zoom"),
             )

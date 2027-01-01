@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use rayon::prelude::*;
 use rpfcore::Engine;
 use rpfcore::meta::Format;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -40,6 +40,31 @@ pub struct NameList {
     /// Off until someone turns it on.
     #[serde(default)]
     pub optional: bool,
+}
+
+/// Which lists someone uses, and their own ones.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NameChoice {
+    /// The lists that are off, and the optional ones that are on.
+    pub off: Vec<String>,
+    pub on: Vec<String>,
+    pub urls: Vec<String>,
+    pub files: Vec<PathBuf>,
+}
+
+impl NameChoice {
+    pub fn is_on(&self, list: &NameList) -> bool {
+        if list.optional { self.on.contains(&list.id) } else { !self.off.contains(&list.id) }
+    }
+
+    pub fn set(&mut self, list: &NameList, is_on: bool) {
+        let changed = if list.optional { &mut self.on } else { &mut self.off };
+        changed.retain(|id| *id != list.id);
+        if is_on == list.optional {
+            changed.push(list.id.clone());
+        }
+    }
 }
 
 pub static NAME_LISTS: LazyLock<Vec<NameList>> = LazyLock::new(|| serde_json::from_str(include_str!("../../../shared/names.json")).expect("our own list reads"));
@@ -127,6 +152,7 @@ fn detect(text: &str) -> Vec<Format> {
 }
 
 pub(crate) struct ScriptList {
+    pub label: String,
     pub file: String,
     pub kind: ListKind,
     pub bytes: Vec<u8>,
@@ -148,42 +174,52 @@ fn gather(lists: Vec<&NameList>) -> Vec<(&NameList, &String, Result<Vec<u8>>)> {
 }
 
 impl Names {
-    /// Downloads and reads the lists for files and hashes. `is_on` says which ones to use.
-    pub fn load(is_on: &(dyn Fn(&NameList) -> bool + Sync)) -> Names {
+    /// Downloads and reads the lists for files and hashes.
+    pub fn load(choice: &NameChoice) -> Names {
         let mut out = Names { engine: Engine::default(), files: 0, hashes: 0, problems: Vec::new() };
-        for (list, _, bytes) in gather(NAME_LISTS.iter().filter(|x| x.kind.is_none() && is_on(x)).collect()) {
-            let text = bytes.map(|b| String::from_utf8_lossy(&b).into_owned());
-            let read = text.and_then(|text| {
-                let forms = if list.format == AUTO { detect(&text) } else { vec![Format::of(list.format)] };
-                forms.into_iter().try_for_each(|f| out.engine.load_name_source(&text, f).map(drop))
-            });
-            if let Err(why) = read {
-                out.problems.push(format!("The list \"{}\" could not be loaded: {why:#}.", list.label));
-            }
+        for (list, _, bytes) in gather(NAME_LISTS.iter().filter(|x| x.kind.is_none() && choice.is_on(x)).collect()) {
+            out.add(&list.label, bytes, list.format);
+        }
+        for url in &choice.urls {
+            out.add(url, download(url), AUTO);
+        }
+        for file in &choice.files {
+            out.add(&file.display().to_string(), std::fs::read(file).map_err(Into::into).and_then(unzip), AUTO);
         }
         (out.files, out.hashes) = out.engine.finish_names();
         out
     }
+
+    fn add(&mut self, label: &str, bytes: Result<Vec<u8>>, format: u32) {
+        let text = bytes.map(|b| String::from_utf8_lossy(&b).into_owned());
+        let read = text.and_then(|text| {
+            let forms = if format == AUTO { detect(&text) } else { vec![Format::of(format)] };
+            forms.into_iter().try_for_each(|f| self.engine.load_name_source(&text, f).map(drop))
+        });
+        if let Err(why) = read {
+            self.problems.push(format!("The list \"{label}\" could not be loaded: {why:#}."));
+        }
+    }
 }
 
 /// The lists for scripts, and what went wrong.
-pub(crate) fn script_lists(is_on: &(dyn Fn(&NameList) -> bool + Sync)) -> (Vec<ScriptList>, Vec<String>) {
+pub(crate) fn script_lists(choice: &NameChoice) -> (Vec<ScriptList>, Vec<String>) {
     let (mut lists, mut problems) = (Vec::new(), Vec::new());
-    for (list, url, bytes) in gather(NAME_LISTS.iter().filter(|x| x.kind.is_some() && is_on(x)).collect()) {
+    for (list, url, bytes) in gather(NAME_LISTS.iter().filter(|x| x.kind.is_some() && choice.is_on(x)).collect()) {
         match bytes {
-            Ok(bytes) => lists.push(ScriptList { file: url.rsplit('/').next().unwrap_or(url).to_owned(), kind: list.kind.unwrap_or(ListKind::Types), bytes }),
+            Ok(bytes) => lists.push(ScriptList { label: list.label.split(':').next().unwrap_or_default().to_owned(), file: url.rsplit('/').next().unwrap_or(url).to_owned(), kind: list.kind.unwrap_or(ListKind::Types), bytes }),
             Err(why) => problems.push(format!("The list \"{}\" could not be loaded: {why:#}. Some names in the code are missing.", list.label)),
         }
     }
     // the types of the arguments in the list of OpenRage belong to its own names, so that list goes first
-    lists.sort_by_key(|x| !x.file.contains("merged"));
+    lists.sort_by_key(|x: &ScriptList| !x.file.contains("merged"));
     (lists, problems)
 }
 
 pub(crate) fn natives_of(lists: &[ScriptList]) -> Natives {
     let mut natives = Natives::default();
     for list in lists.iter().filter(|x| x.kind == ListKind::Natives) {
-        natives.add(&list.bytes);
+        natives.add(&list.bytes, &list.label);
     }
     natives
 }
@@ -197,6 +233,17 @@ mod tests {
         assert!(NAME_LISTS.iter().any(|x| x.kind == Some(ListKind::Csharp)) && NAME_LISTS.iter().any(|x| x.optional));
         assert!(NAME_LISTS.iter().flat_map(|x| &x.urls).all(|url| url.starts_with("https://") || own(url).is_some()));
         assert_eq!(describe("ZDR").unwrap().0, "Drawable (3D model)");
+    }
+
+    #[test]
+    fn a_choice_only_keeps_what_is_different() {
+        let (normal, optional) = (&NAME_LISTS[0], NAME_LISTS.iter().find(|x| x.optional).unwrap());
+        let mut choice = NameChoice::default();
+        assert!(choice.is_on(normal) && !choice.is_on(optional));
+        (choice.set(normal, false), choice.set(optional, true));
+        assert!(!choice.is_on(normal) && choice.is_on(optional));
+        (choice.set(normal, true), choice.set(optional, false));
+        assert!(choice.off.is_empty() && choice.on.is_empty());
     }
 
     #[test]

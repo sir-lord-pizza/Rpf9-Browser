@@ -1,10 +1,7 @@
 use crate::audio::Sound;
-use crate::ui;
+use crate::ui::{self, *};
 use gpui::{prelude::*, *};
-use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::slider::{Slider, SliderEvent, SliderState};
-use gpui_component::theme::ActiveTheme;
-use gpui_component::{Sizable, h_flex, v_flex};
 use rpfgame::rpfcore::bink::Video;
 use rpfgame::sound;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -192,6 +189,19 @@ impl VideoView {
         }
     }
 
+    fn save_frame(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(image) = self.image.clone() else { return };
+        let number = (self.at * self.rate) as usize;
+        let work = move || {
+            let (size, bytes) = (image.size(0), image.as_bytes(0).unwrap_or_default().to_vec());
+            let picture = image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, ui::swap(bytes)).ok_or_else(|| anyhow::anyhow!("there is no frame"))?;
+            let mut out = std::io::Cursor::new(Vec::new());
+            picture.write_to(&mut out, image::ImageFormat::Png)?;
+            Ok(out.into_inner())
+        };
+        ui::save_as(&format!("frame_{number}.png"), work, window, cx);
+    }
+
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(old) = self.image.take() {
             cx.drop_image(old, Some(window));
@@ -217,33 +227,30 @@ impl Render for VideoView {
             })
         });
         let error = self.shared.error.lock().unwrap().clone();
-        v_flex()
+        column()
             .size_full()
-            .child(div().flex_1().min_h_0().w_full().flex().items_center().justify_center().bg(black()).children(self.image.clone().map(|i| img(i).size_full().object_fit(ObjectFit::Contain))).children(error.map(|e| ui::message(e, cx))))
+            .child(div().flex_1().min_h_0().w_full().flex().items_center().justify_center().bg(black()).children(self.image.clone().map(|i| img(i).size_full().object_fit(ObjectFit::Contain))).children(error.map(|e| message(e))))
             .child(
-                h_flex()
+                row()
                     .flex_none()
                     .w_full()
                     .h(px(48.))
                     .px_3()
                     .gap_2()
                     .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(Button::new("play").small().primary().label(if self.is_playing { "Pause" } else { "Play" }).on_click(cx.listener(|this, _, _, cx| this.set_playing(!this.is_playing, cx))))
-                    .child(Button::new("back").small().ghost().label("−1").tooltip("One frame back").on_click(cx.listener(|this, _, _, cx| this.step(-1.0, cx))))
-                    .child(Button::new("next").small().ghost().label("+1").tooltip("One frame forward").on_click(cx.listener(|this, _, _, cx| this.step(1.0, cx))))
+                    .border_color(rgb(LINE))
+                    .child(btn("play", if self.is_playing { "Pause" } else { "Play" }).icon(if self.is_playing { "pause" } else { "play" }).small().primary().on_click(cx.listener(|this, _, _, cx| this.set_playing(!this.is_playing, cx))))
+                    .child(btn("back", "−1").small().ghost().tip("One frame back").on_click(cx.listener(|this, _, _, cx| this.step(-1.0, cx))))
+                    .child(btn("next", "+1").small().ghost().tip("One frame forward").on_click(cx.listener(|this, _, _, cx| this.step(1.0, cx))))
                     .child(div().flex_1().child(Slider::new(&self.place)))
                     .child(div().text_sm().child(format!("{} of {}", ui::time(self.at), ui::time(self.seconds()))))
-                    .child({
-                        let button = Button::new("loop").small().label("Loop");
-                        let button = if self.is_looping { button.primary() } else { button.ghost() };
-                        button.on_click(cx.listener(|this, _, _, cx| {
-                            this.is_looping = !this.is_looping;
-                            cx.notify();
-                        }))
-                    }),
+                    .child(btn("frame", "PNG").small().ghost().tip("Save this frame").off(self.image.is_none()).on_click(cx.listener(|this, _, window, cx| this.save_frame(window, cx))))
+                    .child(check("loop", "Loop", self.is_looping).on_click(cx.listener(|this, _, _, cx| {
+                        this.is_looping = !this.is_looping;
+                        cx.notify();
+                    }))),
             )
-            .child(div().flex_none().px_3().pb_1().text_xs().text_color(cx.theme().muted_foreground).child(self.facts.clone()))
+            .child(div().flex_none().px_3().pb_1().text_xs().text_color(rgb(FG_2)).child(self.facts.clone()))
     }
 }
 

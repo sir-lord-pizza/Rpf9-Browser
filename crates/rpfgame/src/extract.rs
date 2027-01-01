@@ -1,5 +1,5 @@
 use crate::scripts::Lists;
-use crate::{ArchiveId, FileId, Game, Item, Progress, Scripts, guard};
+use crate::{ArchiveId, FileId, Game, Globs, Item, Kind, Place, Progress, Scripts, Walk, guard};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
@@ -11,10 +11,26 @@ use std::sync::{Arc, Mutex};
 pub enum What {
     /// Every file as it is.
     Files,
+    /// Only sound files, as they are.
+    SoundFiles,
     /// Only sounds, in a form that normal players can play.
     Sounds,
-    /// Only scripts, as C#.
-    Scripts,
+    /// Only scripts, as C#. `better` takes longer, and `notes` explains words and natives at the top of each file.
+    Scripts { better: bool, notes: bool },
+}
+
+/// What to save.
+#[derive(Clone)]
+pub struct Target {
+    /// The name of the folder that it gets.
+    pub name: String,
+    pub label: String,
+    /// With the path of each in that folder. A folder or archive stands for everything in it.
+    pub items: Vec<(String, Item)>,
+    /// Everything in this place, and then `items` does not count.
+    pub place: Option<Place>,
+    /// Patterns of what to leave out.
+    pub skip: String,
 }
 
 #[derive(Debug, Default)]
@@ -59,8 +75,8 @@ impl Out<'_> {
 /// Saves `files`, which `Game::walk` gives, in `folder` with all threads.
 pub(crate) fn run(game: &Game, files: &[(String, Item)], what: What, folder: &Path, lists: &dyn Fn() -> Arc<Lists>, progress: &Progress) -> Result<Extract> {
     let out = Out { folder, saved: AtomicUsize::new(0), failed: Mutex::default() };
-    if what == What::Scripts {
-        scripts(game, files, &out, lists, progress)?;
+    if let What::Scripts { better, notes } = what {
+        scripts(game, files, &out, (better, notes), lists, progress)?;
     } else {
         progress.total.store(files.len(), Ordering::Relaxed);
         files.par_iter().for_each(|(path, item)| {
@@ -68,7 +84,10 @@ pub(crate) fn run(game: &Game, files: &[(String, Item)], what: What, folder: &Pa
                 return;
             }
             if let Some(file) = &item.file {
-                out.check(path, guard(|| if what == What::Files { out.save(&named(path, file), &game.read(file)?) } else { sounds(game, path, file, &out) }));
+                out.check(path, guard(|| match what {
+                    What::Files | What::Scripts { .. } => out.save(path, &game.read(file)?),
+                    What::SoundFiles | What::Sounds => sounds(game, path, file, what == What::Sounds, &out),
+                }));
             }
             progress.add_done();
         });
@@ -76,14 +95,13 @@ pub(crate) fn run(game: &Game, files: &[(String, Item)], what: What, folder: &Pa
     Ok(Extract { saved: out.saved.into_inner(), failed: out.failed.into_inner().unwrap() })
 }
 
-fn named(path: &str, file: &FileId) -> String {
-    if matches!(file, FileId::StoreTexture(..)) { format!("{path}.dds") } else { path.to_owned() }
-}
-
-fn sounds(game: &Game, path: &str, file: &FileId, out: &Out) -> Result<()> {
+fn sounds(game: &Game, path: &str, file: &FileId, convert: bool, out: &Out) -> Result<()> {
     let data = game.read(file)?;
     if !data.starts_with(b"ADAT") {
         return Ok(());
+    }
+    if !convert {
+        return out.save(&if path.rsplit('/').next().is_some_and(|n| n.contains('.')) { path.to_owned() } else { format!("{path}.awc") }, &data);
     }
     let parts = game.engine().view_bytes(&data, path, false)?;
     let stem = path.strip_suffix(".awc").unwrap_or(path);
@@ -99,7 +117,7 @@ fn sounds(game: &Game, path: &str, file: &FileId, out: &Out) -> Result<()> {
     Ok(())
 }
 
-fn scripts(game: &Game, files: &[(String, Item)], out: &Out, lists: &dyn Fn() -> Arc<Lists>, progress: &Progress) -> Result<()> {
+fn scripts(game: &Game, files: &[(String, Item)], out: &Out, (better, notes): (bool, bool), lists: &dyn Fn() -> Arc<Lists>, progress: &Progress) -> Result<()> {
     // scripts of one archive need each other
     let mut archives: BTreeMap<&ArchiveId, BTreeMap<u32, &str>> = BTreeMap::new();
     for (path, item) in files.iter().filter(|(_, item)| item.is_script()) {
@@ -116,10 +134,13 @@ fn scripts(game: &Game, files: &[(String, Item)], out: &Out, lists: &dyn Fn() ->
     for (id, wanted) in archives {
         let scripts = Scripts::open(game, id, lists.clone())?;
         let entries: Vec<u32> = wanted.keys().copied().collect();
-        scripts.write_all(game, &entries, progress, &|entry, code| {
+        scripts.write_all(game, &entries, better, progress, &|entry, code| {
             let path = wanted[&entry];
             let to = format!("{}.cs", path.strip_suffix(".zscript").unwrap_or(path));
-            out.check(path, code.and_then(|code| out.save(&to, code.text.as_bytes())));
+            out.check(path, code.and_then(|code| {
+                let notes = if notes { crate::notes(&code.text, &lists) } else { String::new() };
+                out.save(&to, (notes + &code.text).as_bytes())
+            }));
             progress.add_done();
         })?;
     }
@@ -127,6 +148,23 @@ fn scripts(game: &Game, files: &[(String, Item)], out: &Out, lists: &dyn Fn() ->
 }
 
 impl Game {
+    /// Every file that belongs to `target`, for `extract`. Without `unpack`, archives in archives stay one file.
+    pub fn files_of(&self, target: &Target, unpack: bool, progress: &Progress) -> Vec<(String, Item)> {
+        let skip = Globs::new(&target.skip).ok().filter(|g| !g.is_empty());
+        let walk = |place: &Place, before: &str| {
+            let fits = |path: &str| skip.as_ref().is_some_and(|g| g.fits(&format!("{before}{path}")));
+            self.walk(place, Walk { nested: unpack, skip: &fits, stop: &|| progress.is_stopped(), ..Walk::default() })
+        };
+        if let Some(place) = &target.place {
+            return walk(place, "");
+        }
+        let one = |(path, item): &(String, Item)| match &item.place {
+            Some(place) if item.kind != Kind::Archive || unpack || item.entry.is_none() => walk(place, &format!("{path}/")).into_iter().map(|(at, x)| (format!("{path}/{at}"), x)).collect(),
+            _ => vec![(path.clone(), item.clone())],
+        };
+        target.items.iter().flat_map(one).collect()
+    }
+
     /// Saves `files`, which `walk` gives, in `folder` with all threads. `lists` is only asked for scripts.
     pub fn extract(&self, files: &[(String, Item)], what: What, folder: &Path, lists: &dyn Fn() -> Arc<Lists>, progress: &Progress) -> Result<Extract> {
         run(self, files, what, folder, lists, progress)

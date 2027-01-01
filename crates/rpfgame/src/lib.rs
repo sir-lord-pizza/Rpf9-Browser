@@ -1,21 +1,25 @@
 //! A game folder on disk: what is in it, and everything that can be done with it. Nothing here draws, so the app and other
 //! programs can use it. Every function may be called from many threads at the same time.
+mod code;
 mod extract;
 mod game;
+mod modellists;
 mod names;
 mod natives;
 mod scripts;
 mod search;
 pub mod sound;
 
-pub use extract::{Extract, What};
-pub use game::{ArchiveId, Entry, FileId, Game, Item, Kind, Place, TextureInfo};
-pub use names::{ListKind, NameList, Names, NAME_LISTS, data_dir, describe};
+pub use code::{explain, notes, place_in_code};
+pub use extract::{Extract, Target, What};
+pub use game::{Again, ArchiveId, ArchiveInfo, Entry, FileId, Game, Item, Kind, Place, StoreTexture, TextureInfo, Walk};
+pub use modellists::{GROUPS, Group, Lists as ModelLists, model_lists};
+pub use names::{ListKind, NAME_LISTS, NameChoice, NameList, Names, data_dir, describe};
 pub use rpfcore;
 pub use scripts::{Code, Lists, Scripts};
-pub use search::{Hit, Query, search};
+pub use search::{Globs, Hit, Match, Query, collect, search};
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 /// How far some long work is, and a way to stop it.
 #[derive(Default)]
@@ -23,6 +27,9 @@ pub struct Progress {
     stopped: AtomicBool,
     pub done: AtomicUsize,
     pub total: AtomicUsize,
+    /// How many files could not be read, and how many bytes were.
+    pub failed: AtomicUsize,
+    pub bytes: AtomicU64,
     step: std::sync::Mutex<String>,
 }
 
@@ -52,10 +59,55 @@ impl Progress {
     }
 }
 
+/// Puts names in the order that people expect: `a2` before `a10`, whatever the case is.
+pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    // signs go before digits, and digits before letters
+    let rank = |c: char| if c.is_alphabetic() { 2 } else { c.is_ascii_digit() as u8 };
+    let (mut x, mut y) = (a, b);
+    loop {
+        let (Some(c), Some(d)) = (x.chars().next(), y.chars().next()) else { break };
+        if c.is_ascii_digit() && d.is_ascii_digit() {
+            let split = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+            let ((n, next_x), (m, next_y)) = (x.split_at(split(x)), y.split_at(split(y)));
+            let (n, m) = (n.trim_start_matches('0'), m.trim_start_matches('0'));
+            match n.len().cmp(&m.len()).then_with(|| n.cmp(m)) {
+                Ordering::Equal => (x, y) = (next_x, next_y),
+                other => return other,
+            }
+            continue;
+        }
+        match rank(c).cmp(&rank(d)).then_with(|| c.to_lowercase().cmp(d.to_lowercase())) {
+            Ordering::Equal => (x, y) = (&x[c.len_utf8()..], &y[d.len_utf8()..]),
+            other => return other,
+        }
+    }
+    x.len().cmp(&y.len()).then_with(|| a.cmp(b))
+}
+
 /// Turns a crash on a broken file into an error.
 pub fn guard<T>(work: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|why| {
         let text = why.downcast_ref::<String>().map(String::as_str).or_else(|| why.downcast_ref::<&str>().copied());
         Err(anyhow::anyhow!("the reader crashed on this file: {}", text.unwrap_or("no reason was given")))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_in_the_order_of_the_website() {
+        let right = ["_a", "0c9b.dds", "0c230a.dds", "2e943.dds", "02eec.dds", "2f8bb.dds", "9dd.dds", "19a5.dds", "A2", "a10", "b"];
+        let mut mixed = right;
+        mixed.reverse();
+        mixed.sort_by(|a, b| natural(a, b));
+        assert_eq!(mixed, right);
+    }
+
+    #[test]
+    fn a_crash_becomes_an_error() {
+        assert!(guard(|| -> anyhow::Result<()> { panic!("broken") }).unwrap_err().to_string().contains("broken"));
+    }
 }

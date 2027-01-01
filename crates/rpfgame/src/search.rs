@@ -1,11 +1,12 @@
 use crate::scripts::Lists;
-use crate::{FileId, Game, Item, Kind, Progress, guard};
+use crate::{FileId, Game, Item, Kind, Place, Progress, Walk, guard};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use regex::Regex;
 use rpfcore::script::Wanted;
 use rpfcore::vicerpf::hash::{joaat, name64};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::atomic::Ordering;
 
 /// Larger files are not converted to look for a hash in them.
@@ -24,13 +25,23 @@ pub struct Query {
     pub include: String,
     pub exclude: String,
     pub most_per_file: usize,
+    /// Also the folders in folders, and the archives in archives.
+    pub deep: bool,
+    pub nested: bool,
+    /// Larger files are not read, in bytes. 0 reads all of them.
+    pub most_size: u64,
 }
 
 #[derive(Clone, Debug)]
 pub struct Match {
-    /// The line, or 0 when it is not in a text.
+    /// The line and column, or 0 when it is not in a text.
     pub line: usize,
+    pub column: usize,
     pub preview: String,
+    /// What was found, as a part of `preview`.
+    pub span: Range<usize>,
+    /// The place in a script, for a match in its instructions.
+    pub at: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -40,13 +51,15 @@ pub struct Hit {
     pub matches: Vec<Match>,
     /// There is more than `matches` has.
     pub more: bool,
+    /// Only the bytes of a hash are the same, which is often a coincidence.
+    pub is_raw: bool,
 }
 
 /// Patterns for paths, where `*` stands for anything in one name and `**` for anything.
-struct Globs(Vec<(bool, Regex)>);
+pub struct Globs(Vec<(bool, Regex)>);
 
 impl Globs {
-    fn new(text: &str) -> Result<Globs> {
+    pub fn new(text: &str) -> Result<Globs> {
         let one = |p: &str| {
             let p = p.trim().replace('\\', "/");
             let p = p.trim_start_matches('/');
@@ -56,7 +69,11 @@ impl Globs {
         Ok(Globs(text.split([',', ';', '\n']).filter(|p| !p.trim().is_empty()).map(one).collect::<Result<_>>()?))
     }
 
-    fn fits(&self, path: &str) -> bool {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn fits(&self, path: &str) -> bool {
         let name = path.rsplit('/').next().unwrap_or(path);
         let tails = || std::iter::once(path).chain(path.match_indices('/').map(|(i, _)| &path[i + 1..]));
         self.0.iter().any(|(is_deep, re)| if *is_deep { tails().any(|t| re.is_match(t)) } else { re.is_match(name) })
@@ -126,7 +143,7 @@ struct Search<'a> {
 
 impl Search<'_> {
     fn new<'a>(query: &'a Query, lists: Option<&Lists>) -> Result<Search<'a>> {
-        let source = if query.is_regex { query.text.clone() } else { regex::escape(query.text.trim()) };
+        let source = if query.is_regex { query.text.clone() } else { regex::escape(&query.text) };
         let re = regex::RegexBuilder::new(&source).case_insensitive(!query.match_case).build().context("this is not a good regular expression")?;
         let hash = if query.is_regex { None } else { hash_text(&query.text) };
         let text = query.text.trim();
@@ -141,9 +158,9 @@ impl Search<'_> {
         };
         let mut natives = HashMap::new();
         for (at, name, all) in lists.into_iter().flat_map(|l| l.names.places()) {
-            // other tools write the name with ::
-            let fits = |n: &str| re.is_match(n) || re.is_match(&n.replace('.', "::"));
-            if text.len() > 2 && (fits(&name) || all.iter().any(|n| fits(n))) {
+            // the other lists write the name with ::
+            let fits = |n: &str| re.is_match(n) || re.is_match(&n.replace("::", "."));
+            if text.len() > 2 && (fits(&name) || all.iter().any(|n| fits(&n.name))) {
                 wanted.natives.extend([at]);
             }
             natives.insert(at, name);
@@ -157,40 +174,51 @@ impl Search<'_> {
         lines_of(&text, self.re.find_iter(&text).map(|m| m.range()), self.query.most_per_file)
     }
 
-    fn in_file(&self, game: &Game, item: &Item) -> Result<(Vec<Match>, bool)> {
+    fn in_file(&self, game: &Game, item: &Item) -> Result<(Vec<Match>, bool, bool)> {
+        let of = |(matches, more): (Vec<Match>, bool)| (matches, more, false);
         let file = item.file.as_ref().context("not a file")?;
         let FileId::Entry(id, i) = file else {
-            return Ok(self.in_text(&game.read(file)?));
+            return Ok(of(self.in_text(&game.read(file)?)));
         };
         let h = game.handle(id)?;
         if item.is_script() {
             let f = game.engine().find_in_script(h, *i, &self.wanted, &self.natives, self.query.most_per_file)?;
             if !f.found.is_empty() {
-                let show = |f: &rpfcore::script::Found| Match { line: 0, preview: if f.does.is_empty() { f.what.to_string() } else { format!("{} in {}", f.what, f.does) } };
-                return Ok((f.found.iter().map(show).collect(), f.more));
+                let show = |f: &rpfcore::script::Found| {
+                    let (kind, what, does) = (f.kind.to_string(), f.what.to_string(), f.does.to_string());
+                    let what = if kind == "text" { format!("{what:?}") } else { what };
+                    let preview = match () {
+                        _ if does.is_empty() => what.clone(),
+                        _ if kind == "native" => does,
+                        _ => format!("{what} in {does}"),
+                    };
+                    let start = preview.find(&what).unwrap_or(0);
+                    Match { line: 1, column: 1, span: start..(start + what.len()).min(preview.len()), preview, at: Some(f.at as u32) }
+                };
+                return Ok((f.found.iter().map(show).collect(), f.more, false));
             }
         }
         // the fast search only knows upper and lower case for the letters a to z
         if self.query.is_regex || !self.query.match_case && !self.query.text.is_ascii() {
-            return Ok(self.in_text(&game.read(file)?));
+            return Ok(of(self.in_text(&game.read(file)?)));
         }
         let (bytes, size) = self.hash.as_ref().map_or((Vec::new(), 0), |(h, _)| (h.bytes(), h.size));
-        let found = game.engine().find(h, *i, self.query.text.trim().as_bytes(), !self.query.match_case, &bytes, size)?;
+        let found = game.engine().find(h, *i, self.query.text.as_bytes(), !self.query.match_case, &bytes, size)?;
         if let Some(data) = found.data {
-            return Ok(self.in_text(&data));
+            return Ok(of(self.in_text(&data)));
         }
-        let Some((at, (_, pattern))) = found.hash_at.zip(self.hash.as_ref()) else { return Ok((Vec::new(), false)) };
+        let Some((at, (_, pattern))) = found.hash_at.zip(self.hash.as_ref()) else { return Ok((Vec::new(), false, false)) };
         // a hash is only text after the file is converted, as the preview does
         if found.size <= CONVERT_LIMIT {
             for part in game.view(file).unwrap_or_default().iter().filter(|p| p.kind == "text") {
                 let text = String::from_utf8_lossy(&part.bytes);
                 let found = lines_of(&text, pattern.find_iter(&text).filter_map(|m| Some(m.ok()?.range())), self.query.most_per_file);
                 if !found.0.is_empty() {
-                    return Ok(found);
+                    return Ok(of(found));
                 }
             }
         }
-        Ok((vec![Match { line: 0, preview: format!("As raw bytes, at 0x{at:X}") }], false))
+        Ok((vec![Match { line: 0, column: 0, preview: format!("As raw bytes, at 0x{at:X}"), span: 0..0, at: None }], false, true))
     }
 }
 
@@ -206,32 +234,58 @@ fn lines_of(text: &str, found: impl Iterator<Item = std::ops::Range<usize>>, mos
         let end = text[m.end..].find('\n').map_or(text.len(), |i| m.end + i);
         let from = (start.max(m.start.saturating_sub(BEFORE))..=m.start).find(|i| text.is_char_boundary(*i)).unwrap_or(m.start);
         let to = (m.end..=end.min(m.end + AFTER)).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(m.end);
-        let preview = text[from..to].trim().chars().map(|c| if c.is_control() && c != '\t' { '·' } else { c }).collect();
-        out.push(Match { line, preview });
+        let show = |c: char| if c.is_control() && c != '\t' { '·' } else { c };
+        let before: String = text[from..m.start].trim_start().chars().map(show).collect();
+        let found: String = text[m.start..m.end].chars().map(show).collect();
+        let after: String = text[m.end..to].trim_end().chars().map(show).collect();
+        let span = before.len()..before.len() + found.len();
+        out.push(Match { line, column: text[start..m.start].chars().count() + 1, preview: before + &found + &after, span, at: None });
     }
     (out, false)
 }
 
-/// Looks through every one of `files`, which `Game::walk` gives, with all threads. Each file with a match goes to `hit`.
+/// The files and folders that a search goes through, with their path.
+pub fn collect(game: &Game, places: &[Place], query: &Query, progress: &Progress) -> Result<Vec<(String, Item)>> {
+    let (include, exclude) = (Globs::new(&query.include)?, Globs::new(&query.exclude)?);
+    let mut out = Vec::new();
+    for place in places {
+        let start = game.trail(place).pop().map_or(String::new(), |t| t.0 + "/");
+        let skip = |path: &str| exclude.fits(&format!("{start}{path}"));
+        let how = Walk { deep: true, nested: query.nested, containers: !query.in_files, stores: !query.in_files, skip: &skip, stop: &|| progress.is_stopped() };
+        let how = if query.deep { how } else { Walk { deep: false, ..how } };
+        let files = game.walk(place, how).into_iter().map(|(path, item)| (format!("{start}{path}"), item));
+        out.extend(files.filter(|(path, item)| {
+            let is_small = query.most_size == 0 || item.size <= query.most_size;
+            (include.is_empty() || include.fits(path)) && (!query.in_files || item.kind == Kind::File && is_small)
+        }));
+    }
+    Ok(out)
+}
+
+/// Looks through every one of `files`, which `collect` gives, with all threads. Each file with a match goes to `hit`.
 pub fn search(game: &Game, files: &[(String, Item)], query: &Query, lists: Option<&Lists>, progress: &Progress, hit: &(dyn Fn(Hit) + Sync)) -> Result<()> {
     let search = Search::new(query, lists)?;
-    let (include, exclude) = (Globs::new(&query.include)?, Globs::new(&query.exclude)?);
+    let text = query.text.to_lowercase();
     progress.total.store(files.len(), Ordering::Relaxed);
     files.par_iter().for_each(|(path, item)| {
         if progress.is_stopped() {
             return;
         }
-        let is_wanted = (include.0.is_empty() || include.fits(path)) && !exclude.fits(path);
-        if is_wanted && !query.in_files && search.re.is_match(item.name.rsplit('/').next().unwrap_or(&item.name)) {
-            hit(Hit { path: path.clone(), item: item.clone(), matches: Vec::new(), more: false });
-        }
-        if is_wanted && query.in_files && item.kind == Kind::File {
-            // a file that can not be read has nothing to find
-            if let Ok((matches, more)) = guard(|| search.in_file(game, item)) {
-                if !matches.is_empty() {
-                    hit(Hit { path: path.clone(), item: item.clone(), matches, more });
+        let give = |matches, more, is_raw| hit(Hit { path: path.clone(), item: item.clone(), matches, more, is_raw });
+        if !query.in_files {
+            let has_hash = || item.entry.as_ref().is_some_and(|e| format!("{:016x}", e.hash).contains(&text));
+            if search.re.is_match(path) || has_hash() {
+                give(Vec::new(), false, false);
+            }
+        } else {
+            match guard(|| search.in_file(game, item)) {
+                Ok((matches, more, is_raw)) if !matches.is_empty() => give(matches, more, is_raw),
+                Ok(_) => {}
+                Err(_) => {
+                    progress.failed.fetch_add(1, Ordering::Relaxed);
                 }
             }
+            progress.bytes.fetch_add(item.size, Ordering::Relaxed);
         }
         progress.add_done();
     });
@@ -266,6 +320,6 @@ mod tests {
     fn a_match_knows_its_line() {
         let text = "one\ntwo é three\nthree";
         let (found, more) = lines_of(text, text.match_indices("three").map(|(i, m)| i..i + m.len()), 1);
-        assert_eq!((found[0].line, found[0].preview.as_str(), more), (2, "two é three", true));
+        assert_eq!((found[0].line, found[0].column, &found[0].preview[found[0].span.clone()], more), (2, 7, "three", true));
     }
 }

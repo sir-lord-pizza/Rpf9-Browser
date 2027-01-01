@@ -1,9 +1,7 @@
-use crate::ui;
+use crate::ui::{self, *};
 use gpui::{prelude::*, *};
-use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Editor, EditorState, Search};
-use gpui_component::theme::ActiveTheme;
-use gpui_component::{Sizable, v_flex};
+use gpui_component::scroll::ScrollableElement;
 use std::sync::Arc;
 
 /// Longer texts get a simple list of lines, because an editor needs a lot of memory for them.
@@ -19,8 +17,11 @@ enum Body {
 pub struct TextView {
     body: Body,
     text: Arc<str>,
+    /// The name of the file that it can be saved as.
+    name: String,
     facts: SharedString,
     is_wrapped: bool,
+    scroll: UniformListScrollHandle,
 }
 
 pub fn language(lang: &str, ext: &str) -> &'static str {
@@ -37,9 +38,9 @@ fn starts(text: &str) -> Vec<u32> {
 }
 
 impl TextView {
-    pub fn new(text: Arc<str>, language: &'static str, window: &mut Window, cx: &mut Context<Self>) -> TextView {
+    pub fn new(text: Arc<str>, language: &'static str, name: String, window: &mut Window, cx: &mut Context<Self>) -> TextView {
         let lines = starts(&text);
-        let facts = format!("{} lines, {}", ui::count(lines.len()), ui::size(text.len() as u64)).into();
+        let facts = format!("{} lines, {}", ui::count(lines.len()), ui::bytes(text.len() as u64)).into();
         let body = if text.len() <= MOST_IN_EDITOR {
             let value = SharedString::from(text.clone());
             Body::Editor(cx.new(|cx| {
@@ -50,10 +51,17 @@ impl TextView {
         } else {
             Body::Lines(text.clone(), Arc::new(lines))
         };
-        TextView { body, text, facts, is_wrapped: false }
+        TextView { body, text, name, facts, is_wrapped: false, scroll: UniformListScrollHandle::new() }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
     }
 
     pub fn go_to(&mut self, line: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Body::Lines(..) = &self.body {
+            self.scroll.scroll_to_item(line.saturating_sub(1), ScrollStrategy::Center);
+        }
         if let Body::Editor(state) = &self.body {
             let to = gpui_component::input::Position { line: line.saturating_sub(1) as u32, character: 0 };
             state.update(cx, |s, cx| s.set_cursor_position(to, window, cx));
@@ -64,10 +72,9 @@ impl TextView {
 impl Render for TextView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match &self.body {
-            Body::Editor(state) => Editor::new(state).readonly(true).bordered(false).appearance(false).h(relative(1.)).font_family(ui::MONO).text_sm().into_any_element(),
+            Body::Editor(state) => Editor::new(state).readonly(true).bordered(false).appearance(false).h(relative(1.)).font_family(ui::MONO).text_size(px(12.5)).into_any_element(),
             Body::Lines(text, lines) => {
                 let (text, lines) = (text.clone(), lines.clone());
-                let color = cx.theme().muted_foreground;
                 uniform_list("lines", lines.len(), move |range, _, _| {
                     range
                         .map(|i| {
@@ -78,31 +85,35 @@ impl Render for TextView {
                                 .flex()
                                 .h(px(19.))
                                 .whitespace_nowrap()
-                                .child(div().flex_none().w(px(80.)).pr_4().text_right().text_color(color).child((i + 1).to_string()))
+                                .child(div().flex_none().w(px(80.)).pr_4().text_right().text_color(rgb(FG_3)).child((i + 1).to_string()))
                                 .child(SharedString::from(line[..cut].replace('\t', "    ")))
                         })
                         .collect::<Vec<_>>()
                 })
                 .size_full()
+                .track_scroll(&self.scroll)
                 .font_family(ui::MONO)
-                .text_sm()
+                .text_size(px(12.5))
                 .into_any_element()
             }
         };
         let is_editor = matches!(self.body, Body::Editor(_));
-        v_flex()
+        let (name, text, all) = (self.name.clone(), self.text.clone(), self.text.clone());
+        let ext = name.rsplit_once('.').map_or("txt", |x| x.1).to_owned();
+        column()
             .size_full()
             .child(
-                ui::bar(cx)
-                    .child(Button::new("copy").small().ghost().label("Copy all").on_click(cx.listener(|this, _, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(this.text.to_string())))))
+                bar()
+                    .child(muted(self.facts.clone()))
+                    .child(grow())
                     .when(is_editor, |d| {
-                        d.child(Button::new("find").small().ghost().label("Find").tooltip("Ctrl+F").on_click(cx.listener(|this, _, window, cx| {
+                        d.child(btn("find", "Find").icon("search").small().ghost().tip("Ctrl+F").on_click(cx.listener(|this, _, window, cx| {
                             if let Body::Editor(state) = &this.body {
                                 state.focus_handle(cx).focus(window, cx);
                                 window.dispatch_action(Box::new(Search), cx);
                             }
                         })))
-                        .child(Button::new("wrap").small().ghost().label(if self.is_wrapped { "Do not wrap" } else { "Wrap lines" }).on_click(cx.listener(|this, _, window, cx| {
+                        .child(btn("wrap", if self.is_wrapped { "Do not wrap" } else { "Wrap lines" }).small().ghost().on_click(cx.listener(|this, _, window, cx| {
                             this.is_wrapped = !this.is_wrapped;
                             if let Body::Editor(state) = &this.body {
                                 state.update(cx, |s, cx| s.set_soft_wrap(this.is_wrapped, window, cx));
@@ -110,15 +121,21 @@ impl Render for TextView {
                             cx.notify();
                         })))
                     })
-                    .child(div().flex_1())
-                    .child(div().text_color(cx.theme().muted_foreground).child(self.facts.clone())),
+                    .child(btn("copy", "").icon("copy").small().ghost().tip("Copy everything").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(all.to_string()))))
+                    .child(btn("save-text", format!("Save as .{ext}")).icon("download").small().on_click(move |_, window, cx| {
+                        let text = text.clone();
+                        ui::save_as(&name, move || Ok(text.as_bytes().to_vec()), window, cx);
+                    })),
             )
             .child(div().flex_1().min_h_0().w_full().child(body))
     }
 }
 
 /// The bytes of a file as numbers.
-pub struct HexView(pub Arc<Vec<u8>>);
+pub struct HexView {
+    data: Arc<Vec<u8>>,
+    scroll: UniformListScrollHandle,
+}
 
 const ROW: usize = 16;
 
@@ -135,12 +152,17 @@ fn hex_line(at: usize, row: &[u8]) -> String {
     out
 }
 
+impl HexView {
+    pub fn new(data: Arc<Vec<u8>>) -> HexView {
+        HexView { data, scroll: UniformListScrollHandle::new() }
+    }
+}
+
 impl Render for HexView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let data = self.0.clone();
-        v_flex().size_full().child(ui::bar(cx).text_color(cx.theme().muted_foreground).child(ui::size(data.len() as u64))).child(
-            uniform_list("hex", data.len().div_ceil(ROW), move |range, _, _| range.map(|i| div().h(px(19.)).px_3().whitespace_nowrap().child(hex_line(i * ROW, &data[i * ROW..(i * ROW + ROW).min(data.len())]))).collect::<Vec<_>>()).flex_1().min_h_0().font_family(ui::MONO).text_sm(),
-        )
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let data = self.data.clone();
+        let lines = move |range: std::ops::Range<usize>, _: &mut Window, _: &mut App| range.map(|i| div().h(px(19.)).px(px(12.)).whitespace_nowrap().child(hex_line(i * ROW, &data[i * ROW..(i * ROW + ROW).min(data.len())]))).collect::<Vec<_>>();
+        div().relative().size_full().pt(px(6.)).child(uniform_list("hex", self.data.len().div_ceil(ROW), lines).track_scroll(&self.scroll).size_full().font_family(ui::MONO).text_size(px(12.5))).vertical_scrollbar(&self.scroll)
     }
 }
 

@@ -17,7 +17,9 @@ name = "rpfapp"
 rpfgame = { path = "../rpfgame" }
 anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }
+dirs = "7"
 glam = "0.34"
+futures-lite = "2"
 gltf = { version = "1.4", default-features = false, features = ["import", "utils", "names", "KHR_materials_unlit", "extras"] }
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
