@@ -1,0 +1,263 @@
+use crate::audio::Sound;
+use crate::ui;
+use gpui::{prelude::*, *};
+use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::slider::{Slider, SliderEvent, SliderState};
+use gpui_component::theme::ActiveTheme;
+use gpui_component::{Sizable, h_flex, v_flex};
+use rpfgame::rpfcore::bink::Video;
+use rpfgame::sound;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Instant;
+
+pub struct Frame {
+    number: usize,
+    width: u32,
+    height: u32,
+    /// BGRA, already on a checkerboard when you can look through the video.
+    pixels: Vec<u8>,
+}
+
+/// What the window and the thread that decodes tell each other.
+struct Shared {
+    /// The frame that should be on the screen now.
+    wanted: AtomicUsize,
+    is_closed: AtomicBool,
+    frame: Mutex<Option<Frame>>,
+    wake: Condvar,
+    lock: Mutex<()>,
+    error: Mutex<Option<String>>,
+}
+
+pub struct Loaded {
+    video: Video,
+    sound: Option<sound::Samples>,
+    frames: usize,
+    rate: f64,
+    facts: String,
+}
+
+impl Loaded {
+    /// Slow, so not for the thread of the window.
+    pub fn read(bytes: Vec<u8>) -> anyhow::Result<Loaded> {
+        let (video, info) = Video::open(bytes)?;
+        let number = |key: &str| info[key].as_f64().unwrap_or(0.0);
+        let sound = if info["audio"][0]["supported"] == true { video.audio_wav(0).and_then(|wav| sound::wav(&wav)).ok() } else { None };
+        let rate = (number("fpsNum") / number("fpsDen").max(1.0)).max(1.0);
+        let facts = format!("{} × {}  ·  {rate:.2} frames a second  ·  {}", number("width"), number("height"), if sound.is_some() { "with sound" } else { "no sound" });
+        Ok(Loaded { video, sound, frames: number("frames") as usize, rate, facts })
+    }
+}
+
+/// Plays one video. A thread of its own decodes the frames.
+pub struct VideoView {
+    shared: Arc<Shared>,
+    sound: Option<Sound>,
+    image: Option<Arc<RenderImage>>,
+    frames: usize,
+    rate: f64,
+    facts: SharedString,
+    /// When the picture started to move, and at which second, without a sound to follow.
+    since: Option<(Instant, f64)>,
+    at: f64,
+    is_playing: bool,
+    is_looping: bool,
+    place: Entity<SliderState>,
+    _slider: Subscription,
+}
+
+fn checker(x: usize, y: usize) -> f32 {
+    if (x / 12 + y / 12) % 2 == 0 { 58.0 } else { 38.0 }
+}
+
+/// The planes of a frame, as the reader packs them, as BGRA.
+pub fn bgra(number: usize, data: &[u8]) -> Option<Frame> {
+    let word = |i: usize| Some(u32::from_le_bytes(data.get(i * 4..i * 4 + 4)?.try_into().ok()?) as usize);
+    let (width, height, has_alpha) = (word(0)?, word(1)?, word(2)? == 1);
+    let (half_w, half_h) = (width.div_ceil(2), height.div_ceil(2));
+    let (y, rest) = data.get(12..)?.split_at_checked(width * height)?;
+    let (u, rest) = rest.split_at_checked(half_w * half_h)?;
+    let (v, alpha) = rest.split_at_checked(half_w * half_h)?;
+    if has_alpha && alpha.len() < width * height {
+        return None;
+    }
+    let mut pixels = vec![255u8; width * height * 4];
+    for (row, out) in pixels.chunks_exact_mut((width * 4).max(1)).enumerate() {
+        for (x, p) in out.chunks_exact_mut(4).enumerate() {
+            let (i, half) = (row * width + x, row / 2 * half_w + x / 2);
+            let (y, u, v) = (y[i] as f32, u[half] as f32 - 128.0, v[half] as f32 - 128.0);
+            let mut color = [y + 1.772 * u, y - 0.344136 * u - 0.714136 * v, y + 1.402 * v];
+            if has_alpha {
+                let a = alpha[i] as f32 / 255.0;
+                color = color.map(|c| c.clamp(0.0, 255.0) * a + checker(x, row) * (1.0 - a));
+            }
+            (p[0], p[1], p[2]) = (color[0] as u8, color[1] as u8, color[2] as u8);
+        }
+    }
+    Some(Frame { number, width: width as u32, height: height as u32, pixels })
+}
+
+fn decode(mut video: Video, shared: &Shared) {
+    let mut last = None;
+    while !shared.is_closed.load(Ordering::Relaxed) {
+        let wanted = shared.wanted.load(Ordering::Relaxed);
+        if last == Some(wanted) {
+            let guard = shared.lock.lock().unwrap();
+            drop(shared.wake.wait_timeout(guard, std::time::Duration::from_millis(200)));
+            continue;
+        }
+        last = Some(wanted);
+        match rpfgame::guard(|| video.frame_yuv(wanted, false)) {
+            Ok(data) => *shared.frame.lock().unwrap() = bgra(wanted, &data),
+            Err(why) => *shared.error.lock().unwrap() = Some(format!("{why:#}")),
+        }
+    }
+}
+
+impl VideoView {
+    pub fn new(loaded: Loaded, window: &mut Window, cx: &mut Context<Self>) -> VideoView {
+        let shared = Arc::new(Shared { wanted: AtomicUsize::new(0), is_closed: AtomicBool::new(false), frame: Mutex::default(), wake: Condvar::new(), lock: Mutex::new(()), error: Mutex::default() });
+        let (thread, video) = (shared.clone(), loaded.video);
+        std::thread::spawn(move || decode(video, &thread));
+        let place = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.0005));
+        let slider = cx.subscribe_in(&place, window, |this, _, e: &SliderEvent, _, cx| {
+            if let SliderEvent::Change(to) = e {
+                this.seek(to.end() as f64 * this.seconds(), cx);
+            }
+        });
+        // a video without a sound card still shows its pictures
+        let sound = loaded.sound.and_then(|s| Sound::new(s).ok());
+        VideoView { shared, sound, image: None, frames: loaded.frames.max(1), rate: loaded.rate, facts: loaded.facts.into(), since: None, at: 0.0, is_playing: false, is_looping: false, place, _slider: slider }
+    }
+
+    fn seconds(&self) -> f64 {
+        self.frames as f64 / self.rate
+    }
+
+    fn seek(&mut self, to: f64, cx: &mut Context<Self>) {
+        self.at = to.clamp(0.0, self.seconds());
+        self.since = self.is_playing.then(|| (Instant::now(), self.at));
+        if let Some(sound) = &mut self.sound {
+            let _ = sound.seek(self.at);
+        }
+        cx.notify();
+    }
+
+    fn step(&mut self, frames: f64, cx: &mut Context<Self>) {
+        self.set_playing(false, cx);
+        self.seek((self.at * self.rate).floor() / self.rate + (frames + 0.01) / self.rate, cx);
+    }
+
+    fn set_playing(&mut self, is_playing: bool, cx: &mut Context<Self>) {
+        if is_playing && self.at + 1.0 / self.rate >= self.seconds() {
+            self.seek(0.0, cx);
+        }
+        self.is_playing = is_playing;
+        self.since = is_playing.then(|| (Instant::now(), self.at));
+        if let Some(sound) = &self.sound {
+            if is_playing { sound.play() } else { sound.pause() }
+        }
+        cx.notify();
+    }
+
+    /// Follows the clock, and takes the newest frame.
+    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_playing {
+            // the sound decides, because ears notice a jump sooner than eyes
+            self.at = match &self.sound {
+                Some(sound) if !sound.is_done() => sound.at(),
+                _ => self.since.map_or(self.at, |(from, at)| at + from.elapsed().as_secs_f64()),
+            };
+            if self.at >= self.seconds() {
+                if self.is_looping {
+                    self.seek(0.0, cx);
+                } else {
+                    self.at = self.seconds();
+                    self.set_playing(false, cx);
+                }
+            }
+            let to = (self.at / self.seconds()) as f32;
+            self.place.update(cx, |p, cx| p.set_value(to, window, cx));
+        }
+        let wanted = ((self.at * self.rate) as usize).min(self.frames - 1);
+        if self.shared.wanted.swap(wanted, Ordering::Relaxed) != wanted {
+            self.shared.wake.notify_all();
+        }
+        if let Some(f) = self.shared.frame.lock().unwrap().take() {
+            debug_assert!(f.number < self.frames);
+            if let Some(old) = std::mem::replace(&mut self.image, ui::picture(f.width, f.height, f.pixels)) {
+                cx.drop_image(old, Some(window));
+            }
+        }
+    }
+
+    pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(old) = self.image.take() {
+            cx.drop_image(old, Some(window));
+        }
+    }
+}
+
+impl Drop for VideoView {
+    fn drop(&mut self) {
+        self.shared.is_closed.store(true, Ordering::Relaxed);
+        self.shared.wake.notify_all();
+    }
+}
+
+impl Render for VideoView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // this view draws itself again for each frame of the screen, as long as it is open
+        let view = cx.entity();
+        window.on_next_frame(move |window, cx| {
+            view.update(cx, |this, cx| {
+                this.tick(window, cx);
+                cx.notify();
+            })
+        });
+        let error = self.shared.error.lock().unwrap().clone();
+        v_flex()
+            .size_full()
+            .child(div().flex_1().min_h_0().w_full().flex().items_center().justify_center().bg(black()).children(self.image.clone().map(|i| img(i).size_full().object_fit(ObjectFit::Contain))).children(error.map(|e| ui::message(e, cx))))
+            .child(
+                h_flex()
+                    .flex_none()
+                    .w_full()
+                    .h(px(48.))
+                    .px_3()
+                    .gap_2()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .child(Button::new("play").small().primary().label(if self.is_playing { "Pause" } else { "Play" }).on_click(cx.listener(|this, _, _, cx| this.set_playing(!this.is_playing, cx))))
+                    .child(Button::new("back").small().ghost().label("−1").tooltip("One frame back").on_click(cx.listener(|this, _, _, cx| this.step(-1.0, cx))))
+                    .child(Button::new("next").small().ghost().label("+1").tooltip("One frame forward").on_click(cx.listener(|this, _, _, cx| this.step(1.0, cx))))
+                    .child(div().flex_1().child(Slider::new(&self.place)))
+                    .child(div().text_sm().child(format!("{} of {}", ui::time(self.at), ui::time(self.seconds()))))
+                    .child({
+                        let button = Button::new("loop").small().label("Loop");
+                        let button = if self.is_looping { button.primary() } else { button.ghost() };
+                        button.on_click(cx.listener(|this, _, _, cx| {
+                            this.is_looping = !this.is_looping;
+                            cx.notify();
+                        }))
+                    }),
+            )
+            .child(div().flex_none().px_3().pb_1().text_xs().text_color(cx.theme().muted_foreground).child(self.facts.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // GPUI has one of its own
+    use core::prelude::v1::test;
+
+    #[test]
+    fn a_frame_becomes_colors() {
+        let data = [&2u32.to_le_bytes()[..], &2u32.to_le_bytes(), &0u32.to_le_bytes(), &[255, 0, 128, 128], &[128], &[128]].concat();
+        let f = bgra(0, &data).unwrap();
+        assert_eq!((&f.pixels[..4], &f.pixels[4..8], &f.pixels[8..12]), (&[255; 4][..], &[0, 0, 0, 255][..], &[128, 128, 128, 255][..]));
+        assert!(bgra(0, &data[..15]).is_none());
+    }
+}
