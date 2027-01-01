@@ -68,7 +68,7 @@
   let allPicked = $derived(items.length > 0 && shownPicks === items.length);
   let filtering = $derived(!!filter.trim());
 
-  const FIXED = 28 + 100 + 100 + 150 + 16;
+  const FIXED = 28 + 100 + 100 + 16;
   let measure: CanvasRenderingContext2D | null = null;
   let nameWidth = $derived.by(() => {
     measure ??= document.createElement('canvas').getContext('2d');
@@ -94,7 +94,21 @@
     for (const t of new Set(items.map(typeOf))) w = Math.max(w, measure.measureText(t).width);
     return Math.max(110, Math.ceil(w) + 12 + 8);
   });
-  let tableWidth = $derived(Math.max(nameWidth, 160) + typeWidth + FIXED);
+  let storageWidth = $derived.by(() => {
+    measure ??= document.createElement('canvas').getContext('2d');
+    if (!measure || !scroller) return 150;
+    const st = getComputedStyle(scroller);
+    measure.font = `${st.fontSize} ${st.fontFamily}`;
+    const label = (text: string) => measure!.measureText(text).width + 16;
+    const widths = new Map<string, number>();
+    for (const { row } of items) {
+      if (!row) continue;
+      const key = `${row[12]} ${row[13]} ${row[9] > 0}`;
+      if (!widths.has(key)) widths.set(key, (row[12] === 'none' ? 0 : label(String(row[12]))) + (row[13] ? 28 : 0) + (row[9] > 0 ? label('rsc') : 0));
+    }
+    return Math.max(80, Math.ceil(Math.max(0, ...widths.values())) + 14 + 8);
+  });
+  let tableWidth = $derived(Math.max(nameWidth, 160) + typeWidth + storageWidth + FIXED);
 
   let start = $derived(Math.max(0, Math.floor((scrollTop - HEAD) / ROW) - 10));
   let visible = $derived(items.slice(start, start + Math.ceil(height / ROW) + 20));
@@ -289,7 +303,7 @@
     </div>
   {:else}
     <div class="body" bind:this={scroller} bind:clientHeight={height} onscroll={() => (scrollTop = scroller!.scrollTop)} role="grid" tabindex="0">
-      <div class="table" style="min-width:{tableWidth}px; --type:{typeWidth}px">
+      <div class="table" style="min-width:{tableWidth}px; --type:{typeWidth}px; --storage:{storageWidth}px">
       <div class="head" role="row">
       <span class="pick"><input type="checkbox" checked={allPicked} indeterminate={shownPicks > 0 && !allPicked} onchange={() => setPicked(items, !allPicked)} title="Select everything in the list (Ctrl+A)" aria-label="Select everything in the list" /></span>
       <button class="c name" onclick={() => sortBy('name')}>Name {sortKey === 'name' ? (sortDir > 0 ? '↑' : '↓') : ''}</button>
@@ -518,7 +532,7 @@
     text-align: right;
   }
   .c.flags {
-    width: 150px;
+    width: var(--storage);
     flex: none;
     display: flex;
     gap: 4px;
