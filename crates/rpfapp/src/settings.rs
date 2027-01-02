@@ -46,7 +46,7 @@ impl Settings {
         let mut all = Settings::load();
         work(&mut all);
         // without them the next start only asks again
-        let _ = std::fs::create_dir_all(rpfgame::data_dir()).and_then(|()| std::fs::write(file(), serde_json::to_vec_pretty(&all).unwrap_or_default()));
+        let _ = rpfgame::whole(&file(), |part| Ok(std::fs::write(part, serde_json::to_vec_pretty(&all)?)?));
         all
     }
 }

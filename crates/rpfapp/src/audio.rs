@@ -3,13 +3,13 @@ use anyhow::{Context, Result};
 use rodio::buffer::SamplesBuffer;
 use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player};
 use rpfgame::sound::Samples;
-use std::cell::OnceCell;
+use std::cell::RefCell;
 use std::num::NonZero;
 use std::time::Duration;
 
 thread_local! {
     // the sound card of the window, which is only opened when something plays
-    static OUTPUT: OnceCell<Option<MixerDeviceSink>> = const { OnceCell::new() };
+    static OUTPUT: RefCell<Option<MixerDeviceSink>> = const { RefCell::new(None) };
 }
 
 /// One sound that can be paused and moved.
@@ -24,11 +24,12 @@ impl Sound {
     /// Makes a sound that is still paused.
     pub fn new(samples: Samples) -> Result<Sound> {
         let player = OUTPUT.with(|o| {
-            let output = o.get_or_init(|| {
-                let mut sink = DeviceSinkBuilder::open_default_sink().ok()?;
+            let mut output = o.borrow_mut();
+            if output.is_none() {
+                let mut sink = DeviceSinkBuilder::open_default_sink().context("no sound card was found")?;
                 sink.log_on_drop(false);
-                Some(sink)
-            });
+                *output = Some(sink);
+            }
             output.as_ref().map(|o| Player::connect_new(o.mixer())).context("no sound card was found")
         })?;
         player.pause();

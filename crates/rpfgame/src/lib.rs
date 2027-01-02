@@ -21,7 +21,22 @@ pub use rpfcore;
 pub use scripts::{Code, Lists, Scripts};
 pub use search::{Globs, Hit, Match, Query, collect, search};
 
+use anyhow::Context;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+
+/// Writes a file under another name first, so that a file with this name is always whole.
+pub fn whole(to: &Path, work: impl FnOnce(&Path) -> anyhow::Result<()>) -> anyhow::Result<()> {
+    let mut part = to.as_os_str().to_owned();
+    part.push(format!(".{}.part", std::process::id()));
+    let part = PathBuf::from(part);
+    std::fs::create_dir_all(to.parent().unwrap_or(to))?;
+    let result = work(&part).and_then(|()| std::fs::rename(&part, to).with_context(|| format!("writing {}", to.display())));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    result
+}
 
 /// How far some long work is, and a way to stop it.
 #[derive(Default)]
@@ -105,6 +120,19 @@ pub fn guard<T>(work: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_is_whole_or_stays_as_it_was() {
+        let to = std::env::temp_dir().join(format!("whole{}", std::process::id())).join("a.txt");
+        whole(&to, |part| Ok(std::fs::write(part, "one")?)).unwrap();
+        let stopped = whole(&to, |part| {
+            std::fs::write(part, "tw")?;
+            anyhow::bail!("stopped")
+        });
+        let folder = to.parent().unwrap();
+        assert!(stopped.is_err() && std::fs::read(&to).unwrap() == b"one" && std::fs::read_dir(folder).unwrap().count() == 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn signs_are_in_the_order_of_a_browser() {

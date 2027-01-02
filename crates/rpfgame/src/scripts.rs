@@ -8,7 +8,7 @@ use rpfcode::{long_names, sentences, with_long_names, with_texts};
 use rpfcs::kept::{self, Calls, Kept};
 use rpfcs::session::{ListKind as CsKind, Session, Text, with_threads};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// The texts of the game in English.
@@ -18,6 +18,9 @@ const GROUP: usize = 12;
 /// The memory that one thread needs for a group, and what stays free for everything else.
 const GROUP_MEMORY: u64 = 1500 << 20;
 const FREE_MEMORY: u64 = 2 << 30;
+
+/// How much work on shared scripts stays on disk, for so many archives or lists of names.
+const KEPT: usize = 4;
 
 /// A script as C#.
 pub struct Code {
@@ -40,6 +43,7 @@ pub struct Lists {
     natives: Option<Vec<u8>>,
     long: HashMap<u64, String>,
     pub(crate) names: Natives,
+    /// Lists that could not be loaded, and why.
     pub problems: Vec<String>,
 }
 
@@ -99,6 +103,15 @@ fn place_of(session: &Session, program: u32) -> Result<usize> {
     (0..).map_while(|i| session.program(i)).position(|p| p.program == program).context("this script could not be read")
 }
 
+/// The lists of names change often, and each time the work on shared scripts is another large file.
+fn forget_old(folder: &Path) {
+    let mut all: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|x| Some((x.metadata().ok()?.modified().ok()?, x.path()))).collect();
+    all.sort();
+    for (_, path) in all.iter().rev().skip(KEPT) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 impl Scripts {
     pub fn open(game: &Game, id: &ArchiveId, lists: Arc<Lists>) -> Result<Scripts> {
         let scripts: Vec<Script> = game.entries(id)?.iter().filter(|e| e.is_script()).map(|e| Script { entry: e.index, hash: e.hash }).collect();
@@ -156,8 +169,8 @@ impl Scripts {
                 progress.say("Working on the scripts that many others use");
                 let bytes = self.make_shared(game)?;
                 // without a copy on disk the work is done again next time
-                let part = file.with_extension(std::process::id().to_string());
-                let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file)).and_then(|()| std::fs::write(&part, &bytes)).and_then(|()| std::fs::rename(&part, &file));
+                let _ = crate::whole(&file, |part| Ok(std::fs::write(part, &bytes)?));
+                forget_old(file.parent().unwrap_or(&file));
                 Kept::read(&bytes)?
             }
         };

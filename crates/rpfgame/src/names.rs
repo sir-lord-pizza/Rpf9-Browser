@@ -123,8 +123,7 @@ fn download(url: &str) -> Result<Vec<u8>> {
     match fetch(url) {
         Ok(bytes) => {
             // without a copy it is downloaded again next time
-            let part = file.with_extension(std::process::id().to_string());
-            let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file)).and_then(|()| std::fs::write(&part, &bytes)).and_then(|()| std::fs::rename(&part, &file));
+            let _ = crate::whole(&file, |part| Ok(std::fs::write(part, &bytes)?));
             unzip(bytes)
         }
         Err(why) => std::fs::read(&file).map_err(|_| why).and_then(unzip),

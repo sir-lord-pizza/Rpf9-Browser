@@ -301,25 +301,15 @@ fn write(film: Film, mut picture: impl FnMut(usize) -> Result<Vec<u8>> + Send + 
     Ok(())
 }
 
-/// A file that is not finished is taken away again.
-fn whole(to: &Path, work: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
-    let part = to.with_extension("mp4.part");
-    let result = work(&part).and_then(|()| std::fs::rename(&part, to).with_context(|| format!("writing {}", to.display())));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    result
-}
-
 /// Writes the whole video with its sound.
 pub fn save(bytes: Vec<u8>, to: &Path, progress: &Progress) -> Result<()> {
-    whole(to, |part| write_video(bytes, part, progress))
+    write_video(bytes, to, progress)
 }
 
 /// Writes drawings as a video without sound. `draw` gives RGBA pixels. Both sides of `size` have to be even.
 pub fn save_drawings(frames: usize, rate: f64, size: (u32, u32), mut draw: impl FnMut(usize) -> Result<Vec<u8>> + Send + 'static, to: &Path, progress: &Progress) -> Result<()> {
     let film = Film { frames: frames as u32, size, scale: (rate * 1000.).round().max(1.) as u32, step: 1000, sound: None };
-    whole(to, |part| write(film, move |n| Ok(planes(&draw(n)?, size)), part, progress))
+    write(film, move |n| Ok(planes(&draw(n)?, size)), to, progress)
 }
 
 /// RGBA as the planes that the encoder wants, with the numbers of standard television.

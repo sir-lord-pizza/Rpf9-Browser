@@ -223,9 +223,8 @@ fn field_path() -> PathBuf {
     crate::data_dir().join("fields.txt")
 }
 
-fn save(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::create_dir_all(path.parent().unwrap_or(path))?;
-    std::fs::write(path, bytes)
+fn save(path: &Path, bytes: &[u8]) -> Result<()> {
+    crate::whole(path, |part| Ok(std::fs::write(part, bytes)?))
 }
 
 impl Default for Game {
@@ -263,7 +262,7 @@ impl Game {
         self.change().use_exe(read);
         let engine = self.engine();
         save(&key_path(), &engine.key_file()?)?;
-        Ok(save(&field_path(), &engine.field_names())?)
+        save(&field_path(), &engine.field_names())
     }
 
     pub fn load_key_file(&self, path: &Path) -> Result<()> {
@@ -271,7 +270,7 @@ impl Game {
         let mut engine = self.change();
         engine.load_key_file(&bytes)?;
         self.known.store(engine.exe().known_ivs(), Ordering::Relaxed);
-        Ok(save(&key_path(), &bytes)?)
+        save(&key_path(), &bytes)
     }
 
     pub fn export_keys(&self, to: &Path) -> Result<()> {

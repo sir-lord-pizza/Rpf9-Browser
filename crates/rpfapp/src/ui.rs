@@ -401,7 +401,7 @@ pub fn save_to(name: &str, start: impl FnOnce(&mut Window, &mut App) + 'static, 
                 _ => return,
             };
             let _ = cx.update(|window, cx| start(window, cx));
-            let result = cx.background_executor().spawn(async move { rpfgame::guard(|| work(&to)) }).await;
+            let result = cx.background_executor().spawn(async move { rpfgame::whole(&to, |part| rpfgame::guard(|| work(part))) }).await;
             let _ = cx.update(|window, cx| {
                 end(cx);
                 let note = match result {

@@ -1,6 +1,6 @@
 //! One open menu: what is in it, its pictures, and what can be saved of it. Nothing here needs a window.
 use crate::ui;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;
 use rpfgame::{FileId, Game, Progress, mp4};
 use rpfgfx::draw::tiny_skia::{Color, ColorU8, Pixmap, Transform};
@@ -254,23 +254,15 @@ impl Menu {
             return mp4::save_drawings(clip.frames, rate, size, move |n| Ok(draw(n)?.take()), to, progress);
         }
         progress.total.store(clip.frames, Ordering::Relaxed);
-        let result = (|| {
-            let mut gif = Gif::new(std::io::BufWriter::new(std::fs::File::create(to)?), size.0, size.1)?;
-            // programs play a GIF that is faster than 50 frames a second much too slow
-            let step = (rate / 50.).ceil() as usize;
-            for frame in (0..clip.frames).step_by(step) {
-                if progress.is_stopped() {
-                    bail!("stopped");
-                }
-                gif.add(&draw(frame)?, step.min(clip.frames - frame) as f64 / rate)?;
-                progress.done.store(frame + 1, Ordering::Relaxed);
-            }
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = std::fs::remove_file(to);
+        let mut gif = Gif::new(std::io::BufWriter::new(std::fs::File::create(to)?), size.0, size.1)?;
+        // programs play a GIF that is faster than 50 frames a second much too slow
+        let step = (rate / 50.).ceil() as usize;
+        for frame in (0..clip.frames).step_by(step) {
+            ensure!(!progress.is_stopped(), "stopped");
+            gif.add(&draw(frame)?, step.min(clip.frames - frame) as f64 / rate)?;
+            progress.done.store(frame + 1, Ordering::Relaxed);
         }
-        result
+        Ok(())
     }
 }
 
@@ -324,8 +316,10 @@ mod tests {
         let progress = Progress::default();
         m.save_clip(Clip { id: None, frames: 3, inner: true, scale: 1., back: None, is_gif: true }, &to, &progress).unwrap();
         let gif = std::fs::read(&to).unwrap();
+        std::fs::remove_file(&to).unwrap();
         progress.stop();
-        assert!(gif.starts_with(b"GIF89a") && m.save_clip(Clip { id: None, frames: 3, inner: true, scale: 1., back: None, is_gif: true }, &to, &progress).is_err() && !to.exists());
+        assert!(gif.starts_with(b"GIF89a") && m.save_clip(Clip { id: None, frames: 3, inner: true, scale: 1., back: None, is_gif: true }, &to, &progress).is_err());
+        std::fs::remove_file(&to).unwrap();
         assert_eq!([even(1.), even(3.), even(4.)], [2, 4, 4]);
     }
 }

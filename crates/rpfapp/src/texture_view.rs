@@ -287,15 +287,15 @@ impl TextureView {
                 this.saving = Some(progress.clone());
                 cx.notify();
             });
-            let total = order.len();
-            let work = cx.background_executor().spawn(async move { save_all(&source, &list, &order, &folder, is_png, &progress) });
-            let failed = work.await;
+            let work = cx.background_executor().spawn(async move { save_all(&source, &list, &order, &folder, is_png, &progress).map(|bad| (bad, progress.counts().0, progress.is_stopped())) });
+            let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.saving = None;
                 window.push_notification(
-                    match failed {
-                        Ok(bad) if bad.is_empty() => Notification::success(format!("Saved {} images.", ui::count(total))),
-                        Ok(bad) => Notification::error(format!("{} images could not be saved. {}", ui::count(bad.len()), bad.iter().take(3).cloned().collect::<Vec<_>>().join(", "))),
+                    match result {
+                        Ok((_, done, true)) => Notification::info(format!("Stopped. {} images were saved.", ui::count(done))),
+                        Ok((bad, done, _)) if bad.is_empty() => Notification::success(format!("Saved {} images.", ui::count(done))),
+                        Ok((bad, ..)) => Notification::error(format!("{} images could not be saved. {}", ui::count(bad.len()), bad.iter().take(3).cloned().collect::<Vec<_>>().join(", "))),
                         Err(why) => Notification::error(format!("The images could not be saved: {why:#}")),
                     },
                     cx,
