@@ -76,8 +76,8 @@
   <form class="form" onsubmit={submit}>
     <div class="line">
       <div class="modes">
-        <button type="button" class:on={o.mode === 'names'} onclick={() => (o.mode = 'names')}>In file names</button>
-        <button type="button" class:on={o.mode === 'contents'} onclick={() => (o.mode = 'contents')}>In file contents</button>
+        <button class={{ on: o.mode === 'names' }} type="button" onclick={() => (o.mode = 'names')}>In file names</button>
+        <button class={{ on: o.mode === 'contents' }} type="button" onclick={() => (o.mode = 'contents')}>In file contents</button>
       </div>
       <div class="where">
         <span class="muted">Search in</span>
@@ -154,7 +154,7 @@
     {#each search.results.slice(0, shown) as r, i (i)}
       <div class="res">
         <div class="file" role="button" tabindex="0" onclick={() => (r.hit ? toggle(i) : openRow(r))} onkeydown={(e) => e.key === 'Enter' && (r.hit ? toggle(i) : openRow(r))} oncontextmenu={(e) => ask(e, r)}>
-          {#if r.hit}<span class="tw" class:open={!expanded.has(i)}><Icon name="chevron" size={11} /></span>{/if}
+          {#if r.hit}<span class={['tw', { open: !expanded.has(i) }]}><Icon name="chevron" size={11} /></span>{/if}
           <span class="ico {r.node.kind}"><Icon name={iconFor(r.node)} size={14} /></span>
           <span class="nm">{r.node.name}</span>
           <span class="pth muted">{r.path}</span>

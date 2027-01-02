@@ -254,13 +254,13 @@
       </button>
       {#each crumbs as c, i (c.id)}
         {#if i > 0}<span class="sep">/</span>{/if}
-        <button class="crumb" class:last={i === crumbs.length - 1} onclick={() => app.navigate(c)}>{c.name}</button>
+        <button class={['crumb', { last: i === crumbs.length - 1 }]} onclick={() => app.navigate(c)}>{c.name}</button>
       {/each}
     </div>
     <div class="tools">
       <input class="input small" placeholder="Filter this folder" bind:value={filter} />
       <button class="btn small" onclick={searchHere} title="Search inside this folder"><Icon name="search" size={13} />Search here</button>
-      <button class="btn small" class:primary={picks.length > 0} onclick={extractHere} disabled={!st.filled || (!picks.length && !items.length)}>
+      <button class={['btn small', { primary: picks.length > 0 }]} onclick={extractHere} disabled={!st.filled || (!picks.length && !items.length)}>
         <Icon name="download" size={13} />{picks.length ? `Extract ${count(picks.length)} selected` : filtering ? `Extract ${count(items.length)} shown` : 'Extract'}
       </button>
     </div>
@@ -316,9 +316,7 @@
       <div style="height:{items.length * ROW}px; position:relative">
         {#each visible as n, k (n.id)}
           <div
-            class="r"
-            class:sel={app.file === n}
-            class:picked={picked.has(n.id)}
+            class={['r', { sel: app.file === n, picked: picked.has(n.id) }]}
             style="top:{(start + k) * ROW}px"
             role="row"
             tabindex="-1"
@@ -330,7 +328,7 @@
             <span class="pick"><input type="checkbox" checked={picked.has(n.id)} onclick={(e) => clickBox(e, n)} tabindex="-1" aria-label="Select {n.name}" /></span>
             <span class="c name">
               <span class="ico {n.kind}"><Icon name={iconFor(n)} size={15} /></span>
-              <span class="nm" class:hash={n.unnamed} title={n.unnamed ? "The name of this file is not known, so it shows as its name hash" : undefined}>{n.name}</span>
+              <span class={['nm', { hash: n.unnamed }]} title={n.unnamed ? "The name of this file is not known, so it shows as its name hash" : undefined}>{n.name}</span>
             </span>
             <span class="c type muted">{typeOf(n)}</span>
             <span class="c num">{n.kind === 'dir' || n.kind === 'store' ? (n.children ? bytes(n.size) : '') : n.kind === 'texture' ? `${n.storeTexture?.width}×${n.storeTexture?.height}` : bytes(n.size)}</span>

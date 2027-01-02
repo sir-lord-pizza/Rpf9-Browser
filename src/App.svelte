@@ -143,15 +143,15 @@
       <button class="btn" onclick={() => (app.dialog = 'goto')} disabled={!app.roots.length} title="Go to a path (Ctrl+G)"><Icon name="open" size={15} />Go to</button>
       <button class="btn" onclick={() => (app.dialog = 'models')} disabled={!app.roots.length} title="Save lists of vehicles, peds, weapons and objects"><Icon name="download" size={15} />Model lists</button>
       <div class="modes">
-        <button class:on={app.mode === 'browse'} onclick={() => (app.mode = 'browse')}>Browse</button>
-        <button class:on={app.mode === 'search'} onclick={() => (app.mode = 'search')} title="Ctrl+Shift+F"><Icon name="search" size={13} />Search</button>
+        <button class={{ on: app.mode === 'browse' }} onclick={() => (app.mode = 'browse')}>Browse</button>
+        <button class={{ on: app.mode === 'search' }} onclick={() => (app.mode = 'search')} title="Ctrl+Shift+F"><Icon name="search" size={13} />Search</button>
       </div>
     </div>
     <div class="status">
-      <button class="pill" class:good={!!app.keys} onclick={() => (app.dialog = 'keys')}>
+      <button class={['pill', { good: !!app.keys }]} onclick={() => (app.dialog = 'keys')}>
         <Icon name="key" size={13} />{app.keys ? 'Keys loaded' : 'No keys'}
       </button>
-      <button class="pill" class:good={app.names.status === 'ready'} class:bad={app.names.status === 'error'} onclick={() => (app.dialog = 'names')}>
+      <button class={['pill', { good: app.names.status === 'ready', bad: app.names.status === 'error' }]} onclick={() => (app.dialog = 'names')}>
         {#if app.names.status === 'loading'}<Icon name="spinner" size={13} />{:else}<Icon name="tag" size={13} />{/if}
         {app.names.status === 'ready' ? `${count(app.names.count)} names` : app.names.status === 'loading' ? `Loading names ${app.names.progress}` : app.names.status === 'off' ? 'Names off' : app.names.status === 'error' ? 'Names failed' : 'Names'}
       </button>
@@ -176,7 +176,7 @@
         <h1>Open GTA VI archives without installing anything.</h1>
         <p>Browse RPF9 archives and nested archives, read text files with syntax colors, view textures, search names and contents, and extract what you need. Your files never leave your computer.</p>
         <div class="steps">
-          <button class="step" class:done={!!app.keys} onclick={() => (app.dialog = 'keys')}>
+          <button class={['step', { done: !!app.keys }]} onclick={() => (app.dialog = 'keys')}>
             <span class="num">{#if app.keys}<Icon name="check" size={14} />{:else}1{/if}</span>
             <div><b>Load the keys</b><span class="muted">{app.keys ? 'Done. They are saved in this browser.' : 'Pick game_scarlett_master.exe once.'}</span></div>
           </button>

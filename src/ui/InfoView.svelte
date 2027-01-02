@@ -86,7 +86,7 @@
       {#each rows as r, i (i)}
         <tr>
           <th title={r.hint}>{r.k}{#if r.hint}<span class="q">?</span>{/if}</th>
-          <td class:mono={r.mono}>{r.v}</td>
+          <td class={{ mono: r.mono }}>{r.v}</td>
         </tr>
       {/each}
     </tbody>

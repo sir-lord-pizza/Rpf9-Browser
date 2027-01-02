@@ -6,8 +6,7 @@
 </script>
 
 <svg
-  class="icon {cls}"
-  class:spin={name === 'spinner'}
+  class={[`icon ${cls}`, { spin: name === 'spinner' }]}
   width={size}
   height={size}
   viewBox="0 0 24 24"

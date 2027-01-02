@@ -191,7 +191,7 @@
         </div>
         <div class="sources">
           {#each list as x (x.id)}
-            <label class="source" class:off={!x.on} class:unconfirmed={x.unconfirmed}>
+            <label class={['source', { off: !x.on, unconfirmed: x.unconfirmed }]}>
               <input type="checkbox" checked={x.on} onchange={() => toggle(x)} />
               <div class="src-main">
                 <div class="src-top">

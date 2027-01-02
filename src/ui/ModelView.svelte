@@ -298,7 +298,7 @@
   </div>
   {#if !loading && !error}
     {#if wanted.length}
-      <div class="tex" class:all={!missing.length}>
+      <div class={['tex', { all: !missing.length }]}>
         <Icon name={missing.length ? 'alert' : 'check'} size={14} />
         <span><b>Textures: {found} of {wanted.length - placeholders} found</b>{#if placeholders}{' '}and {placeholders} {placeholders === 1 ? 'placeholder' : 'placeholders'} (checkerboard){/if}{#if missing.length}{' '}in {storeCount} open texture {storeCount === 1 ? 'store' : 'stores'}{/if}</span>
         <span class="grow"></span>

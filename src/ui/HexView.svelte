@@ -67,7 +67,7 @@
         <div class="line" style="top:{(l.off / PER) * ROW + 4 - top + scrollTop}px">
           <span class="off">{l.off.toString(16).toUpperCase().padStart(8, '0')}</span>
           <span class="bytes">
-            {#each l.hex as h, i}<span class:gap={i === 8} class:mark={l.off + i === mark} class:zero={h === '00'}>{h}</span>{/each}
+            {#each l.hex as h, i}<span class={{ gap: i === 8, mark: l.off + i === mark, zero: h === '00' }}>{h}</span>{/each}
           </span>
           <span class="ascii">{l.ascii}</span>
         </div>

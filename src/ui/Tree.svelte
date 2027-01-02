@@ -52,8 +52,7 @@
   <div style="height:{flat.length * ROW}px; position:relative">
     {#each visible as { node: n, depth, open, loading, error, expandable }, k (n.id)}
       <div
-        class="row"
-        class:active={app.dir === n || app.file === n}
+        class={['row', { active: app.dir === n || app.file === n }]}
         style="top:{(start + k) * ROW}px; padding-left:{8 + depth * 14}px"
         role="treeitem"
         aria-selected={app.dir === n}
@@ -65,7 +64,7 @@
         title={error || n.name}
       >
         {#if expandable}
-          <button class="twist" class:open onclick={(e) => (e.stopPropagation(), app.toggle(n))} aria-label="Expand">
+          <button class={['twist', { open }]} onclick={(e) => (e.stopPropagation(), app.toggle(n))} aria-label="Expand">
             <Icon name="chevron" size={12} />
           </button>
         {:else}
