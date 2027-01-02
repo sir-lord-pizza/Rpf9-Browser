@@ -28,6 +28,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run check
+      - run: cargo test --locked -p rpfcode -p rpfcore -p rpfcs -p rpfgfx -p rpfscript -p rpfweb --features rpfgfx/paint --lib
       - run: npm version 0.0.${{ github.run_number }} --no-git-tag-version
       - run: npm run build
         env:
@@ -128,6 +130,15 @@ jobs:
           if [ ! -f files/rpf9-browser-macos-arm64.zip ]; then
             latest=false
             echo "::warning::This release has no file for macOS, because that build failed."
+          fi
+          # a build that failed can run again, and then only its file is still missing
+          if gh release view "v0.0.$NUMBER" > /dev/null 2>&1; then
+            gh release upload "v0.0.$NUMBER" files/* --clobber
+            newest=$(gh release list --limit 1 --json tagName --jq '.[0].tagName')
+            if [ "$newest" = "v0.0.$NUMBER" ]; then
+              gh release edit "v0.0.$NUMBER" --latest=$latest
+            fi
+            exit 0
           fi
           gh release create "v0.0.$NUMBER" files/* --latest=$latest --target "$GITHUB_SHA" --title "Rpf9 Browser Desktop v0.0.$NUMBER" --notes-file changes.md
         env:
