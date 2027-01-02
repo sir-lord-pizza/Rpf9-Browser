@@ -183,11 +183,12 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (app.menu) return;
+    if (app.menu || app.dialog) return;
     const target = e.target as HTMLElement;
     const inList = !!scroller?.contains(target);
     if (target.tagName === 'INPUT' && !(inList && e.key !== ' ')) return;
-    if (!app.dialog && (inList || target === document.body)) {
+    if (target.closest?.('.cm-editor, textarea, select')) return;
+    if (inList || target === document.body) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
         e.preventDefault();
         return setPicked(items, true);
@@ -207,7 +208,7 @@
       app.select(n);
       const top = j * ROW;
       if (scroller && (top < scroller.scrollTop || top + ROW + HEAD > scroller.scrollTop + scroller.clientHeight - ROW)) scroller.scrollTop = top - scroller.clientHeight / 2;
-    } else if (e.key === 'Enter' && app.file) {
+    } else if (e.key === 'Enter' && app.file && (inList || target === document.body)) {
       open(app.file);
     } else if (e.key === 'Backspace' && dir?.parent) {
       void app.navigate(dir.parent);

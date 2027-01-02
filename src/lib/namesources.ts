@@ -60,11 +60,15 @@ export const sources = {
   all(): NameSource[] {
     return [...BUILTIN, ...this.custom()];
   },
-  addUrl(url: string) {
+  // gives what is wrong with the address, or nothing
+  addUrl(url: string): string {
+    if (!/^https:\/\/./.test(url)) return 'The address has to start with https://.';
     const list = this.custom();
+    if (list.some((s) => s.urls.includes(url))) return 'This address is in the list already.';
     const name = url.split('/').pop() || url;
     list.push({ id: `url:${url}`, label: name, description: url, homepage: url, urls: [url], format: Format.Auto, size: '', custom: true });
     localStorage.setItem('nameSourcesCustom', JSON.stringify(list));
+    return '';
   },
   remove(id: string) {
     localStorage.setItem('nameSourcesCustom', JSON.stringify(this.custom().filter((s) => s.id !== id)));

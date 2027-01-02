@@ -39,9 +39,8 @@
 
   function addUrl(e: Event) {
     e.preventDefault();
-    const url = newUrl.trim();
-    if (!/^https?:\/\//.test(url)) return;
-    sources.addUrl(url);
+    const wrong = sources.addUrl(newUrl.trim());
+    if (wrong) return app.toast('error', wrong);
     newUrl = '';
     list = sources.all().map((x) => ({ ...x, on: sources.enabled(x.id) }));
     changed = true;
@@ -87,8 +86,16 @@
     if (app.dialog === 'duplicate') forAll = false;
   });
 
+  // without this, picking the same file again does nothing
+  function filesOf(e: Event): File[] {
+    const input = e.target as HTMLInputElement;
+    const files = [...(input.files ?? [])];
+    input.value = '';
+    return files;
+  }
+
   async function pickExe(e: Event) {
-    const f = (e.target as HTMLInputElement).files?.[0];
+    const [f] = filesOf(e);
     if (f) {
       await app.loadExe(f);
       if (app.keys) app.dialog = null;
@@ -96,11 +103,17 @@
   }
 
   async function pickKey(e: Event) {
-    const f = (e.target as HTMLInputElement).files?.[0];
+    const [f] = filesOf(e);
     if (f) {
       await app.importKey(f);
       if (app.keys) app.dialog = null;
     }
+  }
+
+  // the keys in a dialog are not for what is behind it
+  function keydown(e: KeyboardEvent) {
+    e.stopPropagation();
+    if (e.key === 'Escape') closeDialog();
   }
 
   async function saveNames() {
@@ -109,7 +122,7 @@
   }
 
   async function addNames(e: Event) {
-    const files = [...((e.target as HTMLInputElement).files ?? [])];
+    const files = filesOf(e);
     if (!files.length) return;
     const all = await sources.files();
     for (const f of files) all.push({ name: f.name, text: new Uint8Array(await f.arrayBuffer()) });
@@ -135,8 +148,8 @@
 </script>
 
 {#if app.dialog}
-  <div class="scrim" role="presentation" onclick={closeDialog} onkeydown={(e) => e.key === 'Escape' && closeDialog()}>
-    <div class="dlg" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
+  <div class="scrim" role="presentation" onclick={closeDialog} >
+    <div class="dlg" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={keydown}>
       <button class="x btn ghost small icon" onclick={closeDialog} aria-label="Close"><Icon name="x" size={14} /></button>
 
       {#if app.dialog === 'keys'}

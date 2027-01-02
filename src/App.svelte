@@ -71,7 +71,12 @@
   async function drop(e: DragEvent) {
     e.preventDefault();
     dragging = false;
-    if (e.dataTransfer) void app.openFiles(await filesFromDrop(e.dataTransfer));
+    if (!app.ready) return app.toast('info', 'The page is still loading. Drop the files again in a moment.');
+    try {
+      if (e.dataTransfer) await app.openFiles(await filesFromDrop(e.dataTransfer));
+    } catch (why) {
+      app.toast('error', `These files could not be opened: ${(why as Error).message}`);
+    }
   }
 
   function drag(side: 'tree' | 'preview') {
@@ -107,6 +112,8 @@
     }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'g' && app.roots.length) {
       e.preventDefault();
+      // another window can still wait for an answer
+      if (app.dialog) return;
       app.dialog = 'goto';
       return;
     }
