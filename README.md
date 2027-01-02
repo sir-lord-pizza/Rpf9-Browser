@@ -111,6 +111,7 @@ On a Mac, `sh crates/rpfapp/mac/bundle.sh` makes a normal app of it. Each push t
 | [vicerpf](https://github.com/0x000NULL/vicerpf) | MIT | Archives, decryption, textures, most file readers and the main name list |
 | [OpenRage](https://github.com/ragetools/openrage) | [MIT](public/licenses/openrage.txt) | The C# decompiler, and names for natives and types |
 | [ViceHook](https://github.com/0x000NULL/vicehook) | CC BY 4.0 | Names of natives, based on the ScriptHook VI NativeDB |
+| [GTA6-StringsDatabase](https://github.com/OpenVI-CE-Team/GTA6-StringsDatabase) by [OpenVI-CE](https://github.com/OpenVI-CE-Team) | © 2026 OpenVI-CE | More than a million file names, downloaded from the project itself |
 | [gta6-namehash](https://github.com/tarekmania/gta6-namehash), [SixNG](https://github.com/holdmysocks/SixNG), [rage-tools-vi](https://github.com/lynxnathan/rage-tools-vi), [gta6-hash-database](https://github.com/NotHGM/gta6-hash-database) | Their own | Name lists, downloaded from the projects themselves |
 | [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs) | MIT or Apache 2.0 | BCPack textures |
 | [bink2-decoder](https://github.com/codingkoala/bink2-decoder) | Apache 2.0 | Bink 2 videos |

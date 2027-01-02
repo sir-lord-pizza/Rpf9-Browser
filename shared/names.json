@@ -34,6 +34,38 @@
     "size": "4 MB"
   },
   {
+    "id": "openvi-ce",
+    "label": "OpenVI-CE: GTA6-StringsDatabase",
+    "description": "More than a million file names, built and maintained by OpenVI-CE. © 2026 OpenVI-CE.",
+    "homepage": "https://github.com/OpenVI-CE-Team/GTA6-StringsDatabase",
+    "urls": [
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/anim.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/appdata0.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/audio.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/common.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/data.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/levels.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/movies.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/navmeshes.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/packs.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/script.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/shaders.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/textures.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/pack/core_bvh4/core_bvh4.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/pack/core_licenses/core_licenses_data.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/pack/core_restofworld/core_restofworld.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/pack/core_restofworld001/core_restofworld001.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/pack/shared_minigame000/shared_minigame000.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/pack/shared_minigame000_bvh4/shared_minigame000_bvh4.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/pack/story000/story000.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/pack/story000/story000_script.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/pack/story000_bvh4/story000_bvh4.txt",
+      "https://raw.githubusercontent.com/OpenVI-CE-Team/GTA6-StringsDatabase/main/GTA6/ArchiveItems/pack/story000_restofworld/story000_restofworld.txt"
+    ],
+    "format": 0,
+    "size": "35 MB"
+  },
+  {
     "id": "tarekmania-confirmed",
     "label": "gta6-namehash: confirmed",
     "description": "Names that GTA VI projects matched to real hashes of the game.",

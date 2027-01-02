@@ -332,7 +332,7 @@
         <h3>Use it from an AI assistant</h3>
         <p class="muted small">Assistants such as Claude can look through your game files too. <a href="https://github.com/sir-lord-pizza/Rpf9-Browser#use-it-from-an-ai-assistant" target="_blank" rel="noreferrer">See how to set that up</a>.</p>
         <h3>Credits</h3>
-        <p class="muted small">Archive reading, decryption and texture decoding come from <a href="https://github.com/0x000NULL/vicerpf" target="_blank" rel="noreferrer">vicerpf</a> (MIT) and <a href="https://github.com/Ahmet-Dedeler/bcpack-rs" target="_blank" rel="noreferrer">bcpack-rs</a> (MIT or Apache 2.0), compiled to WebAssembly. The C# decompiler comes from <a href="https://github.com/ragetools/openrage" target="_blank" rel="noreferrer">OpenRage</a> (<a href="licenses/openrage.txt" target="_blank">MIT license</a>). Not affiliated with Rockstar Games.</p>
+        <p class="muted small">Archive reading, decryption and texture decoding come from <a href="https://github.com/0x000NULL/vicerpf" target="_blank" rel="noreferrer">vicerpf</a> (MIT) and <a href="https://github.com/Ahmet-Dedeler/bcpack-rs" target="_blank" rel="noreferrer">bcpack-rs</a> (MIT or Apache 2.0), compiled to WebAssembly. The C# decompiler comes from <a href="https://github.com/ragetools/openrage" target="_blank" rel="noreferrer">OpenRage</a> (<a href="licenses/openrage.txt" target="_blank">MIT license</a>). Many file names come from the <a href="https://github.com/OpenVI-CE-Team/GTA6-StringsDatabase" target="_blank" rel="noreferrer">GTA6-StringsDatabase</a> by OpenVI-CE. Not affiliated with Rockstar Games.</p>
       {/if}
     </div>
   </div>
