@@ -88,9 +88,11 @@ export class CsReader {
     if (entry === undefined) {
       const hint = this.hints.get(program);
       const [likely] = [...this.hashes].find(([, hash]) => hash === hint) ?? [];
-      if (likely !== undefined) {
-        const b = this.read(likely);
-        if (this.programs.get(likely) === program) return b;
+      try {
+        const b = likely === undefined ? null : this.read(likely);
+        if (b && this.programs.get(likely!) === program) return b;
+      } catch {
+        // then the program counts as missing, unless another file has it
       }
       if (!this.scanned) this.scan();
       entry = this.entries.get(program);

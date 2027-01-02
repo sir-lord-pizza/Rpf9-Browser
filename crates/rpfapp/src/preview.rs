@@ -98,7 +98,7 @@ struct Script {
     is_writing: bool,
     error: Option<SharedString>,
     about: Vec<String>,
-    notice: Option<SharedString>,
+    notices: Vec<SharedString>,
     better: Better,
     is_help: bool,
 }
@@ -495,6 +495,7 @@ impl Preview {
         let Some(open) = &mut self.open else { return };
         let name = format!("{}.cs", open.item.name);
         let around = Arc::new(Around { modules: code.modules, types: code.types, lists: self.scripts.lists(&self.game) });
+        let problems = around.lists.problems.clone();
         let view = cx.new(|cx| TextView::new(text, name, Some(around), window, cx));
         cx.subscribe(&view, |this, _, Follow(file, spot): &Follow, cx| {
             if let Some((path, item)) = this.game.item(file) {
@@ -505,7 +506,8 @@ impl Preview {
         let view = Body::Text(view);
         if let Some(script) = &mut open.script {
             script.about = code.about;
-            script.notice = (code.failed > 0).then(|| format!("{} could not be written as C#. A comment in the code says which. The tab Instructions shows what they do, step by step.", if code.failed == 1 { "One function".into() } else { format!("{} functions", ui::count(code.failed)) }).into());
+            let failed = (code.failed > 0).then(|| format!("{} could not be written as C#. A comment in the code says which. The tab Instructions shows what they do, step by step.", if code.failed == 1 { "One function".into() } else { format!("{} functions", ui::count(code.failed)) }));
+            script.notices = failed.into_iter().chain(problems).map(SharedString::from).collect();
         }
         match open.parts.iter_mut().find(|p| p.0 == "C#") {
             Some(part) => part.1 = view,
@@ -682,7 +684,7 @@ impl Preview {
                 column().gap(px(5.)).child("The game does not keep everything of its original code. These are the notes of the decompiler of OpenRage on how to read this script.").children(script.about.iter().map(|l| row().items_start().gap(px(8.)).child("•").child(div().flex_1().min_w_0().child(l.clone())))),
             )
         });
-        column().flex_none().w_full().children(script.notice.clone().map(|n| self.notice("alert", AMBER, n))).children(better).children(help)
+        column().flex_none().w_full().children(script.notices.iter().map(|n| self.notice("alert", AMBER, n.clone()))).children(better).children(help)
     }
 
     fn preview(&self, open: &Open, cx: &mut Context<Self>) -> AnyElement {

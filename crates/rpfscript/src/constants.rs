@@ -26,6 +26,7 @@ pub fn constants_of(d: &[u8]) -> Result<Constants> {
         let long = |k: usize| u64::from_le_bytes(o[k..k + 8].try_into().unwrap());
         match op {
             46 => out.short.extend([short(0)]),
+            50 => out.short.extend([short(0), short(4), short(8), short(12)]),
             235 => out.short.extend([short(0), short(4)]),
             48 => out.long.extend([long(0)]),
             236 => out.long.extend([long(0), long(8)]),
@@ -58,9 +59,10 @@ mod tests {
         let ins = |op: u16, ops: &[u8]| [&op.to_le_bytes(), ops].concat();
         let short = |v: i32| ins(46, &v.to_le_bytes());
         let two = [5u64.to_le_bytes(), 0x42DC_813E_B4C3_3611u64.to_le_bytes()].concat();
-        let code = [short(7), short(-7), short(0x1234_5678), short(0x1234_5678), ins(48, &0xF57B_B1C9_7ED1_48F6u64.to_le_bytes()), ins(236, &two), ins(235, &[9, 0, 0, 0, 0x21, 0x43, 0x65, 0x07]), ins(144, &[])].concat();
+        let four: Vec<u8> = [1u32, 0x0A0B_0C0D, 2, 0x0A0B_0C0E].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let code = [ins(50, &four), short(7), short(-7), short(0x1234_5678), short(0x1234_5678), ins(48, &0xF57B_B1C9_7ED1_48F6u64.to_le_bytes()), ins(236, &two), ins(235, &[9, 0, 0, 0, 0x21, 0x43, 0x65, 0x07]), ins(144, &[])].concat();
         let found = constants_of(&program(&code)).unwrap();
-        assert_eq!(found, Constants { short: [0x1234_5678, 0x0765_4321].into(), long: [5, 0x42DC_813E_B4C3_3611, 0xF57B_B1C9_7ED1_48F6].into() });
+        assert_eq!(found, Constants { short: [0x1234_5678, 0x0765_4321, 0x0A0B_0C0D, 0x0A0B_0C0E].into(), long: [5, 0x42DC_813E_B4C3_3611, 0xF57B_B1C9_7ED1_48F6].into() });
         assert!(constants_of(b"no script").is_err());
     }
 

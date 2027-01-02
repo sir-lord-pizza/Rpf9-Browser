@@ -147,6 +147,8 @@ impl Search<'_> {
         let re = regex::RegexBuilder::new(&source).case_insensitive(!query.match_case).build().context("this is not a good regular expression")?;
         let hash = if query.is_regex { None } else { hash_text(&query.text) };
         let text = query.text.trim();
+        // the code of scripts writes the name of a hash like this
+        let text = ["Hash(\"", "Hash64(\""].iter().find_map(|h| text.strip_prefix(h)?.strip_suffix("\")")).unwrap_or(text);
         let is_name = hash.is_none() && !query.is_regex && text.len() > 2 && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"_@.:-".contains(&b));
         let of_size = |size| hash.as_ref().filter(|h| h.size == size).map(|h| h.values.clone()).unwrap_or_default();
         let mut wanted = Wanted {
