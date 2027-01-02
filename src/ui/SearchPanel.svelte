@@ -57,6 +57,18 @@
     expanded = s;
   }
 
+  // thousands of results at once make the page slow, so the next ones come when you get near the end
+  const PAGE = 300;
+  let shown = $state(PAGE);
+  $effect(() => {
+    void search.started;
+    shown = PAGE;
+  });
+  function scroll(e: Event) {
+    const t = e.currentTarget as HTMLElement;
+    if (t.scrollTop + t.clientHeight > t.scrollHeight - 1000 && shown < search.results.length) shown += PAGE;
+  }
+
   let progress = $derived(search.total ? Math.round((search.done / search.total) * 100) : 0);
 </script>
 
@@ -138,8 +150,8 @@
     </div>
   {/if}
 
-  <div class="results">
-    {#each search.results as r, i (i)}
+  <div class="results" onscroll={scroll}>
+    {#each search.results.slice(0, shown) as r, i (i)}
       <div class="res">
         <div class="file" role="button" tabindex="0" onclick={() => (r.hit ? toggle(i) : openRow(r))} onkeydown={(e) => e.key === 'Enter' && (r.hit ? toggle(i) : openRow(r))} oncontextmenu={(e) => ask(e, r)}>
           {#if r.hit}<span class="tw" class:open={!expanded.has(i)}><Icon name="chevron" size={11} /></span>{/if}

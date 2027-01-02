@@ -101,15 +101,24 @@ self.onmessage = async (e: MessageEvent) => {
   if (msg.type === 'batch') {
     let bytes = 0;
     let failed = 0;
-    for (const t of msg.tasks as SearchTask[]) {
+    let broken = false;
+    let rest: SearchTask[] = [];
+    const tasks = msg.tasks as SearchTask[];
+    for (const [i, t] of tasks.entries()) {
       try {
         const { size, matches, more, raw }: { size: number; matches: SearchMatch[]; more: boolean; raw?: boolean } = t.file ? searchFile(t.file) : searchEntry(t);
         bytes += size;
         if (matches.length) post({ type: 'hit', hit: { task: t.id, matches, more, raw } });
-      } catch {
+      } catch (e) {
         failed++;
+        // the Rust code can not be used any more, so another worker has to do the others
+        if (e instanceof WebAssembly.RuntimeError || e instanceof RangeError) {
+          rest = tasks.slice(i + 1);
+          broken = true;
+          break;
+        }
       }
     }
-    post({ type: 'batchDone', count: msg.tasks.length, bytes, failed, memory: engine.memory });
+    post({ type: 'batchDone', count: tasks.length - rest.length, bytes, failed, memory: engine.memory, broken, rest });
   }
 };

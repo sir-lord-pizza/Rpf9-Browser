@@ -225,9 +225,18 @@ class Search {
 
     let next = 0;
     let busy = 0;
+    // from workers that had to stop in the middle
+    const again: SearchTask[][] = [];
     // a file has to be unpacked as a whole, so big ones wait until there is room
     const takeBatch = (): { tasks: SearchTask[]; size: number } | 'wait' | null => {
-      if (this.cancelled || next >= tasks.length) return null;
+      if (this.cancelled) return null;
+      const left = again.pop();
+      if (left) {
+        const size = left.reduce((sum, t) => sum + tasks[t.id].size, 0);
+        busy += size;
+        return { tasks: left, size };
+      }
+      if (next >= tasks.length) return null;
       if (busy > 0 && busy + tasks[next].size > MEMORY) return 'wait';
       const batch: SearchTask[] = [];
       let size = 0;
@@ -279,9 +288,10 @@ class Search {
             this.done += m.count;
             this.bytes += m.bytes;
             this.failed += m.failed;
+            if (m.rest.length) again.push(m.rest);
             release();
             // WebAssembly never gives memory back, so a thread that had a big file makes place for a new one
-            if (m.memory > WORKER_MEMORY && next < tasks.length) {
+            if ((m.broken || m.memory > WORKER_MEMORY) && (again.length || next < tasks.length)) {
               stop();
               start();
             } else feed();
@@ -323,6 +333,19 @@ class Search {
     this.raw = [];
     this.found = this.all.length;
     this.results = this.all.slice(0, MAX_SHOWN);
+  }
+
+  // results in something that is closed can not be opened
+  closed(root: TreeNode) {
+    const isIn = (n: TreeNode | null) => app.isInside(n, root);
+    if (isIn(this.start)) this.start = null;
+    if (![...this.all, ...this.raw].some((r) => isIn(r.node)) && !this.running) return;
+    this.cancel();
+    this.all = this.all.filter((r) => !isIn(r.node));
+    this.raw = this.raw.filter((r) => !isIn(r.node));
+    this.results = this.all.slice(0, MAX_SHOWN);
+    this.found = this.all.length;
+    this.matches = this.all.reduce((sum, r) => sum + (r.hit?.matches.length ?? 1), 0);
   }
 
   private onCancel: (() => void) | null = null;

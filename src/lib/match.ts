@@ -48,15 +48,10 @@ export function findMatches(bytes: Uint8Array, re: RegExp, max: number): { match
     const column = m.index - lineStart;
     const from = Math.max(lineStart, m.index - 80);
     const to = Math.min(lineEnd, m.index + m[0].length + 120);
-    const raw = text.slice(from, to);
-    const lead = raw.length - raw.trimStart().length;
-    matches.push({
-      line,
-      column: column + 1,
-      preview: raw.trim().replace(/[\x00-\x08\x0b-\x1f]/g, '·'),
-      start: m.index - from - lead,
-      end: m.index - from - lead + m[0].length,
-    });
+    const before = text.slice(from, m.index).trimStart();
+    const after = text.slice(m.index + m[0].length, to).trimEnd();
+    const preview = (before + m[0] + after).replace(/[\x00-\x08\x0b-\x1f]/g, '·');
+    matches.push({ line, column: column + 1, preview, start: before.length, end: before.length + m[0].length });
   }
   return { matches, more: false };
 }
