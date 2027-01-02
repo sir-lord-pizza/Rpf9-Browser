@@ -1,8 +1,13 @@
 //! Finds its way in the C# code of scripts. The website and the desktop app both use it.
+pub mod hashes;
 pub mod links;
+pub mod models;
+pub mod natives;
+mod notes;
 mod numbers;
 mod words;
 
+pub use notes::notes;
 pub use numbers::{long_names, with_long_names, with_texts};
 pub use words::{explain, sentences};
 

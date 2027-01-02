@@ -5724,6 +5724,8 @@ dependencies = [
 name = "rpfcode"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "fancy-regex",
  "regex",
  "serde",
  "serde_json",

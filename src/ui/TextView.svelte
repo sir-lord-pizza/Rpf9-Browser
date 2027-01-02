@@ -26,7 +26,7 @@
   import { findPanel } from '../lib/findpanel';
   import { wordHover } from '../lib/cswords';
   import type { HashKey } from '../lib/hash';
-  import { hashPattern, hashText, keysOf } from '../lib/hashtext';
+  import { withNames } from '../lib/hashtext';
   import { languageOf } from '../lib/kinds';
   import { nativeHover } from '../lib/nativehover';
   import { nativeNames } from '../lib/nativelists';
@@ -203,8 +203,8 @@
 
   // everything that the C# code can write for what the search found
   async function csPattern(texts: string[]): Promise<RegExp> {
-    const h = hashText(texts[0]);
-    if (h) return new RegExp(hashPattern(h, [...texts.slice(1), ...wordsOf(view!.state.doc.toString(), keysOf(h))]), 'gi');
+    const h = viewer().hashText(texts[0]);
+    if (h) return new RegExp(withNames(h, [...texts.slice(1), ...wordsOf(view!.state.doc.toString(), h.keys)]), 'gi');
     const [space, name] = texts[0].split('.');
     const row = name ? (await nativeNames()).find(space, name) : undefined;
     const words = row ? [row.name, ...row.all.map((x) => x.name.split('::').pop()!)] : texts;

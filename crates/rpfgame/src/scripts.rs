@@ -1,5 +1,5 @@
 use crate::names::{self, ListKind, NameChoice, ScriptList};
-use crate::natives::Natives;
+use rpfcode::natives::Natives;
 use crate::{ArchiveId, FileId, Game, Kind, Place, Progress};
 use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;

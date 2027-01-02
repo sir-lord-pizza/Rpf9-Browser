@@ -3,8 +3,16 @@ import { app } from './app.svelte';
 import { childrenOf, openArchive } from './archives';
 import { count, download } from './format';
 import { FatalError } from './rpc';
-import { archivesFor, modelList, type ListedFile, type ModelGroup, type ModelSource } from './modellists';
 import { isContainer, type TreeNode } from './tree';
+import type { ModelGroup } from './types';
+import { viewer } from './viewer';
+
+interface ListedFile {
+  path: string;
+  node: TreeNode;
+}
+
+const archiveOf = (path: string) => path.slice(0, path.indexOf('.rpf') + 4);
 
 class ModelExport {
   running = $state(false);
@@ -17,7 +25,7 @@ class ModelExport {
   private leftOut = new Set<string>();
 
   missing(groups: ModelGroup[], withFiles: boolean): string[] {
-    const paths = groups.flatMap((g) => archivesFor(g, withFiles));
+    const paths = groups.flatMap((g) => viewer().modelFolders(g, withFiles).map(archiveOf));
     return [...new Set(paths)].filter((p) => !openArchive(p));
   }
 
@@ -27,29 +35,16 @@ class ModelExport {
     this.error = '';
     this.skipped.clear();
     this.leftOut.clear();
-    const source: ModelSource<TreeNode> = {
-      files: (path) => this.files(path),
-      matches: async (f, pattern) => (await this.orSkip(f.path, () => app.metaMatches(f.item, pattern))) ?? [],
-      texts: async (f) => (await this.orSkip(f.path, () => this.texts(f.item))) ?? {},
-      leaveOut: (model) => this.leftOut.add(model),
-      progress: (what, done, total) => {
-        this.stopIfCancelled();
-        this.what = what;
-        this.done = done;
-        this.total = total;
-      },
-    };
     try {
       const lists: { name: string; input: string }[] = [];
       const failed: string[] = [];
       let models = 0;
       for (const g of groups) {
         try {
-          const list = await modelList(g, withFiles, source);
-          const found = Object.keys(list).length;
-          if (!found) throw new Error('nothing was found. The page needs the name lists for this, so check that they are on (the names button at the top).');
-          models += found;
-          lists.push({ name: `${g}.json`, input: JSON.stringify(list, null, 2) });
+          const list = await this.list(g, withFiles);
+          models += list.models;
+          for (const x of list.leftOut) this.leftOut.add(x);
+          lists.push({ name: `${g}.json`, input: list.json });
         } catch (e) {
           if (this.cancelled) return;
           failed.push(`The list of ${g} could not be made: ${(e as Error).message}`);
@@ -71,6 +66,33 @@ class ModelExport {
     } finally {
       this.running = false;
     }
+  }
+
+  // the Rust code says which files it needs, and makes the list of them
+  private async list(group: ModelGroup, withFiles: boolean) {
+    const files: ListedFile[] = [];
+    const folders = viewer().modelFolders(group, withFiles);
+    for (const [i, path] of folders.entries()) {
+      this.progress('Looking for files', i, folders.length);
+      files.push(...(await this.files(path)));
+    }
+    await app.call('modelsStart', { group, withFiles, files: files.map((f) => [f.path, f.node.row![2]]) });
+    for (;;) {
+      const batch = await app.call<{ what: string; files: number[] } | null>('modelsNext');
+      if (!batch) return app.call<{ models: number; json: string; leftOut: string[] }>('modelsFinish');
+      for (const [i, file] of batch.files.entries()) {
+        this.progress(batch.what, i, batch.files.length);
+        const { path, node } = files[file];
+        await this.orSkip(path, () => app.call('modelsRead', { ref: node.ref, entry: node.row![0], file }));
+      }
+    }
+  }
+
+  private progress(what: string, done: number, total: number) {
+    this.stopIfCancelled();
+    this.what = what;
+    this.done = done;
+    this.total = total;
   }
 
   private fail(why: string) {
@@ -96,7 +118,7 @@ class ModelExport {
     if (this.cancelled) throw new Error('Stopped');
   }
 
-  private async files(path: string): Promise<ListedFile<TreeNode>[]> {
+  private async files(path: string): Promise<ListedFile[]> {
     const cut = path.indexOf('.rpf') + 4;
     let at = openArchive(path.slice(0, cut));
     if (!at) throw new Error(`${path.slice(0, cut)} is not open.`);
@@ -105,23 +127,17 @@ class ModelExport {
       if (!next) throw new Error(`"${part}" is not in ${at.name}. The page finds folders by their name, so check that the name lists are on.`);
       at = next;
     }
-    const out: ListedFile<TreeNode>[] = [];
+    const out: ListedFile[] = [];
     const visit = async (children: TreeNode[], where: string) => {
       for (const c of children) {
         this.stopIfCancelled();
         const p = `${where}/${c.name}`;
         if (isContainer(c)) await visit((await this.orSkip(p, () => childrenOf(c))) ?? [], p);
-        else out.push({ path: p, hash: c.row![2], item: c });
+        else out.push({ path: p, node: c });
       }
     };
     await visit(await childrenOf(at), path);
     return out;
-  }
-
-  private async texts(n: TreeNode): Promise<Record<string, string>> {
-    const part = (await app.view(n)).find((p) => p.kind === 'text');
-    if (!part) throw new Error(`${n.name} could not be read as a list of texts.`);
-    return JSON.parse(new TextDecoder().decode(part.data));
   }
 }
 

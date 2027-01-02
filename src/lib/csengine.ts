@@ -4,6 +4,7 @@ interface Exports extends WasmExports {
   cs_init(exact: number): number;
   cs_reserve(len: number): void;
   cs_list(kind: number, label: number, labelLen: number, p: number, len: number): number;
+  cs_natives(): number;
   cs_program(file: bigint, p: number, len: number): number;
   cs_closure(program: number): number;
   cs_tables(): number;
@@ -69,6 +70,11 @@ export class CsEngine extends Wasm<Exports> {
 
   addList(kind: ListKind, label: string, bytes: Uint8Array) {
     this.json(this.with([label, bytes], (a, al, b, bl) => this.w.cs_list(kind, a, al, b, bl)));
+  }
+
+  // after the last list of natives
+  joinNatives() {
+    this.json(this.w.cs_natives());
   }
 
   // file is the hash of the name of the file, or 0

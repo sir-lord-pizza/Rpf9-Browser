@@ -36,10 +36,10 @@ serve({
   keyInfo: () => engine.keyInfo(),
   exportFieldNames: () => engine.fieldNamesExport(),
   importFieldNames: ({ bytes }: { bytes: Uint8Array }) => engine.fieldNamesImport(bytes),
-  metaMatches({ ref, entry, pattern }: { ref: ArchiveRef; entry: number; pattern: RegExp }) {
-    const found = engine.metaXml(archives.open(ref).h, entry).matchAll(pattern);
-    return [...new Set(Array.from(found, (m) => m[1]))];
-  },
+  modelsStart: ({ group, withFiles, files }: { group: string; withFiles: boolean; files: [string, string][] }) => engine.modelsStart(group, withFiles, files),
+  modelsNext: () => engine.modelsNext(),
+  modelsRead: ({ ref, entry, file }: { ref: ArchiveRef; entry: number; file: number }) => engine.modelsRead(archives.open(ref).h, entry, file),
+  modelsFinish: () => engine.modelsFinish(),
   view: ({ ref, entry }: { ref: ArchiveRef; entry: number }) => engine.view(archives.open(ref).h, entry, true).buffer,
   sound: ({ ref, entry, sound }: { ref: ArchiveRef; entry: number; sound: number }) => engine.sound(archives.open(ref).h, entry, sound).buffer,
   soundBytes: ({ bytes, sound }: { bytes: Uint8Array; sound: number }) => engine.soundBytes(bytes, sound).buffer,

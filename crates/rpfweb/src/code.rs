@@ -1,7 +1,14 @@
 //! Finds places in C# code for the page. A place there counts the way JavaScript does, so these turn them around.
+use rpfcode::hashes::HashText;
 use rpfcode::links::{self, Link};
-use rpfwasm::{finish_json, slice};
+use rpfcode::natives::Natives;
+use rpfwasm::{finish, finish_json, slice};
 use serde_json::{json, Value};
+use std::cell::RefCell;
+
+thread_local! {
+    static NATIVES: RefCell<Natives> = RefCell::default();
+}
 
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "env")]
@@ -144,6 +151,50 @@ pub unsafe extern "C" fn code_methods(p: *const u8, len: u32) -> u32 {
     let code = text(p, len);
     let mut places = Places::new(code);
     finish_json(Ok(links::methods(code).into_iter().map(|(at, r)| json!({ "at": at, "from": places.page(r.start), "to": places.page(r.end) })).collect()))
+}
+
+/// Forgets the lists of natives.
+#[no_mangle]
+pub extern "C" fn natives_reset() {
+    NATIVES.take();
+}
+
+/// Adds a list of natives. `source` is how the page calls it.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes, `source` to `source_len`.
+#[no_mangle]
+pub unsafe extern "C" fn natives_add(p: *const u8, len: u32, source: *const u8, source_len: u32) {
+    NATIVES.with_borrow_mut(|n| n.add(slice(p, len), text(source, source_len)));
+}
+
+#[no_mangle]
+pub extern "C" fn natives_rows() -> u32 {
+    finish_json(NATIVES.with_borrow(|n| Ok(serde_json::to_value(n.rows().collect::<Vec<_>>())?)))
+}
+
+/// What words mean and the other names of natives, as a comment for the top of a file.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn code_notes(p: *const u8, len: u32) -> u32 {
+    finish(Ok(NATIVES.with_borrow(|n| rpfcode::notes(text(p, len), n)).into_bytes()))
+}
+
+/// A hash in every way that people write one, or nothing.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn hash_text(p: *const u8, len: u32) -> u32 {
+    let text = text(p, len);
+    finish_json(Ok(HashText::read(text).map_or(Value::Null, |h| {
+        let key = |v: &u64| if h.size == 4 { json!(v) } else { json!(format!("0x{v:016X}")) };
+        // a number in JSON is not exact enough for 64 bits
+        let values: Vec<String> = h.values.iter().map(u64::to_string).collect();
+        json!({ "size": h.size, "values": values, "keys": h.values.iter().map(key).collect::<Vec<_>>(), "pattern": h.pattern(), "bytes": h.bytes(), "other": h.other(text) })
+    })))
 }
 
 /// What a word means that the decompiler had to make, or nothing.

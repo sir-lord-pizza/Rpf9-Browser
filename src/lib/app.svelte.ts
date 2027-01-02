@@ -1,5 +1,4 @@
 import { download } from './format';
-import { hashText, keysOf } from './hashtext';
 import type { HashKey } from './hash';
 import { loadWorkers, startWorker, wasmModule } from './workers';
 import { isMenu } from './kinds';
@@ -14,6 +13,7 @@ import { detect, fetchSource, sources, type Format } from './namesources';
 import { gunzipIfNeeded, storage } from './storage';
 import { computeSizes, fillArchive, fillStore, isContainer, node, walk, type ExtractTarget, type TreeNode } from './tree';
 import type { CodePlace, ExactPlace, ArchiveInfo, EntryRow, KeyInfo, StoreTexture, TextureInfo } from './types';
+import { viewer } from './viewer';
 
 const EXE_NAMES = ['game_scarlett_master.exe'];
 
@@ -572,10 +572,6 @@ class App {
     return unpackParts(new Uint8Array(await this.call<ArrayBuffer>('viewBytes', { bytes, name, listSounds })));
   }
 
-  metaMatches(n: TreeNode, pattern: RegExp) {
-    return this.call<string[]>('metaMatches', { ref: n.ref, entry: n.row![0], pattern });
-  }
-
   verify(n: TreeNode) {
     return this.call<{ ok: boolean; problems: string[]; notes: string[] }>('verify', { ref: n.ref });
   }
@@ -645,8 +641,8 @@ class App {
 
   // a hash that has a known name shows as that name, and on another line than the search saw it
   async openSearchResult(n: TreeNode, line: number, column: number, length: number, hash = '', nth = 0, code?: CodePlace) {
-    const h = hashText(hash || code?.text || '');
-    const names = h ? await this.namesOf(keysOf(h)) : [];
+    const h = viewer().hashText(hash || code?.text || '');
+    const names = h ? await this.namesOf(h.keys) : [];
     this.show(n);
     this.jumpTo = line > 0 ? { node: n, line, column, length, code, find: hash || code ? { texts: [hash || code!.text, ...names], nth } : undefined } : null;
   }

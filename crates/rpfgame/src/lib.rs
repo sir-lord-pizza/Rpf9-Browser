@@ -1,21 +1,19 @@
 //! A game folder on disk: what is in it, and everything that can be done with it. Nothing here draws, so the app and other
 //! programs can use it. Every function may be called from many threads at the same time.
-mod code;
 mod extract;
 mod game;
 mod modellists;
 pub mod mp4;
 mod names;
-mod natives;
 mod scripts;
 mod search;
 pub mod sound;
 
-pub use code::notes;
 pub use extract::{Extract, Target, What};
 pub use game::{Again, ArchiveId, ArchiveInfo, Entry, FileId, Game, Item, Kind, Place, StoreTexture, TextureInfo, Walk};
-pub use modellists::{GROUPS, Group, Lists as ModelLists, model_lists};
+pub use modellists::{Lists as ModelLists, model_lists};
 pub use names::{ListKind, NAME_LISTS, NameChoice, NameList, Names, data_dir, describe};
+pub use rpfcode::models::{GROUPS, Group};
 pub use rpfcode::{explain, links};
 pub use rpfcore;
 pub use scripts::{Code, Lists, Scripts};

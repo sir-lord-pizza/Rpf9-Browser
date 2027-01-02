@@ -1,7 +1,7 @@
 <script lang="ts">
   import { count } from '../lib/format';
   import { modelExport } from '../lib/modelexport.svelte';
-  import type { ModelGroup } from '../lib/modellists';
+  import type { ModelGroup } from '../lib/types';
   import Icon from './Icon.svelte';
 
   const GROUPS: { id: ModelGroup; label: string; about: string }[] = [

@@ -10,9 +10,9 @@ import { work } from './csworker';
 import { readable } from './files';
 import { Game } from './game';
 import { joaat, long, name64 } from '../src/lib/hash';
-import { hashText, keysOf } from '../src/lib/hashtext';
 import { natives, type Native } from './natives';
 import { SCRIPT } from '../src/lib/scripts';
+import { viewer } from '../src/lib/viewer';
 import { functionsOf, Scripts } from './scripts';
 
 const folder = process.argv[2] ?? process.env.RPF9_GAME_FOLDER;
@@ -201,10 +201,10 @@ tool(
   { value: z.string().min(1).describe('For example 0x1B7C6163, -1478936411, 0xF57BB1C97ED148F6 or kamacho') },
   async ({ value }) => {
     const v = value.trim();
-    const hash = hashText(v);
+    const hash = viewer().hashText(v);
     if (hash) {
-      const names = game.engine.hashNames(keysOf(hash));
-      return withWarnings(hash.values.map((n, i) => `0x${n.toString(16).toUpperCase().padStart(hash.size * 2, '0')} (${BigInt.asIntN(hash.size * 8, n)}) is ${names[keysOf(hash)[i]] ? `the hash of "${names[keysOf(hash)[i]]}"` : 'not the hash of a name in the lists'}.`).join('\n'));
+      const names = game.engine.hashNames(hash.keys);
+      return withWarnings(hash.values.map(BigInt).map((n, i) => `0x${n.toString(16).toUpperCase().padStart(hash.size * 2, '0')} (${BigInt.asIntN(hash.size * 8, n)}) is ${names[hash.keys[i]] ? `the hash of "${names[hash.keys[i]]}"` : 'not the hash of a name in the lists'}.`).join('\n'));
     }
     const h = joaat(v);
     return `"${v}"\n  joaat (32 bits): 0x${h.toString(16).toUpperCase().padStart(8, '0')} (${h | 0})\n  MurmurHash3 (64 bits): ${long(name64(v))}`;

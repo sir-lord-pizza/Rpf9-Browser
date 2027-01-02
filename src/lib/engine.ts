@@ -6,7 +6,10 @@ interface Exports extends WasmExports {
   load_exe(file: number, size: number): number;
   field_names_export(): number;
   field_names_import(p: number, len: number): number;
-  meta_xml(h: number, i: number): number;
+  models_start(p: number, len: number, withFiles: number, files: number, filesLen: number): number;
+  models_next(): number;
+  models_read(h: number, i: number, file: number): number;
+  models_finish(): number;
   view_entry(h: number, i: number, listSounds: number): number;
   view_bytes(p: number, len: number, name: number, nameLen: number, listSounds: number): number;
   sound_entry(h: number, i: number, sound: number): number;
@@ -119,8 +122,21 @@ export class Engine extends Wasm<Exports> {
     return this.json<{ fieldNames: number }>(this.with([b], (p, len) => this.w.field_names_import(p, len))).fieldNames;
   }
 
-  metaXml(h: number, i: number): string {
-    return this.string(this.w.meta_xml(h, i));
+  // gives the files to read, one by one with `modelsRead`, and after the last ones nothing
+  modelsNext(): { what: string; files: number[] } | null {
+    return this.json(this.w.models_next());
+  }
+
+  modelsStart(group: string, withFiles: boolean, files: [path: string, hash: string][]) {
+    this.json(this.with([group, JSON.stringify(files)], (p, len, f, filesLen) => this.w.models_start(p, len, +withFiles, f, filesLen)));
+  }
+
+  modelsRead(h: number, i: number, file: number) {
+    this.json(this.w.models_read(h, i, file));
+  }
+
+  modelsFinish(): { models: number; json: string; leftOut: string[] } {
+    return this.json(this.w.models_finish());
   }
 
   view(h: number, i: number, listSounds = false): Uint8Array {

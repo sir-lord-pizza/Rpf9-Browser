@@ -1,11 +1,12 @@
 import { downloadZip } from 'client-zip';
 import { app } from './app.svelte';
-import { codeNotes } from './codenotes';
 import { CSharp, type Libraries } from './csharp.svelte';
 import { download, fileName } from './format';
+import { nativeNames } from './nativelists';
 import { isScript } from './scripts';
 import { isContainer, type ExtractItem, type ExtractTarget, type TreeNode } from './tree';
 import { refKey } from './types';
+import { viewer } from './viewer';
 
 export const canPickFolder = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 
@@ -193,7 +194,9 @@ class Extract {
     if (!made.better) this.quick++;
     let { data } = made;
     if (this.notes) {
-      const notes = new TextEncoder().encode(await codeNotes(new TextDecoder().decode(data)));
+      // the notes have the other names of natives
+      await nativeNames();
+      const notes = new TextEncoder().encode(viewer().notes(new TextDecoder().decode(data)));
       const both = new Uint8Array(notes.length + data.length);
       both.set(notes);
       both.set(data, notes.length);

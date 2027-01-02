@@ -2,7 +2,7 @@ import { ListKind, type CsEngine, type CsStats } from './csengine';
 import type { Engine } from './engine';
 import type { HashKey } from './hash';
 import type { ScriptNames } from './namesources';
-import { NativeNames, openRageFirst } from './natives';
+import { openRageFirst } from './natives';
 
 export interface CsList {
   label: string;
@@ -53,10 +53,9 @@ export class CsReader {
   // gives the labels of the lists that could not be read
   addLists(lists: CsList[]): string[] {
     const refused = new Set<string>();
-    const natives = new NativeNames();
     for (const { label, file, kind, bytes } of openRageFirst(lists)) {
       try {
-        if (kind === 'natives') natives.add(new TextDecoder().decode(bytes), label);
+        if (kind === 'natives') this.cs.addList(ListKind.Natives, label, bytes);
         else this.cs.addList(kind === 'labels' ? ListKind.Labels : ListKind.Names, file, bytes);
         if (file === 'names-text64.tsv') this.cs.addList(ListKind.LongNames, file, bytes);
         if (file === 'names-programs.tsv') {
@@ -69,7 +68,7 @@ export class CsReader {
         refused.add(label);
       }
     }
-    if (natives.text) this.cs.addList(ListKind.Natives, 'the lists of native names', new TextEncoder().encode(natives.text));
+    this.cs.joinNatives();
     return [...refused];
   }
 

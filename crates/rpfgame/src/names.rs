@@ -1,4 +1,4 @@
-use crate::natives::Natives;
+use rpfcode::natives::Natives;
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use rpfcore::Engine;

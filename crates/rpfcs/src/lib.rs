@@ -5,6 +5,7 @@ pub mod tidy;
 
 use anyhow::{Context, Result};
 use or_gta6_script::{Profile, Stats};
+use rpfcode::natives::Natives;
 use rpfwasm::slice;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -26,6 +27,8 @@ struct State {
     stats: Stats,
     about: String,
     types: BTreeMap<String, u32>,
+    /// The lists of natives, joined to one.
+    natives: Natives,
     /// Names for hashes of 64 bits from the lists.
     long: HashMap<u64, String>,
 }
@@ -70,17 +73,32 @@ pub extern "C" fn cs_init(exact: u32) -> u32 {
 pub unsafe extern "C" fn cs_list(kind: u32, label: *const u8, label_len: u32, p: *const u8, len: u32) -> u32 {
     let (label, bytes) = (String::from_utf8_lossy(slice(label, label_len)), slice(p, len));
     finish_json(|s| {
+        if kind == 1 {
+            // the session only knows one list of natives
+            anyhow::ensure!(s.natives.add(bytes, &label), "this is not a list of natives");
+            return Ok(Value::Null);
+        }
         if kind == 3 {
             s.long.extend(rpfcode::long_names(bytes));
             return Ok(Value::Null);
         }
         let kind = match kind {
             0 => ListKind::Names,
-            1 => ListKind::Natives,
             2 => ListKind::Labels,
             _ => anyhow::bail!("there is no list of kind {kind}"),
         };
         s.session.add_list(kind, &label, bytes)?;
+        Ok(Value::Null)
+    })
+}
+
+/// Gives the joined lists of natives to the session, after the last one of them.
+#[no_mangle]
+pub extern "C" fn cs_natives() -> u32 {
+    finish_json(|s| {
+        if let Some(json) = s.natives.to_json() {
+            s.session.add_list(ListKind::Natives, "the lists of native names", &json)?;
+        }
         Ok(Value::Null)
     })
 }

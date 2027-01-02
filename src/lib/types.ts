@@ -1,3 +1,5 @@
+export type ModelGroup = 'vehicles' | 'peds' | 'weapons' | 'attachments' | 'objects';
+
 export interface KeyInfo {
   platform: string;
   ivs: number;

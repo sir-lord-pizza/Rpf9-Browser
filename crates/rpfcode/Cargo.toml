@@ -8,6 +8,10 @@ description = "Finds its way in the C# code of scripts: links, explanations, and
 
 [dependencies]
 vicerpf-core = { path = "../../vendor/vicerpf-core" }
+anyhow = "1"
 regex = { version = "1", default-features = false, features = ["std", "perf-cache", "perf-dfa", "perf-inline", "perf-literal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[dev-dependencies]
+fancy-regex = "0.16"

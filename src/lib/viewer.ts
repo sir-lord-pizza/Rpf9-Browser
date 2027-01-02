@@ -1,5 +1,8 @@
 import type { Link } from './codelinks';
 import type { Info, Op, Piece, Rect, Thing } from './gfx/types';
+import type { HashText } from './hashtext';
+import type { NativeRow } from './natives';
+import type { ModelGroup } from './types';
 import { instantiate, Wasm, type WasmExports } from './wasm';
 
 interface Exports extends WasmExports {
@@ -20,6 +23,12 @@ interface Exports extends WasmExports {
   code_around(p: number, len: number, at: number): number;
   code_methods(p: number, len: number): number;
   code_word(p: number, len: number): number;
+  code_notes(p: number, len: number): number;
+  hash_text(p: number, len: number): number;
+  natives_reset(): void;
+  natives_add(p: number, len: number, source: number, sourceLen: number): void;
+  natives_rows(): number;
+  models_folders(p: number, len: number, withFiles: number): number;
 }
 
 export interface Method {
@@ -101,6 +110,27 @@ export class Viewer extends Wasm<Exports> {
   // what a word means that the game does not have, and that the decompiler had to make
   explain(word: string): string | null {
     return this.json(this.with([word], (p, len) => this.w.code_word(p, len)));
+  }
+
+  // what words mean and the other names of natives, as a comment for the top of a file
+  notes(code: string): string {
+    return this.string(this.with([code], (p, len) => this.w.code_notes(p, len)));
+  }
+
+  hashText(text: string): HashText | null {
+    return this.json(this.with([text], (p, len) => this.w.hash_text(p, len)));
+  }
+
+  // joins these lists to one, which `notes` uses too
+  natives(lists: { label: string; bytes: Uint8Array }[]): NativeRow[] {
+    this.w.natives_reset();
+    for (const { label, bytes } of lists) this.with([bytes, label], (p, len, source, sourceLen) => this.w.natives_add(p, len, source, sourceLen));
+    return this.json(this.w.natives_rows());
+  }
+
+  // the folders and archives that a list of models needs
+  modelFolders(group: ModelGroup, withFiles: boolean): string[] {
+    return this.json(this.with([group], (p, len) => this.w.models_folders(p, len, +withFiles)));
   }
 
   // the functions in the order of the text, and where the line starts that names them

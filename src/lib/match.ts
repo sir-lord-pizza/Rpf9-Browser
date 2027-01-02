@@ -1,4 +1,4 @@
-import { hashBytes, hashPattern, hashText, type HashText } from './hashtext';
+import type { HashText } from './hashtext';
 import type { SearchMatch, SearchQuery } from './types';
 
 export function buildRegex(q: SearchQuery): RegExp {
@@ -6,19 +6,16 @@ export function buildRegex(q: SearchQuery): RegExp {
   return new RegExp(source, q.matchCase ? 'g' : 'gi');
 }
 
-export const hashIn = (q: SearchQuery): HashText | null => (q.regex ? null : hashText(q.text));
-
 export function placeOf(data: Uint8Array, h: HashText): number {
-  const bytes = hashBytes(h);
-  for (let s = 0; s < bytes.length; s += h.size) {
-    const want = bytes.subarray(s, s + h.size);
+  for (let s = 0; s < h.bytes.length; s += h.size) {
+    const want = h.bytes.slice(s, s + h.size);
     for (let at = data.indexOf(want[0]); at >= 0; at = data.indexOf(want[0], at + 1)) if (want.every((b, i) => data[at + i] === b)) return at;
   }
   return -1;
 }
 
 export function findHash(text: Uint8Array, h: HashText, max: number) {
-  const found = findMatches(text, new RegExp(hashPattern(h), 'gi'), max);
+  const found = findMatches(text, new RegExp(h.pattern, 'gi'), max);
   for (const m of found.matches) m.find = m.preview.slice(m.start, m.end);
   return found;
 }

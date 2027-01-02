@@ -3,6 +3,7 @@ use crate::{FileId, Game, Item, Kind, Place, Progress, Walk, guard};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use regex::Regex;
+use rpfcode::hashes::HashText;
 use rpfcore::script::Wanted;
 use rpfcore::vicerpf::hash::{joaat, name64};
 use std::collections::HashMap;
@@ -80,59 +81,6 @@ impl Globs {
     }
 }
 
-/// A hash as people and the files of the game write one.
-#[derive(Debug, PartialEq)]
-struct HashText {
-    size: usize,
-    values: Vec<u64>,
-}
-
-fn hash_text(text: &str) -> Option<HashText> {
-    let t = text.trim();
-    let bare = t.trim_start_matches('_');
-    let (hex, has_mark) = bare.strip_prefix("0x").or(bare.strip_prefix("0X")).map_or((bare, false), |h| (h, true));
-    let is_hex = hex.bytes().all(|b| b.is_ascii_hexdigit()) && (matches!(hex.len(), 8 | 16) || has_mark && (5..=16).contains(&hex.len()));
-    let (mut size, mut values) = (4, Vec::new());
-    if is_hex {
-        size = if hex.len() > 8 { 8 } else { 4 };
-        values.push(u64::from_str_radix(hex, 16).ok()?);
-    }
-    let digits = t.strip_prefix('-').unwrap_or(t);
-    if (7..=20).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
-        let n: i128 = t.parse().ok()?;
-        if (-(1 << 63)..1 << 64).contains(&n) {
-            if !is_hex {
-                size = if (-(1 << 31)..1 << 32).contains(&n) { 4 } else { 8 };
-            }
-            values.push(if size == 4 { n as u32 as u64 } else { n as u64 });
-        }
-    }
-    (!values.is_empty()).then_some(HashText { size, values })
-}
-
-impl HashText {
-    // both orders of bytes are used in the files of the game
-    fn bytes(&self) -> Vec<u8> {
-        let both = |v: &u64| {
-            let b = &v.to_be_bytes()[8 - self.size..];
-            b.iter().rev().chain(b).copied().collect::<Vec<_>>()
-        };
-        self.values.iter().flat_map(both).collect()
-    }
-
-    /// Every way to write it, never as a part of something longer.
-    fn pattern(&self) -> Result<fancy_regex::Regex> {
-        let (mut hex, mut numbers) = (Vec::new(), Vec::new());
-        for v in &self.values {
-            let full = format!("{v:0width$x}", width = self.size * 2);
-            let back: String = (0..self.size).rev().map(|i| &full[i * 2..i * 2 + 2]).collect();
-            hex.extend([format!("(?:0x)?{full}"), format!("0x0*{v:x}"), back]);
-            numbers.extend([v.to_string(), if self.size == 4 { (*v as i32).to_string() } else { (*v as i64).to_string() }]);
-        }
-        Ok(fancy_regex::Regex::new(&format!("(?i)(?<![0-9a-f])(?:{})(?![0-9a-f])|(?<![0-9a-z_.-])(?:{})(?![0-9a-z_.])", hex.join("|"), numbers.join("|")))?)
-    }
-}
-
 struct Search<'a> {
     query: &'a Query,
     re: Regex,
@@ -145,7 +93,7 @@ impl Search<'_> {
     fn new<'a>(query: &'a Query, lists: Option<&Lists>) -> Result<Search<'a>> {
         let source = if query.is_regex { query.text.clone() } else { regex::escape(&query.text) };
         let re = regex::RegexBuilder::new(&source).case_insensitive(!query.match_case).build().context("this is not a good regular expression")?;
-        let hash = if query.is_regex { None } else { hash_text(&query.text) };
+        let hash = if query.is_regex { None } else { HashText::read(&query.text) };
         let text = query.text.trim();
         // the code of scripts writes the name of a hash like this
         let text = ["Hash(\"", "Hash64(\""].iter().find_map(|h| text.strip_prefix(h)?.strip_suffix("\")")).unwrap_or(text);
@@ -167,7 +115,7 @@ impl Search<'_> {
             }
             natives.insert(at, name);
         }
-        let hash = hash.map(|h| h.pattern().map(|p| (h, p))).transpose()?;
+        let hash = hash.map(|h| fancy_regex::Regex::new(&format!("(?i){}", h.pattern())).map(|p| (h, p))).transpose()?;
         Ok(Search { query, re, hash, wanted, natives })
     }
 
@@ -307,18 +255,6 @@ pub fn search(game: &Game, files: &[(String, Item)], query: &Query, lists: Optio
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_hash_is_read_in_every_way_to_write_it() {
-        assert_eq!(hash_text("0x0EE2DFB2"), Some(HashText { size: 4, values: vec![0x0EE2DFB2] }));
-        assert_eq!(hash_text("-1718321218"), Some(HashText { size: 4, values: vec![(-1718321218i32) as u32 as u64] }));
-        assert_eq!(hash_text("0123456789abcdef").unwrap().size, 8);
-        assert!(hash_text("hello").is_none() && hash_text("12345").is_none());
-        let pattern = hash_text("0x0EE2DFB2").unwrap().pattern().unwrap();
-        for (text, fits) in [("a 249749426 b", true), ("0xEE2DFB2", true), ("1249749426", false), ("b2dfe20e", true), ("x0EE2DFB2F", false)] {
-            assert_eq!(pattern.is_match(text).unwrap(), fits, "{text}");
-        }
-    }
 
     #[test]
     fn a_hash_as_the_code_writes_it_is_its_name() {

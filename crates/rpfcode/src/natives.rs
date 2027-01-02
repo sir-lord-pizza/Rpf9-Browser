@@ -1,9 +1,10 @@
+use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
 /// A name of a native from one list.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct OtherName {
     pub name: String,
     pub source: String,
@@ -50,9 +51,9 @@ fn has_types(row: &Map<String, Value>) -> bool {
 }
 
 impl Natives {
-    /// Adds a list. The first list goes first, except where it only has a made up number.
-    pub fn add(&mut self, json: &[u8], source: &str) {
-        let Ok(Value::Object(all)) = serde_json::from_slice(json) else { return };
+    /// Adds a list. The first list goes first, except where it only has a made up number. `false` when this is no list.
+    pub fn add(&mut self, json: &[u8], source: &str) -> bool {
+        let Ok(Value::Object(all)) = serde_json::from_slice(json) else { return false };
         self.1 = OnceLock::new();
         // ViceHook has one list with a namespace in each native, OpenRage has a list for each namespace
         if let Some(Value::Object(own)) = all.get("natives") {
@@ -60,13 +61,14 @@ impl Natives {
                 let text = |key: &str| row[key].as_str().unwrap_or_default().to_owned();
                 self.add_one(text("namespace"), name.clone(), text("id"), row, source);
             }
-            return;
+            return true;
         }
         for (space, list) in &all {
             for (hash, row) in list.as_object().into_iter().flatten() {
                 self.add_one(space.clone(), row["name"].as_str().unwrap_or_default().to_owned(), hash.clone(), row, source);
             }
         }
+        true
     }
 
     fn add_one(&mut self, space: String, name: String, hash: String, row: &Value, source: &str) {
@@ -117,7 +119,30 @@ impl Natives {
     }
 }
 
+/// A native for the page.
+#[derive(Serialize)]
+pub struct Row<'a> {
+    /// The place in the game, or 0.
+    at: u32,
+    space: &'a str,
+    name: &'a str,
+    all: &'a [OtherName],
+    /// The names that are really different from its own.
+    others: Vec<&'a OtherName>,
+}
+
+impl Native {
+    fn others(&self) -> Vec<&OtherName> {
+        let mut seen = vec![bare(&self.name)];
+        self.all.iter().filter(|x| !seen.contains(&bare(&x.name)) && { seen.push(bare(&x.name)); true }).collect()
+    }
+}
+
 impl Natives {
+    pub fn rows(&self) -> impl Iterator<Item = Row<'_>> {
+        self.0.values().map(|n| Row { at: n.at, space: &n.space, name: &n.name, all: &n.all, others: n.others() })
+    }
+
     /// The other names of a native, by its name as the code writes it.
     pub fn other_names(&self, space: &str, name: &str) -> Vec<&OtherName> {
         let hashes = self.1.get_or_init(|| {
@@ -128,9 +153,7 @@ impl Natives {
             }
             out
         });
-        let Some(native) = hashes.get(&(space.to_owned(), name.to_owned())).and_then(|h| self.0.get(h)) else { return Vec::new() };
-        let mut seen = vec![bare(&native.name)];
-        native.all.iter().filter(|x| !seen.contains(&bare(&x.name)) && { seen.push(bare(&x.name)); true }).collect()
+        hashes.get(&(space.to_owned(), name.to_owned())).and_then(|h| self.0.get(h)).map(Native::others).unwrap_or_default()
     }
 }
 

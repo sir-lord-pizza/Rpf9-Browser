@@ -1,6 +1,6 @@
 import { Engine } from '../lib/engine';
-import { buildRegex, findHash, findMatches, hashIn, placeOf } from '../lib/match';
-import { hashBytes } from '../lib/hashtext';
+import { buildRegex, findHash, findMatches, placeOf } from '../lib/match';
+import type { HashText } from '../lib/hashtext';
 import { Archives } from '../lib/open';
 import { unpackParts } from '../lib/parts';
 import type { SearchMatch, SearchQuery, SearchTask } from '../lib/types';
@@ -13,7 +13,7 @@ const files = new Map<number, { size: number; name: string }>();
 const reader = new FileReaderSync();
 let query: SearchQuery;
 let re: RegExp;
-let hash: ReturnType<typeof hashIn>;
+let hash: HashText | null;
 let want = new Uint8Array();
 let hashes: Uint8Array | undefined;
 // the fast search only knows upper and lower case for the letters a to z
@@ -85,8 +85,8 @@ self.onmessage = async (e: MessageEvent) => {
     archives = new Archives(engine, files);
     query = msg.query;
     re = buildRegex(query);
-    hash = hashIn(query);
-    hashes = hash ? hashBytes(hash) : undefined;
+    hash = msg.hash;
+    hashes = hash ? Uint8Array.from(hash.bytes) : undefined;
     want = new TextEncoder().encode(query.text);
     engine.scriptQuery(msg.scripts);
     isPlain = !query.regex && (query.matchCase || /^[\x00-\x7f]*$/.test(query.text));

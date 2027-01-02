@@ -3,7 +3,8 @@ import { EditorSelection } from '@codemirror/state';
 import { EditorView, runScopeHandlers, type Panel, type ViewUpdate } from '@codemirror/view';
 import { count } from './format';
 import type { HashKey } from './hash';
-import { hashOther, hashPattern, hashText, keysOf } from './hashtext';
+import { withNames } from './hashtext';
+import { viewer } from './viewer';
 
 const MOST = 10_000;
 
@@ -82,12 +83,12 @@ export function findPanel(namesOf: (hashes: HashKey[]) => Promise<string[]>) {
     function apply(go: boolean) {
       const my = ++turn;
       const text = input.value;
-      const hash = regex.b.checked ? null : hashText(text);
-      hint.textContent = hash ? `also finds ${hashOther(hash, text)}` : '';
+      const hash = regex.b.checked ? null : viewer().hashText(text);
+      hint.textContent = hash ? `also finds ${hash.other}` : '';
       if (!hash) return run(new SearchQuery({ search: text, caseSensitive: upper.b.checked, regexp: regex.b.checked, wholeWord: word.b.checked, literal: true }), go);
-      const forHash = (names: string[]) => new SearchQuery({ search: hashPattern(hash, names), regexp: true });
+      const forHash = (names: string[]) => new SearchQuery({ search: withNames(hash, names), regexp: true });
       run(forHash([]), go);
-      void namesOf(keysOf(hash)).then((names) => {
+      void namesOf(hash.keys).then((names) => {
         if (my === turn && names.length) run(forHash(names), go && !found.length);
       });
     }

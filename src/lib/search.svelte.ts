@@ -2,7 +2,7 @@ import { app } from './app.svelte';
 import { patterns, type Matcher } from './glob';
 import { buildRegex } from './match';
 import { nativeNames } from './nativelists';
-import { scriptQuery } from './scriptquery';
+import { hashIn, scriptQuery } from './scriptquery';
 import { isScript } from './scripts';
 import { startWorker, wasmModule } from './workers';
 import { isContainer, pathOf, type ExtractTarget, type TreeNode } from './tree';
@@ -223,6 +223,7 @@ class Search {
     const fileList = [...app.files].filter(([id]) => used.has(id)).map(([id, f]) => ({ id, blob: f.blob, name: f.name }));
     const threads = Math.max(1, Math.min((navigator.hardwareConcurrency || 5) - 1, MAX_THREADS, Math.ceil(tasks.length / 4)));
 
+    const hash = hashIn(query);
     let next = 0;
     let busy = 0;
     // from workers that had to stop in the middle
@@ -303,7 +304,7 @@ class Search {
           release();
           if (--alive === 0) resolve();
         };
-        w.postMessage({ type: 'init', wasm, key: key?.buffer ?? null, files: fileList, query, scripts: forScripts });
+        w.postMessage({ type: 'init', wasm, key: key?.buffer ?? null, files: fileList, query, hash, scripts: forScripts });
       };
       for (let i = 0; i < threads; i++) start();
     });

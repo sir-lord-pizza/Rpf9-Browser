@@ -2,6 +2,7 @@
 
 mod code;
 mod menus;
+mod models;
 
 use anyhow::{Context, Result};
 use rpfcore::vicerpf::{exe::Exe, rpf::{Archive, Source}};
@@ -86,12 +87,6 @@ pub extern "C" fn field_names_export() -> u32 {
 pub unsafe extern "C" fn field_names_import(p: *const u8, len: u32) -> u32 {
     let text = String::from_utf8_lossy(slice(p, len));
     finish_json(with(|s| Ok(json!({ "fieldNames": s.engine.load_field_names(&text) }))))
-}
-
-/// Entry `i` of archive `h` as XML: PSO resources, PSIN and RBF0 files.
-#[no_mangle]
-pub extern "C" fn meta_xml(h: u32, i: u32) -> u32 {
-    finish(with(|s| Ok(s.engine.entry_xml(h, i)?.into_bytes())))
 }
 
 /// Entry `i` of archive `h` as what it reads as: text (JSON, XML, a script listing), pictures or sounds. With `list_sounds` it only

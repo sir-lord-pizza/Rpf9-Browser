@@ -297,13 +297,6 @@ impl Engine {
         Ok(vicerpf_core::verify::archive(self.exe(), &self.names, self.archive(h)?, None))
     }
 
-    pub fn entry_xml(&self, h: u32, i: u32) -> Result<String> {
-        let (a, e) = self.entry(h, i)?;
-        let d = a.read(self.exe(), e)?;
-        let lookup = |k: u32| self.name32(k).cloned();
-        meta::to_xml_local(&d, e.virt, &psin::Dict(&lookup, &|h| self.name64(h)), &[&a.label, &self.display_name(e)])
-    }
-
     fn view(&self, platform: &'static Platform, d: &[u8], name: &str, virt: u64, label: &str, list_sounds: bool) -> Result<Vec<view::Part>> {
         let lookup = |k: u32| self.name32(k).cloned();
         let names64 = |h: u64| self.name64(h);

@@ -146,7 +146,7 @@ fn scripts(game: &Game, files: &[(String, Item)], out: &Out, (better, notes): (b
                 if better && !code.is_better {
                     out.quick.fetch_add(1, Ordering::Relaxed);
                 }
-                let notes = if notes { crate::notes(&code.text, &lists) } else { String::new() };
+                let notes = if notes { rpfcode::notes(&code.text, &lists.names) } else { String::new() };
                 out.save(&to, (notes + &code.text).as_bytes())
             }));
             progress.add_done();

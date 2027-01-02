@@ -3,7 +3,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import type { CsList } from '../src/lib/csreader';
 import { BUILTIN } from '../src/lib/namesources';
-import { NativeNames, openRageFirst } from '../src/lib/natives';
+import { NativeNames } from '../src/lib/natives';
 import { scriptQuery } from '../src/lib/scriptquery';
 import { SCRIPT } from '../src/lib/scripts';
 import { buildRegex } from '../src/lib/match';
@@ -37,7 +37,7 @@ export function functionsOf(code: string): Fn[] {
 export class ScriptSet {
   readonly warnings: string[] = [];
   readonly scripts: { path: string; entry: number; size: number }[] = [];
-  readonly natives = new NativeNames();
+  private natives: NativeNames | null = null;
   private thread: CsThread | null = null;
   private starting: Promise<void> | null = null;
   private texts = new Map<number, Buffer>();
@@ -66,7 +66,7 @@ export class ScriptSet {
       if (bytes instanceof Error) this.warnings.push(`The list "${x.label}" could not be loaded (${bytes.message}), so some names in the code are missing.`);
       else lists.push({ label: x.label, file: url.split('/').pop()!, kind: x.kind!, bytes });
     }
-    if (!this.natives.size) for (const x of openRageFirst(lists.filter((x) => x.kind === 'natives'))) this.natives.add(new TextDecoder().decode(x.bytes), x.label.split(':')[0]);
+    this.natives ??= new NativeNames(lists.filter((x) => x.kind === 'natives'));
     const rows = this.game.rows(this.ref).filter((r) => r[4] === SCRIPT && !r[14]);
     const words = rows.map((r) => entryName(r).replace(/\.zscript$/i, '')).filter((x) => /^[a-z]\w*$/i.test(x) && !/^[0-9a-f]{16}$/i.test(x));
     if (words.length) lists.push({ label: 'the names of the scripts', file: 'names of the scripts', kind: 'csharp', bytes: new TextEncoder().encode(words.join('\n')) });
@@ -134,7 +134,7 @@ export class ScriptSet {
       return re.test(x);
     };
     const out: string[] = [];
-    for (const n of this.natives.all()) if (n.space && !fits(`${n.space}.${n.name}`) && n.all.some((x) => fits(x.name) || fits(x.name.replace('::', '.')))) out.push(`${n.space}.${n.name}`);
+    for (const n of this.natives?.all ?? []) if (n.space && !fits(`${n.space}.${n.name}`) && n.all.some((x) => fits(x.name) || fits(x.name.replace('::', '.')))) out.push(`${n.space}.${n.name}`);
     return out;
   }
 }
