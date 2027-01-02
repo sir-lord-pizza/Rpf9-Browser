@@ -145,6 +145,8 @@ impl FileList {
         (self.place, self.error, self.is_loading) = (place.clone(), None, place.is_some());
         let Some(place) = place else {
             (self.crumbs, self.items, self.info, self.columns) = Default::default();
+            (self.current, self.anchor, self.task) = (None, None, None);
+            self.picked.clear();
             self.arrange(cx);
             return;
         };
@@ -563,7 +565,7 @@ impl Render for FileList {
             let style = window.text_style();
             Columns::of(&self.items, &ruler(style.font(), px(13.), window), &ruler(font(MONO), px(12.), window))
         });
-        let hidden = self.picked.iter().filter(|i| !self.shown.contains(i)).take(1000).count();
+        let hidden = if self.picked.is_empty() { 0 } else { self.picked.len() - self.shown.iter().filter(|i| self.picked.contains(i)).count() };
         let mut rows = uniform_list("files", self.shown.len(), cx.processor(move |this, range: std::ops::Range<usize>, _, cx| range.filter_map(|r| this.shown.get(r).copied()).collect::<Vec<_>>().into_iter().map(|at| this.line(at, width, cx)).collect::<Vec<_>>())).track_scroll(&self.scroll).size_full();
         // else moving the list sideways also moves it up or down
         rows.interactivity().base_style.restrict_scroll_to_axis = Some(true);

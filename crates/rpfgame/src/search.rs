@@ -246,20 +246,30 @@ fn lines_of(text: &str, found: impl Iterator<Item = std::ops::Range<usize>>, mos
     (out, false)
 }
 
-/// The files and folders that a search goes through, with their path.
-pub fn collect(game: &Game, places: &[Place], query: &Query, progress: &Progress) -> Result<Vec<(String, Item)>> {
+/// The files and folders that a search goes through, with their path. Without a place, that is everything that is open.
+pub fn collect(game: &Game, place: Option<&Place>, query: &Query, progress: &Progress) -> Result<Vec<(String, Item)>> {
     let (include, exclude) = (Globs::new(&query.include)?, Globs::new(&query.exclude)?);
-    let mut out = Vec::new();
-    for place in places {
+    let fits = |(path, item): &(String, Item)| {
+        let is_small = query.most_size == 0 || item.size <= query.most_size;
+        (include.is_empty() || include.fits(path)) && (!query.in_files || item.kind == Kind::File && is_small)
+    };
+    let (mut out, mut places) = (Vec::new(), Vec::from_iter(place.cloned()));
+    if place.is_none() {
+        for root in game.list(&Place::Folder(String::new()))? {
+            match root.place.clone() {
+                Some(place) => places.push(place),
+                // a file that was opened on its own
+                None => out.extend(Some((root.name.clone(), root)).filter(|x| !exclude.fits(&x.0) && fits(x))),
+            }
+        }
+    }
+    for place in &places {
         let start = game.trail(place).pop().map_or(String::new(), |t| t.0 + "/");
         let skip = |path: &str| exclude.fits(&format!("{start}{path}"));
         let how = Walk { deep: true, nested: query.nested, containers: !query.in_files, stores: !query.in_files, skip: &skip, stop: &|| progress.is_stopped() };
         let how = if query.deep { how } else { Walk { deep: false, ..how } };
         let files = game.walk(place, how).into_iter().map(|(path, item)| (format!("{start}{path}"), item));
-        out.extend(files.filter(|(path, item)| {
-            let is_small = query.most_size == 0 || item.size <= query.most_size;
-            (include.is_empty() || include.fits(path)) && (!query.in_files || item.kind == Kind::File && is_small)
-        }));
+        out.extend(files.filter(fits));
     }
     Ok(out)
 }
@@ -308,6 +318,30 @@ mod tests {
         for (text, fits) in [("a 249749426 b", true), ("0xEE2DFB2", true), ("1249749426", false), ("b2dfe20e", true), ("x0EE2DFB2F", false)] {
             assert_eq!(pattern.is_match(text).unwrap(), fits, "{text}");
         }
+    }
+
+    #[test]
+    fn a_hash_as_the_code_writes_it_is_its_name() {
+        let wanted = |text: &str| Search::new(&Query { text: text.into(), ..Query::default() }, None).unwrap().wanted;
+        for text in ["weapon_unarmed", "Hash(\"weapon_unarmed\")", "Hash64(\"weapon_unarmed\")"] {
+            assert!(wanted(text).hashes.contains(&joaat("weapon_unarmed")), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_was_opened_alone_is_searched() {
+        let folder = std::env::temp_dir().join(format!("alone{}", std::process::id()));
+        for name in ["a", "b"] {
+            std::fs::create_dir_all(folder.join(name)).unwrap();
+            std::fs::write(folder.join(name).join("one.xml"), "<x/>").unwrap();
+        }
+        let game = Game::default();
+        game.open(&folder.join("a/one.xml"), crate::Again::Skip).unwrap();
+        assert_eq!(game.open(&folder.join("b/one.xml"), crate::Again::Copy).unwrap().as_deref(), Some("one (2).xml"));
+        let found = |query: &Query| collect(&game, None, query, &Progress::default()).unwrap().into_iter().map(|f| f.0).collect::<Vec<_>>();
+        assert_eq!(found(&Query { in_files: true, ..Query::default() }), ["one.xml", "one (2).xml"]);
+        assert_eq!(found(&Query { exclude: "*2*".into(), ..Query::default() }), ["one.xml"]);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

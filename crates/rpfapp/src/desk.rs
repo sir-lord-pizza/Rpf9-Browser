@@ -18,6 +18,7 @@ use rpfgame::{Again, Game, Item, Kind, Names, Place, Progress};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 actions!(desk, [GoTo, SearchAll, Escape, Back, Forward, OpenFiles, OpenFolder, About, CloseWindow]);
@@ -124,6 +125,8 @@ pub struct Desk {
     is_full: bool,
     opening: Option<Task<()>>,
     naming: Option<Task<()>>,
+    /// How often names were loaded.
+    names_asked: Arc<AtomicUsize>,
     _updates: Option<Task<()>>,
     _events: Vec<Subscription>,
 }
@@ -181,6 +184,7 @@ impl Desk {
             is_full: false,
             opening: None,
             naming: None,
+            names_asked: Arc::default(),
             _updates: None,
             _events: events,
             settings,
@@ -196,7 +200,8 @@ impl Desk {
         let last = given.map_or_else(|| this.settings.open.clone(), |g| vec![g]);
         let last: Vec<PathBuf> = last.into_iter().filter(|p| p.exists()).collect();
         if !last.is_empty() {
-            this.open(last, None, window, cx);
+            // nothing is open yet, so only files with the same name as another one become a copy
+            this.open(last, Some((Again::Copy, true)), window, cx);
         }
         this
     }
@@ -240,11 +245,11 @@ impl Desk {
 
     /// Opens these, one after the other. Without `again` it asks what to do with a name that is open already.
     pub fn open(&mut self, mut paths: Vec<PathBuf>, again: Option<(Again, bool)>, window: &mut Window, cx: &mut Context<Self>) {
-        let mut ready = Vec::new();
+        let mut ready: Vec<(PathBuf, Again)> = Vec::new();
         let mut once = again;
         while !paths.is_empty() {
             let how = match once {
-                _ if !self.game.is_open(&paths[0]) => Again::Skip,
+                _ if !self.game.is_open(&paths[0]) && !ready.iter().any(|r| r.0.file_name() == paths[0].file_name()) => Again::Skip,
                 Some((how, for_all)) => {
                     once = once.filter(|_| for_all);
                     how
@@ -258,6 +263,9 @@ impl Desk {
             self.dialog = Some(Dialog::Again(name, paths.len() - 1, false));
         }
         self.waiting = paths;
+        // where the ones are that will be replaced
+        let replaced = ready.iter().filter(|r| matches!(r.1, Again::Replace)).filter_map(|r| self.roots.iter().find(|x| Some(x.name.as_ref()) == r.0.file_name()));
+        let replaced: Vec<(String, PathBuf)> = replaced.map(|r| (r.name.clone(), self.game.on_disk(r))).collect();
         let (game, before) = (self.game.clone(), self.opening.take());
         let had_keys = game.keys().is_some();
         self.opening = Some(cx.spawn_in(window, async move |this, cx| {
@@ -270,11 +278,16 @@ impl Desk {
             });
             let (list, roots) = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
+                for (name, path) in replaced {
+                    this.forget_root(&name, window, cx);
+                    this.settings = Settings::change(|s| s.open.retain(|p| *p != path));
+                }
                 let mut first = None;
                 for (path, result) in list {
                     match result {
                         Ok(Some(name)) => {
                             first = first.or(Some(name));
+                            let path = std::path::absolute(&path).unwrap_or(path);
                             this.settings = Settings::change(|s| {
                                 s.open.retain(|p| *p != path);
                                 s.open.push(path);
@@ -303,11 +316,13 @@ impl Desk {
         cx.notify();
     }
 
-    fn close_root(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// Lets go of everything that is shown or kept of a folder or file.
+    fn forget_root(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let is_root = |path: &str| path.split('/').next() == Some(name);
         let is_in = |place: &Place| match place {
-            Place::Folder(at) => at.split('/').next() == Some(&name),
-            Place::Archive(id, _) => id.disk.split('/').next() == Some(&name),
-            Place::Store(disk) => disk.split('/').next() == Some(&name),
+            Place::Folder(at) => is_root(at),
+            Place::Archive(id, _) => is_root(&id.disk),
+            Place::Store(disk) => is_root(disk),
         };
         self.roots.retain(|r| r.name != name);
         self.kids.retain(|p, _| !is_in(p));
@@ -315,17 +330,25 @@ impl Desk {
         self.visits = vec![Visit::default()];
         self.visit = 0;
         self.finder.update(cx, |f, cx| f.clear(cx));
-        let (gone, left) = std::mem::take(&mut self.menus).into_iter().partition(|m| m.0.split('/').next() == Some(&name));
+        let (gone, left) = std::mem::take(&mut self.menus).into_iter().partition(|m| is_root(&m.0));
         self.menus = left;
         gone.iter().for_each(|m: &(String, Entity<GfxView>)| m.1.update(cx, |v, cx| v.close(window, cx)));
-        if self.preview.read(cx).path().is_some_and(|p| p.split('/').next() == Some(&name)) {
+        if self.preview.read(cx).path().is_some_and(is_root) {
             self.preview.update(cx, |p, cx| p.close(window, cx));
         }
         if self.place.as_ref().is_some_and(is_in) {
             self.place = None;
             self.files.update(cx, |f, cx| f.show(None, None, window, cx));
         }
-        self.settings = Settings::change(|s| s.open.retain(|p| p.file_name().is_none_or(|n| n.to_string_lossy() != name.as_str())));
+        self.scripts.forget(name);
+        cx.notify();
+    }
+
+    fn close_root(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(path) = self.roots.iter().find(|r| r.name == name).map(|r| self.game.on_disk(r)) {
+            self.settings = Settings::change(|s| s.open.retain(|p| *p != path));
+        }
+        self.forget_root(&name, window, cx);
         let game = self.game.clone();
         cx.background_executor().spawn(async move { game.close(&name) }).detach();
         cx.notify();
@@ -334,10 +357,15 @@ impl Desk {
     pub fn load_names(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.names = NameState::Loading;
         let (game, choice) = (self.game.clone(), self.settings.names.clone());
+        let latest = self.names_asked.clone();
+        let asked = latest.fetch_add(1, Ordering::Relaxed) + 1;
         let work = cx.background_executor().spawn(async move {
             let names = Names::load(&choice);
             let found = (names.files, names.hashes, names.problems);
-            game.take_names(names.engine);
+            // someone can have chosen other lists in the meantime
+            if latest.load(Ordering::Relaxed) == asked {
+                game.take_names(names.engine);
+            }
             found
         });
         self.naming = Some(cx.spawn_in(window, async move |this, cx| {
@@ -617,7 +645,12 @@ impl Desk {
         let work = cx.background_executor().spawn(async move { game.find(&wanted).ok() });
         cx.spawn_in(window, async move |this, cx| {
             if let Some((_, Some(item))) = work.await {
-                let _ = this.update_in(cx, |this, window, cx| this.preview.update(cx, |p, cx| p.show(path, item, None, window, cx)));
+                let _ = this.update_in(cx, |this, window, cx| {
+                    // the way back can be further by now
+                    if this.visit == at {
+                        this.preview.update(cx, |p, cx| p.show(path, item, None, window, cx));
+                    }
+                });
             }
         })
         .detach();

@@ -46,6 +46,11 @@ impl ScriptSets {
             .clone()
     }
 
+    /// Lets go of the scripts in a folder or file that closes.
+    pub fn forget(&self, root: &str) {
+        self.sets.lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| id.disk.split('/').next() != Some(root));
+    }
+
     fn of(&self, game: &Game, file: &FileId) -> Result<(Arc<Scripts>, u32)> {
         let FileId::Entry(id, entry) = file else { anyhow::bail!("A loose script does not have the other scripts that it needs. Open it from its archive to see its C# code.") };
         let lists = self.lists(game);

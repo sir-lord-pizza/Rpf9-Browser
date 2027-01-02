@@ -45,10 +45,13 @@ pub struct Finder {
     /// Where the search starts. Nothing means everything that is open.
     start: Option<(String, Place)>,
     here: Option<(String, Place)>,
+    /// What goes in front of the paths in the results.
+    before: String,
     results: Vec<Arc<Hit>>,
     raw: Vec<Arc<Hit>>,
     lines: Vec<Line>,
-    closed: HashSet<usize>,
+    /// The paths of the results that only show their name.
+    closed: HashSet<String>,
     progress: Option<Arc<Progress>>,
     phase: SharedString,
     counts: (usize, usize),
@@ -90,6 +93,7 @@ impl Finder {
             query: Query { most_per_file: 50, deep: true, nested: true, ..Query::default() },
             start: None,
             here: None,
+            before: String::new(),
             results: Vec::new(),
             raw: Vec::new(),
             lines: Vec::new(),
@@ -163,15 +167,13 @@ impl Finder {
         (self.since, self.phase) = (Instant::now(), "Collecting files".into());
         let progress = Arc::new(Progress::default());
         self.progress = Some(progress.clone());
-        let places = match &self.start {
-            Some((_, place)) => vec![place.clone()],
-            None => self.game.list(&Place::Folder(String::new())).unwrap_or_default().into_iter().filter_map(|i| i.place).collect(),
-        };
+        self.before = self.start.as_ref().and_then(|s| s.0.rsplit_once('/')).map_or(String::new(), |s| format!("{}/", s.0));
+        let place = self.start.as_ref().map(|s| s.1.clone());
         let found = Arc::new(Mutex::new(Vec::new()));
         let (game, sets, thread, list) = (self.game.clone(), self.scripts.clone(), progress.clone(), found.clone());
         let work = cx.background_executor().spawn(async move {
             rpfgame::guard(|| {
-                let files = rpfgame::collect(&game, &places, &query, &thread)?;
+                let files = rpfgame::collect(&game, place.as_ref(), &query, &thread)?;
                 let lists = (query.in_files && files.iter().any(|f| f.1.is_script())).then(|| {
                     thread.say("Loading the names of natives");
                     sets.lists(&game)
@@ -223,7 +225,7 @@ impl Finder {
         self.lines.clear();
         for (i, hit) in self.results.iter().enumerate().take(MOST_SHOWN) {
             self.lines.push(Line::File(i));
-            if self.closed.contains(&i) {
+            if self.closed.contains(&hit.path) {
                 continue;
             }
             self.lines.extend((0..hit.matches.len().min(MATCHES_SHOWN)).map(|m| Line::Match(i, m)));
@@ -260,10 +262,7 @@ impl Finder {
 
     /// A path in the results starts at the place of the search.
     fn full(&self, path: &str) -> String {
-        match &self.start {
-            Some((start, _)) => start.rsplit_once('/').map_or(path.to_owned(), |(before, _)| format!("{before}/{path}")),
-            None => path.to_owned(),
-        }
+        format!("{}{path}", self.before)
     }
 
     /// A found folder with found files in it stands for those files, not for everything in it.
@@ -396,7 +395,7 @@ impl Finder {
                 let hit = self.results[i].clone();
                 let (name, color) = kind_icon(&hit.item);
                 let has_matches = !hit.matches.is_empty();
-                let turn = if self.closed.contains(&i) { 0. } else { 0.25 };
+                let turn = if self.closed.contains(&hit.path) { 0. } else { 0.25 };
                 let menu = self.menu(&hit, None, cx);
                 let folder = hit.path.rsplit_once('/').map_or("", |p| p.0).to_owned();
                 let (one, two) = (hit.clone(), hit.clone());
@@ -422,8 +421,8 @@ impl Finder {
                         if !has_matches {
                             return this.open(&two, None, cx);
                         }
-                        if !this.closed.remove(&i) {
-                            this.closed.insert(i);
+                        if !this.closed.remove(&two.path) {
+                            this.closed.insert(two.path.clone());
                         }
                         this.arrange();
                         cx.notify();
