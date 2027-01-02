@@ -5721,6 +5721,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpfcode"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "vicerpf-core",
+]
+
+[[package]]
 name = "rpfcore"
 version = "0.1.0"
 dependencies = [
@@ -5747,6 +5757,8 @@ dependencies = [
  "or-gta6-script",
  "or-io",
  "rayon",
+ "rpfcode",
+ "serde",
  "serde_json",
  "vicerpf-core",
 ]
@@ -5766,6 +5778,7 @@ dependencies = [
  "oxideav-core",
  "rayon",
  "regex",
+ "rpfcode",
  "rpfcore",
  "rpfcs",
  "serde",
@@ -5800,6 +5813,7 @@ name = "rpfweb"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "rpfcode",
  "rpfcore",
  "rpfgfx",
  "serde_json",

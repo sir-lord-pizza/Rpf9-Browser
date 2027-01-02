@@ -6,6 +6,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
+rpfcode = { path = "../rpfcode" }
 rpfcore = { path = "../rpfcore" }
 rpfcs = { path = "../rpfcs" }
 anyhow = "1"

@@ -9,6 +9,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
+rpfcode = { path = "../rpfcode" }
 rpfcore = { path = "../rpfcore" }
 rpfgfx = { path = "../rpfgfx" }
 vicerpf-core = { path = "../../vendor/vicerpf-core" }

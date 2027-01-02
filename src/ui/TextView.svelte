@@ -22,7 +22,7 @@
   import { cursorsOf, keepFunctions, moveTo, place as placeCursor, type Cursors } from '../lib/cursors';
   import { codeLinks, type Link } from '../lib/codelinks';
   import { csharp as csharpCode } from '../lib/csharp.svelte';
-  import * as csLinks from '../lib/cslinks';
+  import { codePlace, wordsOf } from '../lib/cslinks';
   import { findPanel } from '../lib/findpanel';
   import { wordHover } from '../lib/cswords';
   import type { HashKey } from '../lib/hash';
@@ -32,6 +32,7 @@
   import { nativeNames } from '../lib/nativelists';
   import Icon from './Icon.svelte';
   import type { TreeNode } from '../lib/tree';
+  import { viewer } from '../lib/viewer';
 
   let { data, node, part = '', lang: forced = '', isCs = false }: { data: Uint8Array; node: TreeNode; part?: string; lang?: string; isCs?: boolean } = $props();
 
@@ -197,13 +198,13 @@
 
   async function namesOf(list: HashKey[]): Promise<string[]> {
     const names = await app.namesOf(list);
-    return isCs && view ? [...new Set([...names, ...csLinks.wordsOf(view.state.doc.toString(), list)])] : names;
+    return isCs && view ? [...new Set([...names, ...wordsOf(view.state.doc.toString(), list)])] : names;
   }
 
   // everything that the C# code can write for what the search found
   async function csPattern(texts: string[]): Promise<RegExp> {
     const h = hashText(texts[0]);
-    if (h) return new RegExp(hashPattern(h, [...texts.slice(1), ...csLinks.wordsOf(view!.state.doc.toString(), keysOf(h))]), 'gi');
+    if (h) return new RegExp(hashPattern(h, [...texts.slice(1), ...wordsOf(view!.state.doc.toString(), keysOf(h))]), 'gi');
     const [space, name] = texts[0].split('.');
     const row = name ? (await nativeNames()).find(space, name) : undefined;
     const words = row ? [row.name, ...row.all.map((x) => x.name.split('::').pop()!)] : texts;
@@ -240,11 +241,10 @@
     let { length } = j;
     if (j.exact) {
       const x = j.exact;
-      const { functionPlace, valuePlaces } = csLinks;
       const text = doc.toString();
-      const place = 'pos' in x ? x.pos : 'fn' in x ? functionPlace(text, x.fn) : 'type' in x ? csLinks.typePlace(text, x.type) : (valuePlaces(text, x.value, 0)[0] ?? -1);
-      if (place < 0) app.toast('info', `${'value' in x ? 'This value' : 'type' in x ? 'This type' : 'This function'} is not in the code of this script.`);
-      from = Math.min(Math.max(place, 0), doc.length);
+      const place = 'pos' in x ? x.pos : 'fn' in x ? viewer().functionPlace(text, x.fn) : 'type' in x ? viewer().typePlace(text, x.type) : viewer().valuePlaces(text, x.value, 0)[0];
+      if (place == null) app.toast('info', `${'value' in x ? 'This value' : 'type' in x ? 'This type' : 'This function'} is not in the code of this script.`);
+      from = Math.min(place ?? 0, doc.length);
       line = doc.lineAt(from);
     }
     if (j.find && j.code && isCs) {
@@ -253,7 +253,7 @@
       const at = view;
       void csPattern(find.texts).then((what) => {
         if (view !== at) return;
-        const found = csLinks.codePlace(doc.toString(), place, what);
+        const found = codePlace(doc.toString(), place, what);
         if (!found) return app.toast('info', 'This place is not in the C# code of this script.');
         at.dispatch({ selection: EditorSelection.range(found.from, found.from + found.length), effects: EditorView.scrollIntoView(found.from, { y: 'center' }), userEvent: 'jump' });
       });
@@ -297,7 +297,7 @@
 
   function linkExtension(): Extension {
     if (!isCs || !linksOn) return [];
-    return codeLinks((line, column) => csLinks.linkAt(line, column, (name) => csharpCode.knows(name), (name) => csharpCode.isType(name)), follow);
+    return codeLinks((line, column) => viewer().linkAt(line, column, (name) => csharpCode.knows(name), (name) => csharpCode.isType(name)), follow);
   }
 
   function toggleLinks() {
@@ -311,8 +311,8 @@
     choices = null;
     const text = view!.state.doc.toString();
     if (link.kind === 'type') {
-      const place = csLinks.typePlace(text, link.name);
-      if (place >= 0) return goTo(pos, place);
+      const place = viewer().typePlace(text, link.name);
+      if (place !== null) return goTo(pos, place);
       const target = csharpCode.withType(node, link.name);
       if (!target) return app.toast('info', `The code of ${link.name} is not in this script or in the scripts it uses.`);
       noteCursor(pos, true);
@@ -321,12 +321,12 @@
     if (link.kind === 'function' || link.script) {
       const target = link.script ? csharpCode.named(node, link.script) : node;
       if (!target) return app.toast('info', `The script "${link.script}" is not in this archive.`);
-      if (target === node && link.kind === 'function' && csLinks.functionPlace(text, link.at) < 0) return app.toast('info', 'This function is not in the code of this script.');
+      if (target === node && link.kind === 'function' && viewer().functionPlace(text, link.at) === null) return app.toast('info', 'This function is not in the code of this script.');
       noteCursor(pos, true);
       return app.openAt(target, link.kind === 'function' ? { fn: link.at } : { value: link.name });
     }
     const { doc } = view!.state;
-    const places = csLinks.valuePlaces(text, link.name, pos).filter((x) => x !== link.from);
+    const places = viewer().valuePlaces(text, link.name, pos).filter((x) => x !== link.from);
     if (!places.length) return app.toast('info', `This is the only place that shows where ${link.name} comes from.`);
     if (places.length === 1) return goTo(pos, places[0]);
     const list = places.map((at) => {

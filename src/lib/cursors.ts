@@ -1,5 +1,5 @@
-import { heads } from './cslinks';
 import type { TreeNode } from './tree';
+import { viewer } from './viewer';
 
 const MOST = 100;
 
@@ -41,7 +41,7 @@ const linesIn = (text: string, from: number, to: number) => text.slice(from, to)
 // before the text goes away, for when another version of it comes back
 export function keepFunctions(c: Cursors, text: string) {
   if (c.list.length === 1) return;
-  const all = [...heads(text)].sort((a, b) => a.index - b.index);
+  const all = viewer().heads(text);
   for (const x of c.list) {
     const after = all.findIndex((h) => h.index > x.pos);
     const head = all[(after < 0 ? all.length : after) - 1];
@@ -52,7 +52,7 @@ export function keepFunctions(c: Cursors, text: string) {
 export function moveTo(c: Cursors, text: string) {
   if (c.size === text.length || c.list.length === 1) return void (c.size = text.length);
   c.size = text.length;
-  const places = new Map([...heads(text)].map((h) => [h.at, h.index]));
+  const places = new Map(viewer().heads(text).map((h) => [h.at, h.index]));
   for (const x of c.list) {
     let pos = x.fn && places.get(x.fn.at);
     if (pos === undefined) pos = Math.min(x.pos, text.length);

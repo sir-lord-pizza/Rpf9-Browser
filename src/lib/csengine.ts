@@ -30,6 +30,7 @@ export enum ListKind {
   Names = 0,
   Natives = 1,
   Labels = 2,
+  LongNames = 3,
 }
 
 export interface CsStats {
@@ -119,8 +120,9 @@ export class CsEngine extends Wasm<Exports> {
     return this.json(this.w.cs_members(i));
   }
 
-  text(i: number, names: Record<string, string>): { data: Uint8Array; about: string; stats: CsStats; links: CsLinks } {
-    const data = this.bytes(this.with([JSON.stringify(names)], (p, len) => this.w.cs_text(i, p, len)));
+  // names of 64 bits have a key that starts with 0x. The texts are the English ones of the game
+  text(i: number, names: Record<string, string>, texts: Record<string, string>): { data: Uint8Array; about: string; stats: CsStats; links: CsLinks } {
+    const data = this.bytes(this.with([JSON.stringify({ names, texts })], (p, len) => this.w.cs_text(i, p, len)));
     return { data, links: this.json(this.w.cs_links()), about: this.string(this.w.cs_about()), stats: this.json(this.w.cs_stats()) };
   }
 }

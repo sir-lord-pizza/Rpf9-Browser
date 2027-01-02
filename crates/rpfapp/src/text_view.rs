@@ -204,6 +204,14 @@ impl TextView {
         }
     }
 
+    /// Goes to the function that holds an instruction.
+    pub fn open_code(&mut self, at: u32, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((_, place)) = links::function_around(&self.text.text, at) {
+            let to = self.position(place.start, cx);
+            self.editor.update(cx, |e, cx| e.set_cursor_position(to, window, cx));
+        }
+    }
+
     /// Goes to what a link in another script points to.
     pub fn open_link(&mut self, link: &Link, window: &mut Window, cx: &mut Context<Self>) {
         let text = &self.text.text;

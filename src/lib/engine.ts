@@ -84,7 +84,7 @@ export class Engine extends Wasm<Exports> {
   // workers can share one compiled module, which saves time and memory
   static async create(from: string | WebAssembly.Module): Promise<Engine> {
     let e: Engine;
-    const env = { js_read: (file: number, off: number, len: number, dst: number) => e.jsRead(file, off, len, dst) };
+    const env = { js_read: (file: number, off: number, len: number, dst: number) => e.jsRead(file, off, len, dst), js_knows: () => 0 };
     e = new Engine((await instantiate(from, { env })) as unknown as Exports);
     return e;
   }

@@ -3,18 +3,16 @@ use crate::natives::Natives;
 use crate::{ArchiveId, FileId, Game, Kind, Place, Progress};
 use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;
-use regex::{Captures, Regex};
 use rpfcore::constants;
-use rpfcore::vicerpf::hash::{joaat, name64};
+use rpfcode::{long_names, sentences, with_long_names, with_texts};
 use rpfcs::kept::{self, Calls, Kept};
 use rpfcs::session::{ListKind as CsKind, Session, Text, with_threads};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 
 /// The texts of the game in English.
 const TEXTS: [(&str, &str); 3] = [("data.rpf", "american_final.rpf"), ("pack/story000/story000.rpf", "american_story000.rpf"), ("pack/shared_minigame000/shared_minigame000.rpf", "american_minigame000.rpf")];
-const LONGEST: usize = 60;
 /// Scripts that are connected together, which takes hardly longer than for one of them.
 const GROUP: usize = 12;
 /// The memory that one thread needs for a group, and what stays free for everything else.
@@ -54,16 +52,7 @@ impl Lists {
     pub fn load(choice: &NameChoice) -> Lists {
         let (lists, problems) = names::script_lists(choice);
         let names = names::natives_of(&lists);
-        let mut long = HashMap::new();
-        for list in lists.iter().filter(|x| x.file == "names-text64.tsv") {
-            for line in String::from_utf8_lossy(&list.bytes).lines().skip(1) {
-                if let Some((hash, text)) = line.split_once('\t').and_then(|(h, t)| Some((u64::from_str_radix(h.trim_start_matches("0x"), 16).ok()?, t.split('\t').next()?))) {
-                    if name64(text) == hash {
-                        long.insert(hash, text.to_owned());
-                    }
-                }
-            }
-        }
+        let long = lists.iter().filter(|x| x.file == "names-text64.tsv").flat_map(|x| long_names(&x.bytes)).collect();
         Lists { natives: names.to_json(), names, lists, long, problems }
     }
 
@@ -351,7 +340,7 @@ impl Scripts {
         let place = |(name, program): (String, u32)| Some((name, self.file(*self.programs.get(&program)?)));
         Ok(Code {
             text: with_texts(&with_long_names(&code, &long), &texts),
-            about: crate::code::sentences(&about),
+            about: sentences(&about),
             modules: session.modules()?.into_iter().filter_map(place).collect(),
             types: types.into_iter().filter_map(place).collect(),
             is_better,
@@ -375,92 +364,5 @@ pub(crate) fn load_texts(game: &Game) {
                 let _ = game.load_texts(id);
             }
         }
-    }
-}
-
-/// Calls `change` for each number in the code. Comments and texts in quotes stay as they are, but `change` also gets `Hash("...")`.
-fn each_number(code: &str, change: impl Fn(Number) -> Option<String>) -> String {
-    static PARTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?m)^ *//.*$|\bHash\("([^"\\\n]+)"\)|"(?:[^"\\\n]|\\.)*"|[\w.]+"#).expect("a good pattern"));
-    let replace = |c: &Captures| {
-        let all = &c[0];
-        if let Some(word) = c.get(1) {
-            return change(Number::Word(word.as_str())).unwrap_or_else(|| all.to_owned());
-        }
-        if !all.as_bytes()[0].is_ascii_digit() {
-            return all.to_owned();
-        }
-        let before = code[..c.get(0).map_or(0, |m| m.start())].as_bytes();
-        let is_word = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'.');
-        let minus = before.last() == Some(&b'-') && !is_word(before.len().checked_sub(2).and_then(|i| before.get(i)));
-        let number = match all.strip_prefix("0x") {
-            Some(hex) => Number::Hex(hex),
-            None => Number::Decimal(minus, all.trim_end_matches(['U', 'L'])),
-        };
-        change(number).unwrap_or_else(|| all.to_owned())
-    };
-    PARTS.replace_all(code, replace).into_owned()
-}
-
-enum Number<'a> {
-    Word(&'a str),
-    Hex(&'a str),
-    /// Whether there is a minus in front, and the digits.
-    Decimal(bool, &'a str),
-}
-
-fn with_long_names(code: &str, names: &HashMap<u64, String>) -> String {
-    if names.is_empty() {
-        return code.to_owned();
-    }
-    let out = each_number(code, |n| {
-        let hash = match n {
-            Number::Hex(h) if h.len() > 8 => u64::from_str_radix(h, 16).ok()?,
-            Number::Decimal(minus, d) if d.len() >= 10 => d.parse::<u64>().ok().map(|v| if minus { v.wrapping_neg() } else { v })?,
-            _ => return None,
-        };
-        let minus = if matches!(n, Number::Decimal(true, _)) { "\u{1}" } else { "" };
-        names.get(&hash).map(|name| format!("{minus}Hash64(\"{name}\")"))
-    });
-    // the minus belonged to the number that is now a name
-    out.replace("-\u{1}", "")
-}
-
-fn with_texts(code: &str, texts: &HashMap<u32, String>) -> String {
-    if texts.is_empty() {
-        return code.to_owned();
-    }
-    each_number(code, |n| {
-        let (hash, all) = match n {
-            Number::Word(w) => (joaat(w), format!("Hash(\"{w}\")")),
-            Number::Hex(h) if h.len() == 8 => (u32::from_str_radix(h, 16).ok()?, format!("0x{h}")),
-            Number::Decimal(minus, d) if (6..=10).contains(&d.len()) => (d.parse::<u64>().ok().map(|v| if minus { v.wrapping_neg() } else { v } as u32)?, d.to_owned()),
-            _ => return None,
-        };
-        let text = texts.get(&hash).filter(|t| !t.is_empty())?;
-        let mut short: String = text.chars().take(LONGEST).collect();
-        if short.len() < text.len() {
-            short += "...";
-        }
-        Some(format!("{all} /* \"{}\" */", short.replace("*/", "* /").replace(['\r', '\n'], " ")))
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn texts_stand_behind_their_hash() {
-        let texts = HashMap::from([(0x1234ABCD, "a\ntext".to_owned()), (joaat("word"), "x".repeat(70)), (4_294_967_295 - 999_999, "minus".to_owned())]);
-        let code = "// 0x1234ABCD\na(0x1234ABCD, \"0x1234ABCD\", Hash(\"word\"), -1000000, b.1234567);";
-        let out = with_texts(code, &texts);
-        assert_eq!(out, format!("// 0x1234ABCD\na(0x1234ABCD /* \"a text\" */, \"0x1234ABCD\", Hash(\"word\") /* \"{}...\" */, -1000000 /* \"minus\" */, b.1234567);", "x".repeat(60)));
-    }
-
-    #[test]
-    fn long_hashes_become_names() {
-        let names = HashMap::from([(0xF234_5678_9ABC_DEF0u64, "some_name".to_owned())]);
-        let signed = (0xF234_5678_9ABC_DEF0u64 as i64).to_string();
-        assert_eq!(with_long_names(&format!("a(0xF23456789ABCDEF0, {signed}, {signed}L, 0x12);"), &names), "a(Hash64(\"some_name\"), Hash64(\"some_name\"), Hash64(\"some_name\"), 0x12);");
     }
 }

@@ -5,10 +5,19 @@ pub mod tidy;
 
 use anyhow::{Context, Result};
 use or_gta6_script::{Profile, Stats};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use session::{ListKind, Session, OPENRAGE};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+
+/// Names and texts for the hashes in one script. Hashes of 64 bits are texts with `0x`, because a number in JSON is not that exact.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Known {
+    names: HashMap<String, String>,
+    texts: HashMap<u32, String>,
+}
 
 #[derive(Default)]
 struct State {
@@ -16,6 +25,8 @@ struct State {
     stats: Stats,
     about: String,
     types: BTreeMap<String, u32>,
+    /// Names for hashes of 64 bits from the lists.
+    long: HashMap<u64, String>,
     out: Vec<u8>,
 }
 
@@ -96,7 +107,8 @@ pub extern "C" fn cs_init(exact: u32) -> u32 {
     })
 }
 
-/// Adds a list. `kind` is 0 for names, 1 for natives and 2 for guessed names of natives.
+/// Adds a list. `kind` is 0 for names, 1 for natives, 2 for guessed names of natives, and 3
+/// for names of hashes of 64 bits.
 ///
 /// # Safety
 /// `label` must point to `label_len` readable bytes, `p` to `len`.
@@ -104,6 +116,10 @@ pub extern "C" fn cs_init(exact: u32) -> u32 {
 pub unsafe extern "C" fn cs_list(kind: u32, label: *const u8, label_len: u32, p: *const u8, len: u32) -> u32 {
     let (label, bytes) = (String::from_utf8_lossy(slice(label, label_len)), slice(p, len));
     finish_json(|s| {
+        if kind == 3 {
+            s.long.extend(rpfcode::long_names(bytes));
+            return Ok(Value::Null);
+        }
         let kind = match kind {
             0 => ListKind::Names,
             1 => ListKind::Natives,
@@ -214,19 +230,25 @@ pub unsafe extern "C" fn cs_shared(list: *const u8, len: u32) -> u32 {
 /// Script `i` as C#. `names` is a JSON object of hash to name, with names that the lists may not have.
 ///
 /// # Safety
-/// `names` must point to `len` readable bytes.
+/// `known` must point to `len` readable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn cs_text(i: u32, names: *const u8, len: u32) -> u32 {
-    let names = slice(names, len);
+pub unsafe extern "C" fn cs_text(i: u32, known: *const u8, len: u32) -> u32 {
+    let known = slice(known, len);
     finish(|s| {
-        let names: HashMap<u32, String> = if names.is_empty() { HashMap::new() } else { serde_json::from_slice(names)? };
-        let mut names: Vec<_> = names.into_iter().collect();
+        let known: Known = if known.is_empty() { Known::default() } else { serde_json::from_slice(known)? };
+        let (mut names, mut long) = (Vec::new(), s.long.clone());
+        for (hash, name) in known.names {
+            match hash.strip_prefix("0x") {
+                Some(hash) => drop(long.insert(u64::from_str_radix(hash, 16)?, name)),
+                None => names.push((hash.parse()?, name)),
+            }
+        }
         names.sort_unstable();
         let text = s.session.text(i as usize, &names)?;
         s.stats = text.stats;
         s.about = text.about;
         s.types = text.types;
-        Ok(text.code.into_bytes())
+        Ok(rpfcode::with_texts(&rpfcode::with_long_names(&text.code, &long), &known.texts).into_bytes())
     })
 }
 

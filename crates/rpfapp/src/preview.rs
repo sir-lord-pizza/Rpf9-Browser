@@ -544,7 +544,7 @@ impl Preview {
         text.update(cx, |t, cx| {
             let line = match spot {
                 Spot::Line(line) => Some(line),
-                Spot::Code(at) => rpfgame::place_in_code(t.text(), at),
+                Spot::Code(at) => return t.open_code(at, window, cx),
                 Spot::Link(link) => return t.open_link(&link, window, cx),
             };
             line.into_iter().for_each(|l| t.go_to(l, window, cx));

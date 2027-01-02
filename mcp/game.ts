@@ -5,6 +5,7 @@ import { BUILTIN, detect, Format } from '../src/lib/namesources';
 import { Archives } from '../src/lib/open';
 import { entryName } from '../src/lib/tree';
 import type { ArchiveRef, EntryRow } from '../src/lib/types';
+import { loadViewer } from '../src/lib/viewer';
 import wasm from '../src/wasm/rpfweb.wasm?url&inline';
 import { breathe, type Budget } from './budget';
 import { DiskFile } from './disk';
@@ -58,6 +59,7 @@ export class Game {
     if (!fs.existsSync(this.root)) throw new Error(`The game folder does not exist: ${this.root}`);
     const exe = path.join(this.root, EXE);
     if (!fs.existsSync(exe)) throw new Error(`${EXE} is not in ${this.root}. Start this server with the folder that holds it.`);
+    await loadViewer(wasm);
     this.engine = await newEngine();
     this.loadKeys(this.engine);
     this.archives = new Archives(this.engine, this.files);

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/rpfapp", "crates/rpfcore", "crates/rpfcs", "crates/rpfgame", "crates/rpfgfx", "crates/rpfscript", "crates/rpfweb", "vendor/or-io", "vendor/vicerpf-core"]
+members = ["crates/rpfapp", "crates/rpfcode", "crates/rpfcore", "crates/rpfcs", "crates/rpfgame", "crates/rpfgfx", "crates/rpfscript", "crates/rpfweb", "vendor/or-io", "vendor/vicerpf-core"]
 resolver = "2"
 
 [patch."https://github.com/ragetools/openrage"]

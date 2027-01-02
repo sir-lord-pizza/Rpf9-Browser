@@ -1,5 +1,6 @@
 //! The functions that the website calls. All reading is in `rpfcore`.
 
+mod code;
 mod menus;
 
 use anyhow::{Context, Result};

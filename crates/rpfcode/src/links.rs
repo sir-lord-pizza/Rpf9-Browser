@@ -1,5 +1,7 @@
-//! Where the words in the C# code of a script come from. Works like `src/lib/cslinks.ts` of the website.
+//! Where the words in the C# code of a script come from. 
+use crate::regex;
 use regex::Regex;
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -13,10 +15,6 @@ pub enum Link {
 
 const KEYWORDS: &str = " abstract as async await base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long nameof namespace new null object operator out override params partial private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using var virtual void volatile when where while yield get set value add remove ";
 const MOST: usize = 200;
-
-fn regex(text: &str) -> Regex {
-    Regex::new(text).expect("a good pattern")
-}
 
 fn is_part(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
@@ -141,15 +139,19 @@ fn method_around(text: &str, at: usize) -> Option<Range<usize>> {
     }
 }
 
+/// If the words in front of a function say that it is called there.
+fn is_call(before: &str) -> bool {
+    matches!(before.split(' ').next(), Some("return" | "await" | "else" | "throw" | "new" | "yield" | "case"))
+}
+
 /// Where a function starts in the text.
 pub fn function_place(text: &str, at: u32) -> Option<usize> {
-    static DECLARED: LazyLock<Regex> = LazyLock::new(|| regex(r"^ +([\w.<>\[\], ]+) $"));
+    static DECLARED: LazyLock<Regex> = LazyLock::new(|| regex(r"^ +([\w.<>\[\],][\w.<>\[\], ]*) $"));
     let name = format!("func_{at:06X}");
     word_places(text, &name).find_map(|place| {
         let start = line_start(text, place);
         let before = &text[start..place];
-        let is_call = |words: &str| ["return ", "await ", "else ", "throw ", "new ", "yield ", "case "].iter().any(|w| format!("{words} ").starts_with(w));
-        if text[place + name.len()..].starts_with('(') && DECLARED.captures(before).is_some_and(|c| !is_call(c[1].trim_start())) {
+        if text[place + name.len()..].starts_with('(') && DECLARED.captures(before).is_some_and(|c| !is_call(&c[1])) {
             return Some(start);
         }
         before.ends_with("// ").then(|| method_around(text, start).map_or(start, |m| m.start))
@@ -184,6 +186,41 @@ pub fn value_places(text: &str, name: &str, pos: usize) -> Vec<usize> {
     let is_change = |at: &usize| CHANGED.is_match(line_from(text, at + name.len())) || GIVEN.is_match(&text[line_start(text, *at)..*at]);
     let list: Vec<usize> = own().filter(is_change).take(MOST).filter(|at| *at != first).collect();
     if list.is_empty() { vec![first] } else { list }
+}
+
+/// The functions in the text, by their place in the game, and where the line starts that names them.
+pub fn heads(text: &str) -> impl Iterator<Item = (u32, usize)> {
+    static HEAD: LazyLock<Regex> = LazyLock::new(|| regex(r"(?m)^ +([\w.<>\[\],][\w.<>\[\], ]*) func_([0-9A-F]{6})\(|// func_([0-9A-F]{6})\b"));
+    HEAD.captures_iter(text).filter(|c| !c.get(1).is_some_and(|m| is_call(m.as_str()))).filter_map(|c| Some((u32::from_str_radix(c.get(2).or(c.get(3))?.as_str(), 16).ok()?, c.get(0)?.start())))
+}
+
+/// The function that holds the instruction at `at`, and where it is in the text. The functions are not in the order of the game.
+pub fn function_around(text: &str, at: u32) -> Option<(u32, Range<usize>)> {
+    let (best, place) = heads(text).filter(|h| h.0 <= at).max_by_key(|h| (h.0, std::cmp::Reverse(h.1)))?;
+    let line = line_start(text, place);
+    Some((best, method_around(text, place).unwrap_or(line..line + line_from(text, line).len())))
+}
+
+/// The functions that have a place in the game, with that place, in the order of the text.
+pub fn methods(text: &str) -> Vec<(u32, Range<usize>)> {
+    // one time through the lines, because the largest scripts have many megabytes. `last` is the furthest end so far
+    let mut all: Vec<(Range<usize>, usize)> = Vec::new();
+    let mut start = 0;
+    for line in text.split('\n') {
+        if let Some(depth) = method_head(line) {
+            let end = method_end(text, start, depth);
+            all.push((start..end, all.last().map_or(end, |a| a.1.max(end))));
+        }
+        start += line.len() + 1;
+    }
+    let around = |place: usize| {
+        let before = &all[..all.partition_point(|m| m.0.start <= place)];
+        before.iter().rev().take_while(|m| m.1 >= place).find(|m| m.0.end >= place).map(|m| m.0.clone())
+    };
+    let mut seen = HashSet::new();
+    let mut out: Vec<_> = heads(text).filter_map(|(at, place)| around(place).filter(|_| seen.insert(at)).map(|m| (at, m))).collect();
+    out.sort_by_key(|m| m.1.start);
+    out
 }
 
 /// The call of a native at a place in a line, as its group and its name.
@@ -235,6 +272,23 @@ mod tests {
         assert_eq!([line(type_place(CODE, "Other_00000000000000AB")), line(type_place(CODE, "main")), line(type_place(CODE, "num"))], [Some(19), Some(3), None]);
         let (made, used) = (CODE.find("num = p0").unwrap(), CODE.find("num, Other").unwrap());
         assert_eq!((value_places(CODE, "num", used), value_places(CODE, "num", made)), (vec![made], vec![CODE.find("num += ").unwrap()]));
+    }
+
+    #[test]
+    fn a_call_is_not_the_start_of_a_function() {
+        let code = "    void func_000001()\n    {\n        func_000002(1);\n        return func_000002(2);\n    }\n\n    int func_000002(int p0)\n    {\n    }";
+        assert_eq!(heads(code).map(|h| h.0).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(function_place(code, 2), code.find("    int func"));
+    }
+
+    #[test]
+    fn functions_have_a_place() {
+        let words = |r: &Range<usize>| CODE[r.clone()].split_whitespace().take(3).collect::<Vec<_>>().join(" ");
+        let list = methods(CODE);
+        assert_eq!(list.iter().map(|m| (m.0, words(&m.1))).collect::<Vec<_>>(), [(0x200, "static int func_000200(int".into()), (0x100, "public int Method_1()".into())]);
+        assert!(list.iter().all(|m| CODE[m.1.clone()].ends_with('}')));
+        let at = |at| function_around(CODE, at).map(|f| (f.0, words(&f.1)));
+        assert_eq!([at(0x150), at(0x999), at(0x50)], [Some((0x100, "public int Method_1()".into())), Some((0x200, "static int func_000200(int".into())), None]);
     }
 
     #[test]

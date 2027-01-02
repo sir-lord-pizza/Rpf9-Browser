@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { methodsOf } from '../src/lib/cslinks';
 import type { CsList } from '../src/lib/csreader';
 import { BUILTIN } from '../src/lib/namesources';
 import { NativeNames, openRageFirst } from '../src/lib/natives';
 import { scriptQuery } from '../src/lib/scriptquery';
 import { buildRegex } from '../src/lib/match';
 import { entryName } from '../src/lib/tree';
+import { viewer } from '../src/lib/viewer';
 import { refKey, type ArchiveRef, type SearchQuery } from '../src/lib/types';
 import { breathe, BusyError, type Budget } from './budget';
 import { CsThread, type CsReady } from './csworker';
@@ -27,7 +27,7 @@ export interface Fn {
 
 // the name says the place in the script, also for functions with a real name
 export function functionsOf(code: string): Fn[] {
-  return methodsOf(code).map(({ from, to, at }) => {
+  return viewer().methods(code).map(({ from, to, at }) => {
     const text = code.slice(from, to);
     return { name: `func_${at.toString(16).toUpperCase().padStart(6, '0')}`, head: text.slice(0, text.indexOf('\n') < 0 ? undefined : text.indexOf('\n')).trim(), text };
   });
