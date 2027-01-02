@@ -225,7 +225,7 @@
         <button class="btn small primary" onclick={saveMoving}><Icon name="download" size={13} />Save</button>
       {/if}
     </div>
-    {#if !job && format === 'gif' && behind === 'none'}<div class="hint muted">A GIF cannot store soft edges on a see through background. For glows and shadows, pick a background color or MP4.</div>{/if}
+    {#if !job && format === 'gif' && behind === 'none'}<div class="hint muted">For soft edges, pick a background color or MP4.</div>{/if}
   {/if}
   <div class={['view', back]} bind:this={host} onwheel={wheel} onpointerdown={drag} role="presentation">
     {#if bounds}<canvas bind:this={canvas} style="width:{size.w}px;height:{size.h}px"></canvas>

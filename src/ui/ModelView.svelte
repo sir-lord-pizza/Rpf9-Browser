@@ -313,7 +313,7 @@
         </div>
       {/if}
       {#if missing.length}
-        <div class="note muted">The game keeps textures in texture stores (.ttpf files) in <code>data/ttdb</code> and <code>pack/*/data/ttdb</code> of the game folder. Open them here, or open the whole game folder, and the model loads again with its textures. If you already did that, the missing ones are not in your game files.</div>
+        <div class="note muted">The textures are in <code>.ttpf</code> files in <code>data/ttdb</code> and <code>pack/*/data/ttdb</code>. Open those, or the whole game folder.</div>
       {/if}
     {/if}
     <div class="note muted">Drag to turn, right drag to move, scroll to zoom, hold Ctrl to zoom slowly.{#if note}{' '}{note}{/if}</div>

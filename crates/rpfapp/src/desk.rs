@@ -924,7 +924,7 @@ impl Desk {
                 .items_start()
                 .child(badge("Everything stays on your computer", ACCENT_2))
                 .child(div().mt(px(14.)).mb(px(12.)).text_size(px(34.)).line_height(px(40.)).font_weight(FontWeight::BOLD).child("Open GTA VI archives."))
-                .child(div().mb(px(26.)).text_size(px(15.)).text_color(rgb(FG_1)).child("Browse RPF9 archives and nested archives, read text files and scripts, view textures and 3D models, search names and contents, and extract what you need."))
+                .child(div().mb(px(26.)).text_size(px(15.)).text_color(rgb(FG_1)).child("View, search and extract everything in the game files."))
                 .child(
                     row()
                         .w_full()
@@ -932,7 +932,7 @@ impl Desk {
                         .gap(px(10.))
                         .child(step("step-keys", first, "Load the keys", if has_keys { "Done. They are saved on this computer." } else { "Pick game_scarlett_master.exe once." }, has_keys).on_click(cx.listener(|this, _, window, cx| this.ask(Dialog::Keys, window, cx))))
                         .child(step("step-files", "2".into_any_element(), "Open archives", "Pick .rpf or .ttpf files, or drop them here.", false).on_click(cx.listener(|this, _, window, cx| this.ask_open(false, window, cx))))
-                        .child(step("step-folder", icon("folder", 14.).text_color(rgb(ACCENT_2)).into_any_element(), "Or open the game folder", "Every archive shows in one tree. The keys load by themselves.", false).on_click(cx.listener(|this, _, window, cx| this.ask_open(true, window, cx)))),
+                        .child(step("step-folder", icon("folder", 14.).text_color(rgb(ACCENT_2)).into_any_element(), "Or open the game folder", "The keys load by themselves.", false).on_click(cx.listener(|this, _, window, cx| this.ask_open(true, window, cx)))),
                 ),
         )
     }

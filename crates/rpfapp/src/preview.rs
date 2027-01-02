@@ -711,9 +711,8 @@ impl Preview {
                 let (path, item) = (open.path.to_string(), open.item.clone());
                 message("")
                     .child(icon("store", 28.).text_color(rgb(FG_3)))
-                    .child("This is a menu. Open it to see its scripts, pictures, clips, shapes and fonts.")
+                    .child("A menu, with scripts, pictures, clips, shapes and fonts.")
                     .child(btn("open-menu", "Open the menu").icon("open").primary().on_click(cx.listener(move |_, _, _, cx| cx.emit(Ask::Menu(path.clone(), item.clone())))))
-                    .child(muted("You can also double click it in the list."))
                     .into_any_element()
             }
             (_, Some(Body::Other(data, ext))) => {

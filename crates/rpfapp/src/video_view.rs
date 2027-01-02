@@ -60,10 +60,10 @@ impl Loaded {
         let is_silent = sound.as_ref().is_some_and(|s| s.data.iter().all(|x| *x == 0.0));
         if is_silent {
             sound = None;
-            notes.push("The sound track of this video is silent. It is there, but it holds no sound.".into());
+            notes.push("The sound track of this video is silent.".into());
         }
         if number("keyframes") <= 1.0 && number("frames") > 300.0 {
-            notes.push("This video has no jump points, so jumping back means decoding again from the start. That can take a moment.".into());
+            notes.push("Jumping back can take a moment, because this video has no jump points.".into());
         }
         let rate = (number("fpsNum") / number("fpsDen").max(1.0)).max(1.0);
         let mut facts = vec![format!("{}×{}", number("width"), number("height")), format!("{} fps", (rate * 100.0).round() / 100.0), format!("{} frames", number("frames"))];

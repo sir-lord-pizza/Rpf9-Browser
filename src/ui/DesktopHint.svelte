@@ -14,10 +14,10 @@
 {#if open && appFile}
   <div class="hint" role="note">
     <div class="top">
-      <b>This is faster as a desktop app</b>
+      <b>Install the desktop app!</b>
       <button class="btn ghost small icon" onclick={close} title="Close, and do not show this again" aria-label="Close"><Icon name="x" size={14} /></button>
     </div>
-    <p class="muted">It works like this page, but it can use all of your processor and memory. Searching, extracting and large scripts are much faster. It is one file, and there is nothing to install.</p>
+    <p class="muted">Searching, extracting and decompiling large script files are much faster when using the desktop app compared to the browser version. Functionality is identical. Available for Windows, Linux and MacOS.</p>
     {#if appFile.note}<p class="muted">{appFile.note}</p>{/if}
     <div class="acts">
       <a class="btn primary small" href="{RELEASES}/latest/download/{appFile.file}" onclick={close}><Icon name="download" size={13} />Download for {appFile.system}</a>

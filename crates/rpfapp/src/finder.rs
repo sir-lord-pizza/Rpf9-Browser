@@ -465,9 +465,8 @@ impl Finder {
             return message(if self.progress.is_some() { "" } else { "Nothing found." });
         }
         column().w_full().px(px(20.)).py(px(30.)).gap(px(10.)).text_color(rgb(FG_2))
-            .child("Search the names or the contents of every file in the open archives, nested archives included.")
-            .child("To list files by the include and leave out patterns alone, choose In file names and keep the search text empty. Everything that is found can be extracted at once.")
-            .child("Patterns: * is any text within one folder, ** is any number of folders, ? is one character. A pattern without / checks only the file name.")
+            .child("Searches every open archive, also nested ones. Keep the text empty to list files by their patterns only.")
+            .child("Patterns: * is any text in one folder, ** is any number of folders, ? is one character.")
     }
 }
 

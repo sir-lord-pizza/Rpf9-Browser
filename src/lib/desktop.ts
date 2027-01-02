@@ -7,7 +7,7 @@ export function fileFor(agent: string, touchPoints = 0, graphicsCard = ''): { sy
   if (/linux/i.test(agent) && !/aarch64|arm/i.test(agent)) return { system: 'Linux', file: 'rpf9-browser-linux-x64' };
   // an iPad says that it is a Mac, and only its touch screen gives it away. Every Mac says "Intel", so only the graphics card tells the truth, and Safari hides that too
   if (/macintosh/i.test(agent) && touchPoints < 2 && !/intel|amd|radeon|nvidia|geforce/i.test(graphicsCard)) {
-    return { system: 'Mac', file: 'rpf9-browser-macos-arm64.zip', note: 'This is for a Mac with an Apple chip (M1 or newer). It does not work on a Mac with an Intel processor. To see which one you have, open the Apple menu and click About This Mac.' };
+    return { system: 'Mac', file: 'rpf9-browser-macos-arm64.zip', note: 'Your Mac needs an Apple chip (M1 or newer).' };
   }
   return null;
 }

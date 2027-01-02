@@ -105,7 +105,7 @@
     {/each}
   </div>
 </div>
-<div class="note muted">Sounds are converted when you play or save them. Opus sounds stay as they are stored. Xbox XMA2 sounds become WAV, because browsers cannot play XMA2.</div>
+<div class="note muted">Opus sounds are saved as they are. Xbox XMA2 sounds become WAV.</div>
 
 <style>
   .top {

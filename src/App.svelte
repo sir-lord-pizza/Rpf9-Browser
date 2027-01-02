@@ -173,8 +173,8 @@
     <main class="welcome">
       <div class="hero">
         <span class="badge accent">Runs fully in your browser</span>
-        <h1>Open GTA VI archives without installing anything.</h1>
-        <p>Browse RPF9 archives and nested archives, read text files with syntax colors, view textures, search names and contents, and extract what you need. Your files never leave your computer.</p>
+        <h1>Open GTA VI archives.</h1>
+        <p>View, search and extract everything in the game files. Nothing leaves your computer.</p>
         <div class="steps">
           <button class={['step', { done: !!app.keys }]} onclick={() => (app.dialog = 'keys')}>
             <span class="num">{#if app.keys}<Icon name="check" size={14} />{:else}1{/if}</span>
@@ -186,7 +186,7 @@
           </button>
           <button class="step" onclick={() => folderInput?.click()} disabled={!app.ready}>
             <span class="num"><Icon name="folder" size={14} /></span>
-            <div><b>Or open the game folder</b><span class="muted">Every archive shows in one tree. The keys load by themselves.</span></div>
+            <div><b>Or open the game folder</b><span class="muted">The keys load by themselves.</span></div>
           </button>
         </div>
       </div>

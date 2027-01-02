@@ -154,8 +154,8 @@
 
       {#if app.dialog === 'keys'}
         <h2><Icon name="key" size={18} />Encryption keys</h2>
-        <p>Most RPF9 archives have an encrypted table of contents (the list of files inside). To read it, this page needs the keys from your own copy of the game.</p>
-        <p class="muted">The keys never leave your computer. The page reads only the part of the file that holds them, and saves a small key file in this browser so you do this once.</p>
+        <p>Most archives are encrypted. The keys are in your own copy of the game, and you load them once.</p>
+        <p class="muted">They are saved in this browser, and never leave your computer.</p>
         {#if app.keys}
           <div class="ok"><Icon name="check" size={15} />Keys are loaded ({app.keys.platform}).</div>
         {/if}
@@ -179,13 +179,13 @@
             <span class="grow"></span>
             <button class="btn ghost" onclick={() => app.clearKeys()}><Icon name="trash" size={14} />Forget keys</button>
           </div>
-          <p class="muted small">The key file is made from your game files. Do not share it publicly.</p>
+          <p class="muted small">Do not share the key file publicly.</p>
         {/if}
         <p class="muted small">Archives that are not encrypted open without keys.</p>
       {:else if app.dialog === 'names'}
         <h2><Icon name="tag" size={18} />Names</h2>
-        <p>Archives and game data do not store names. They store a hash of each name: a number calculated from the name. The page turns these numbers back into names with lists that other people made. The more lists, the more files and fields get a readable name.</p>
-        <p class="muted small">Each list is downloaded from its project on GitHub, in your browser, and kept for an hour. After that the browser only downloads it again when it changed.</p>
+        <p>The game only stores a hash of each name, which is a number calculated from it. These lists turn the hashes back into names.</p>
+        <p class="muted small">Downloaded from the projects on GitHub, and checked for changes every hour.</p>
         <div class="status-line muted small">
           {#if app.names.status === 'loading'}<Icon name="spinner" size={12} />Loading {app.names.progress}{:else if app.names.status === 'ready'}{count(app.names.count)} file names and {count(app.names.hashes)} hash names loaded{:else if app.names.status === 'off'}No lists are used{:else if app.names.status === 'error'}Error: {app.names.error}{:else}Not loaded yet. Lists load when you open an archive.{/if}
         </div>
@@ -219,9 +219,9 @@
           <button class="btn" type="submit" disabled={!newUrl.trim()}><Icon name="plus" size={14} />Add</button>
           <button class="btn" type="button" onclick={() => namesInput?.click()}><Icon name="upload" size={14} />Add a file</button>
         </form>
-        <p class="muted small">A list can be file paths (one a line), names (one a line), a table of hash and name, or JSON of hash to names. The page finds out which one it is. Gzip files are fine too.</p>
+        <p class="muted small">A list can be paths or names (one a line), a table of hash and name, or JSON. It can be a gzip file.</p>
         {#if savedSize}
-          <p class="muted small">The browser keeps the work on the scripts that many other scripts use ({bytes(savedSize)}), so that C# code opens fast and with better names. <button class="btn ghost small" onclick={clearSaved}><Icon name="trash" size={13} />Remove it</button></p>
+          <p class="muted small">Saved work on scripts, which makes C# code open faster: {bytes(savedSize)}. <button class="btn ghost small" onclick={clearSaved}><Icon name="trash" size={13} />Remove it</button></p>
         {/if}
         <input type="file" hidden multiple bind:this={namesInput} accept=".txt,.tsv,.gz,.lst,.list,.json" onchange={addNames} />
         <div class="row">
@@ -239,10 +239,10 @@
         </div>
         {#if what === 'all'}
           <label class="check"><input type="checkbox" bind:checked={unpack} disabled={extract.running} />Unpack nested archives into folders</label>
-          <p class="muted small">When this is off, nested archives are saved as <code>.rpf</code> files.</p>
+          <p class="muted small">Or keep them as <code>.rpf</code> files.</p>
         {:else if what === 'scripts'}
           <label class="check"><input type="checkbox" bind:checked={better} disabled={extract.running} />Better version of the C# code (slow)</label>
-          <p class="muted small">{better ? 'The page first works on the scripts that many others use. That takes a minute or two and about 2 GB of memory, one time for each archive. After that, each script takes a few seconds.' : 'You get the quick version, the one that you see first when you open a script. All scripts of the story together take about 5 minutes.'}</p>
+          <p class="muted small">{better ? 'More names and types, but much slower. The first time takes a minute or two more.' : 'The quick version. All scripts of the story take about 5 minutes.'}</p>
           {#if better}
             <label class="workers">Scripts to write at the same time
               <select class="input" bind:value={workers} disabled={extract.running}>
@@ -250,16 +250,15 @@
                 {#each { length: MAX_WORKERS }, i}<option value={i + 1}>{i + 1}</option>{/each}
               </select>
             </label>
-            <p class="muted small">Each one is a worker, a part of the page that does its work next to the others. More workers are faster, but each one needs {WORKER_GB.start} to {WORKER_GB.most} GB of memory and keeps one processor thread busy. With {used === 1 ? '1 worker' : `${used} workers`} that is up to {mostGb} GB. All scripts of the story together then take about {minutes} minutes on a fast computer, and longer on others.{memoryGb === undefined ? ' This browser does not tell how much memory your computer has, so Automatic stays careful.' : ''}</p>
+            <p class="muted small">This uses up to {mostGb} GB of memory. All scripts of the story take about {minutes} minutes on a fast computer.{memoryGb === undefined ? ' This browser does not tell how much memory you have, so Automatic stays careful.' : ''}</p>
             {#if workers > AUTO_WORKERS}
-              <div class="heavy"><Icon name="alert" size={14} /><span>This is more than Automatic picks for this computer. If the memory runs out, this tab crashes and the extraction stops. Your whole computer can also become slow. Close other programs first, or choose a lower number.</span></div>
+              <div class="heavy"><Icon name="alert" size={14} /><span>This is a lot for this computer. If the memory runs out, this tab crashes.</span></div>
             {/if}
           {/if}
           <label class="check"><input type="checkbox" bind:checked={notes} disabled={extract.running} />Explain words and natives in a comment at the top of each file</label>
-          <p class="muted small">What you see when you hold the mouse on the code: what words mean, and other names for natives.</p>
-          <p class="muted small">Every folder and nested archive inside is searched for scripts. Each script becomes one <code>.cs</code> file. All scripts of the story together are more than 500 MB of text, so save those to a folder if your browser can.</p>
+          <p class="muted small">Also finds scripts in nested archives. All scripts of the story are more than 500 MB.</p>
         {:else}
-          <p class="muted small">Every folder and nested archive inside is searched for sound files.{what === 'converted' ? ' A sound file can hold many sounds, so each one becomes a folder with one file for each sound. Most sounds become .opus files. Xbox XMA2 sounds and a few others become .wav files.' : ''}</p>
+          <p class="muted small">Also finds sounds in nested archives.{what === 'converted' ? ' You get a folder for each sound file, with .opus and .wav files.' : ''}</p>
         {/if}
         {#if extract.running}
           <div class="prog">
@@ -273,12 +272,12 @@
             <button class="choice" onclick={() => startExtract('folder')} disabled={!canPickFolder}>
               <Icon name="folder" size={20} />
               <b>Save to a folder</b>
-              <span class="muted">{canPickFolder ? 'Best for large extractions. Writes the files straight to your disk.' : 'Only in Chrome and Edge.'}</span>
+              <span class="muted">{canPickFolder ? 'Best for many files.' : 'Only in Chrome and Edge.'}</span>
             </button>
             <button class="choice" onclick={() => startExtract('zip')}>
               <Icon name="archive" size={20} />
               <b>Download a zip</b>
-              <span class="muted">Works in every browser. The whole zip is kept in memory first.</span>
+              <span class="muted">Works in every browser.</span>
             </button>
           </div>
           {#if extract.failed.length}
@@ -292,17 +291,17 @@
           <button class="choice" onclick={() => app.answerDuplicate('replace', forAll)}>
             <Icon name="open" size={20} />
             <b>Replace</b>
-            <span class="muted">Close the open one and open this one in its place.</span>
+            <span class="muted">Close the open one.</span>
           </button>
           <button class="choice" onclick={() => app.answerDuplicate('skip', forAll)}>
             <Icon name="x" size={20} />
             <b>Skip</b>
-            <span class="muted">Keep the open one and do not open this one.</span>
+            <span class="muted">Keep the open one.</span>
           </button>
           <button class="choice" onclick={() => app.answerDuplicate('copy', forAll)}>
             <Icon name="plus" size={20} />
             <b>Open as copy</b>
-            <span class="muted">Open it next to the other one, with (2) after its name.</span>
+            <span class="muted">Keep both.</span>
           </button>
         </div>
         {#if app.duplicate.left > 0}
@@ -310,7 +309,7 @@
         {/if}
       {:else if app.dialog === 'goto'}
         <h2><Icon name="search" size={18} />Go to</h2>
-        <p>Paste the path of a file, folder or archive. It must start with something that is open, like the name of an archive or the game folder.</p>
+        <p>Paste the path of a file, folder or archive. Copy path in the preview gives one.</p>
         <form class="add" onsubmit={goTo}>
           <input class="input" bind:this={gotoInput} bind:value={gotoPath} placeholder="levels.rpf/levels/americas/vehicles/vehicles_cars_pickup.rpf/kamacho.zft" spellcheck="false" />
           <button class="btn primary" type="submit" disabled={gotoBusy || !gotoPath.trim()}>
@@ -318,13 +317,12 @@
           </button>
         </form>
         {#if gotoError}<div class="goto-error"><Icon name="alert" size={14} />{gotoError}</div>{/if}
-        <p class="muted small">The Copy path button in the preview copies a path in this form. Upper and lower case do not matter.</p>
       {:else if app.dialog === 'models'}
         <h2><Icon name="download" size={18} />Model lists</h2>
         <ModelLists />
       {:else if app.dialog === 'about'}
         <h2><Icon name="help" size={18} />About this page</h2>
-        <p>RPF9 Browser opens the RPF9 archives and texture stores of GTA VI in your browser. Everything happens on your computer. Your files are never uploaded. The only download is the public name list.</p>
+        <p>View, search and extract the game archives of GTA VI. Your files never leave your computer.</p>
         <h3>How to use it</h3>
         <ol>
           <li>Load the keys once (button at the top). Pick <code>game_scarlett_master.exe</code>.</li>
@@ -332,7 +330,7 @@
           <li>Browse the folders. Click a file to see it. Use Search to look through names or contents.</li>
         </ol>
         <h3>Use it from an AI assistant</h3>
-        <p class="muted small">Assistants such as Claude can look through your game files and scripts with this tool too. <a href="https://github.com/sir-lord-pizza/Rpf9-Browser#use-it-from-an-ai-assistant" target="_blank" rel="noreferrer">See how to set that up</a>.</p>
+        <p class="muted small">Assistants such as Claude can look through your game files too. <a href="https://github.com/sir-lord-pizza/Rpf9-Browser#use-it-from-an-ai-assistant" target="_blank" rel="noreferrer">See how to set that up</a>.</p>
         <h3>Credits</h3>
         <p class="muted small">Archive reading, decryption and texture decoding come from <a href="https://github.com/0x000NULL/vicerpf" target="_blank" rel="noreferrer">vicerpf</a> (MIT) and <a href="https://github.com/Ahmet-Dedeler/bcpack-rs" target="_blank" rel="noreferrer">bcpack-rs</a> (MIT or Apache 2.0), compiled to WebAssembly. The C# decompiler comes from <a href="https://github.com/ragetools/openrage" target="_blank" rel="noreferrer">OpenRage</a> (<a href="licenses/openrage.txt" target="_blank">MIT license</a>). Not affiliated with Rockstar Games.</p>
       {/if}
@@ -454,16 +452,6 @@
   }
   .grow {
     flex: 1;
-  }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    margin: 12px 0 6px;
-  }
-  .field span:first-child {
-    font-size: 12px;
-    color: var(--fg-2);
   }
   .goto-error {
     display: flex;

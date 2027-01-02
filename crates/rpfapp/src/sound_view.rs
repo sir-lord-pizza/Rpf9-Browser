@@ -198,7 +198,7 @@ impl Render for SoundView {
                     .children(self.error.clone().map(|e| div().text_color(rgb(RED)).child(e))),
             )
             .child(div().relative().flex_1().min_h_0().w_full().child(list).vertical_scrollbar(&self.scroll))
-            .child(div().flex_none().w_full().px(px(12.)).py(px(6.)).border_t_1().border_color(rgb(LINE)).text_size(px(11.5)).text_color(rgb(FG_2)).child("Sounds are converted when you play or save them. Opus sounds stay as they are stored. Xbox XMA2 sounds become WAV, because most programs cannot play XMA2."))
+            .child(div().flex_none().w_full().px(px(12.)).py(px(6.)).border_t_1().border_color(rgb(LINE)).text_size(px(11.5)).text_color(rgb(FG_2)).child("Opus sounds are saved as they are. Xbox XMA2 sounds become WAV."))
     }
 }
 

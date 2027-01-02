@@ -350,7 +350,7 @@ impl Stage {
                     .child(grow())
                     .child(btn("save-export", "Save").icon("download").small().primary().on_click(cx.listener(|this, _, window, cx| this.save_moving(window, cx)))),
             )
-            .when(hint, |d| d.child(muted("A GIF cannot store soft edges on a see through background. For glows and shadows, pick a background color or MP4.").w_full().px(px(12.)).py(px(5.)).border_b_1().border_color(rgb(LINE)).text_size(px(11.5))))
+            .when(hint, |d| d.child(muted("For soft edges, pick a background color or MP4.").w_full().px(px(12.)).py(px(5.)).border_b_1().border_color(rgb(LINE)).text_size(px(11.5))))
     }
 
     fn player(&self, cx: &mut Context<Self>) -> Div {

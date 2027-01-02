@@ -184,7 +184,6 @@
     <div class="blank">
       <Icon name="eye" size={28} />
       <p>Select a file to see it here.</p>
-      <p class="muted">Text files get syntax colors, textures show as images, and every file has a hex view and its details.</p>
     </div>
   {:else}
     <div class="head">
@@ -242,9 +241,8 @@
       {:else if tab === 'preview' && kind === 'menu'}
         <div class="blank">
           <Icon name="store" size={28} />
-          <p>This is a menu. Open it to see its scripts, pictures, clips, shapes and fonts.</p>
+          <p>A menu, with scripts, pictures, clips, shapes and fonts.</p>
           <button class="btn primary" onclick={() => (app.menu = n)}><Icon name="open" size={14} />Open the menu</button>
-          <p class="muted">You can also double click it in the list.</p>
         </div>
       {:else if tab === 'preview' && kind === 'archive'}
         <div class="blank">

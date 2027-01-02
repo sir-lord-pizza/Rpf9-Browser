@@ -635,7 +635,7 @@ impl GfxView {
         let out = match self.picked {
             Pick::Info => return out.child(self.info(menu)),
             Pick::Search => return out.child(self.results(cx)),
-            Pick::Stage => out.child(bar().child(div().font_weight(FontWeight::BOLD).child("Main screen")).child(muted("What the menu holds before its scripts run. Most menus are built by their scripts, so this is often empty."))),
+            Pick::Stage => out.child(bar().child(div().font_weight(FontWeight::BOLD).child("Main screen")).child(muted("Often empty, because most menus are built by their scripts."))),
             Pick::Script(i) => out.child(self.script(menu, i, cx)),
             Pick::Item(id) => out.child(self.item(menu, id, cx)),
         };

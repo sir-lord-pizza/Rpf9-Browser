@@ -176,9 +176,8 @@
         <div class="none muted">Nothing found.</div>
       {:else if !search.running && !search.phase}
         <div class="none muted">
-          <p>Search the names or the contents of every file in the open archives, nested archives included.</p>
-          <p>To list files by the include and leave out patterns alone, choose <b>In file names</b> and keep the search text empty. Everything that is found can be extracted at once.</p>
-          <p>Patterns: <kbd>*</kbd> is any text within one folder, <kbd>**</kbd> is any number of folders, <kbd>?</kbd> is one character. A pattern without <kbd>/</kbd> checks only the file name.</p>
+          <p>Searches every open archive, also nested ones. Keep the text empty to list files by their patterns only.</p>
+          <p>Patterns: <kbd>*</kbd> is any text in one folder, <kbd>**</kbd> is any number of folders, <kbd>?</kbd> is one character.</p>
         </div>
       {/if}
     {/each}

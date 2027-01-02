@@ -359,10 +359,10 @@
       <span><kbd>F</kbd> full screen</span>
     </div>
     {#if speed < 1}<div class="note warn">This computer cannot decode this video fast enough for full speed, so it plays at {Math.round(speed * 100)}% speed to keep picture and sound together. The MP4 download plays at full speed.</div>{/if}
-    {#if silent}<div class="note muted">The sound track of this video is silent. It is there, but it holds no sound.</div>{/if}
+    {#if silent}<div class="note muted">The sound track of this video is silent.</div>{/if}
     {#if audioNote}<div class="note muted">{audioNote}</div>{/if}
     {#if info.keyframes <= 1 && info.frames > 300}
-      <div class="note muted">This video has no jump points, so jumping back means decoding again from the start. That can take a moment.</div>
+      <div class="note muted">Jumping back can take a moment, because this video has no jump points.</div>
     {/if}
   {/if}
   {#if audioUrl}<audio bind:this={audio} src={audioUrl} preload="auto"></audio>{/if}

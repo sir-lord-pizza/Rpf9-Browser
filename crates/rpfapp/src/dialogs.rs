@@ -158,8 +158,8 @@ impl Desk {
         let has_keys = keys.is_some();
         column()
             .child(title("key", "Encryption keys"))
-            .child(text("Most RPF9 archives have an encrypted table of contents (the list of files inside). To read it, this app needs the keys from your own copy of the game."))
-            .child(text("The keys never leave your computer. The app reads only the part of the file that holds them, and saves a small key file so you do this once.").text_color(rgb(FG_2)))
+            .child(text("Most archives are encrypted. The keys are in your own copy of the game, and you load them once."))
+            .child(text("They are saved on this computer, and never leave it.").text_color(rgb(FG_2)))
             .children(keys.map(|k| note(GREEN, "check", format!("Keys are loaded ({k})."))))
             .child(
                 row()
@@ -178,7 +178,7 @@ impl Desk {
                     this.game.forget_keys();
                     this.say(Notification::success("The saved keys are gone. This window still has them until you close it."), window, cx);
                 }))))
-                .child(small("The key file is made from your game files. Do not share it publicly."))
+                .child(small("Do not share the key file publicly."))
             })
             .child(small("Archives that are not encrypted open without keys."))
     }
@@ -236,8 +236,8 @@ impl Desk {
         let files: Vec<Div> = self.settings.names.files.iter().enumerate().map(|(i, f)| own("remove-file", i, f.display().to_string(), "Your own file", false, cx)).collect();
         column()
             .child(title("tag", "Names"))
-            .child(text("Archives and game data do not store names. They store a hash of each name: a number calculated from the name. The app turns these numbers back into names with lists that other people made. The more lists, the more files and fields get a readable name."))
-            .child(small("Each list is downloaded from its project on GitHub, and kept for a day."))
+            .child(text("The game only stores a hash of each name, which is a number calculated from it. These lists turn the hashes back into names."))
+            .child(small("Downloaded from the projects on GitHub, and kept for a day."))
             .child(small(status))
             .child(column().gap(px(6.)).mb(px(12.)).children(lists).children(urls).children(files))
             .child(
@@ -255,7 +255,7 @@ impl Desk {
                     })))
                     .child(btn("add-file", "Add a file").icon("upload").on_click(cx.listener(|_, _, window, cx| pick("Add", false, window, cx, |this, paths, _, cx| this.change_names(cx, |n| n.files.extend(paths)))))),
             )
-            .child(small("A list can be file paths (one a line), names (one a line), a table of hash and name, or JSON of hash to names. The app finds out which one it is. Gzip files are fine too."))
+            .child(small("A list can be paths or names (one a line), a table of hash and name, or JSON. It can be a gzip file."))
             .child(row().child(grow()).child(btn("apply-names", "Apply and reload names").primary().off(!self.names_changed && matches!(self.names, NameState::Ready(..))).on_click(cx.listener(|this, _, window, cx| {
                 (this.dialog, this.names_changed) = (None, false);
                 this.load_names(window, cx);
@@ -265,10 +265,9 @@ impl Desk {
     fn draw_go_to(&self, cx: &mut Context<Self>) -> Div {
         column()
             .child(title("open", "Go to"))
-            .child(text("Paste the path of a file, folder or archive. It must start with something that is open, like the name of an archive or the game folder."))
+            .child(text("Paste the path of a file, folder or archive. Copy path in the preview gives one."))
             .child(row().gap(px(8.)).mb(px(10.)).child(div().flex_1().child(Input::new(&self.path))).child(btn("go-there", "Go").primary().on_click(cx.listener(|this, _, window, cx| this.go_to_typed(window, cx)))))
             .children(self.path_error.clone().map(|e| note(RED, "alert", e)))
-            .child(small("The Copy path button in the preview copies a path in this form. Upper and lower case do not matter."))
     }
 
     fn progress(&self) -> Option<Div> {
@@ -283,7 +282,7 @@ impl Desk {
                 .gap(px(6.))
                 .child(div().w_full().h(px(6.)).rounded(px(6.)).bg(rgb(BG_4)).child(div().h_full().rounded(px(6.)).w(relative(part)).bg(rgb(ACCENT))))
                 .child(muted(if total > 0 { format!("{step}: {} of {}", ui::count(done), ui::count(total)) } else { step }).text_size(px(12.)))
-                .child(muted("You can close this window. The work goes on, and the bottom of the app shows how far it is.").text_size(px(12.)))
+                .child(muted("You can close this window, the work goes on.").text_size(px(12.)))
                 .child(row().child(grow()).child(btn("stop-work", "Stop").on_click(move |_, _, _| stop.stop()))),
         )
     }
@@ -305,13 +304,13 @@ impl Desk {
             .collect();
         column()
             .child(title("download", "Model lists"))
-            .child(text("Save a list of all models of a kind, with the hash, the model name and the name that players see. You get one .json file for each kind."))
+            .child(text("Save the hash and the names of all models, in one .json file for each kind."))
             .child(column().gap(px(4.)).mb(px(12.)).children(groups))
             .child(check("with-files", "Also list the model files of each one", self.models.with_files).mb(px(6.)).on_click(cx.listener(|this, _, _, cx| {
                 this.models.with_files = !this.models.with_files;
                 cx.notify();
             })))
-            .child(small("With model files, the lists are much bigger."))
+            .child(small("This makes the lists much bigger."))
             .map(|d| match self.progress() {
                 Some(progress) => d.child(progress),
                 None => d.child(row().child(grow()).child(btn("save-models", "Save").icon("download").primary().off(self.models.groups.is_empty()).on_click(cx.listener(|_, _, window, cx| pick("Save here", true, window, cx, Desk::save_models))))),
@@ -362,15 +361,14 @@ impl Desk {
             }))
         };
         let more = match e.kind {
-            Kind::All => column().child(switch("unpack", "Unpack nested archives into folders", e.unpack, |e| e.unpack = !e.unpack, cx)).child(small("When this is off, nested archives are saved as .rpf files.")),
+            Kind::All => column().child(switch("unpack", "Unpack nested archives into folders", e.unpack, |e| e.unpack = !e.unpack, cx)).child(small("Or keep them as .rpf files.")),
             Kind::Scripts => column()
                 .child(switch("better", "Better version of the C# code", e.better, |e| e.better = !e.better, cx))
-                .child(small(if e.better { "The app first works on the scripts that many others use. That takes about a minute, one time for each archive. All scripts of the story together then take about 3 minutes on a fast computer. This uses as many processor threads and as much free memory as it can." } else { "You get the quick version, the one that you see first when you open a script." }))
+                .child(small(if e.better { "More names and types. All scripts of the story take about 3 minutes on a fast computer, and one minute more the first time." } else { "The quick version, with fewer names and types." }))
                 .child(switch("notes", "Explain words and natives in a comment at the top of each file", e.notes, |e| e.notes = !e.notes, cx))
-                .child(small("What words mean, and other names for natives."))
-                .child(small("Every folder and nested archive inside is searched for scripts. Each script becomes one .cs file. All scripts of the story together are more than 500 MB of text.")),
-            Kind::Sounds => column().child(small("Every folder and nested archive inside is searched for sound files. A sound file can hold many sounds, so each one becomes a folder with one file for each sound. Most sounds become .opus files. Xbox XMA2 sounds and a few others become .wav files.")),
-            Kind::SoundFiles => column().child(small("Every folder and nested archive inside is searched for sound files.")),
+                .child(small("Also finds scripts in nested archives. All scripts of the story are more than 500 MB.")),
+            Kind::Sounds => column().child(small("Also finds sounds in nested archives. You get a folder for each sound file, with .opus and .wav files.")),
+            Kind::SoundFiles => column().child(small("Also finds sounds in nested archives.")),
         };
         column()
             .child(title("download", "Extract"))
@@ -455,9 +453,9 @@ impl Desk {
                     .items_stretch()
                     .gap(px(10.))
                     .my(px(14.))
-                    .child(answer(choice("replace", "open", "Replace", "Close the open one and open this one in its place."), Again::Replace, cx))
-                    .child(answer(choice("skip", "x", "Skip", "Keep the open one and do not open this one."), Again::Skip, cx))
-                    .child(answer(choice("copy", "plus", "Open as copy", "Open it next to the other one, with (2) after its name."), Again::Copy, cx)),
+                    .child(answer(choice("replace", "open", "Replace", "Close the open one."), Again::Replace, cx))
+                    .child(answer(choice("skip", "x", "Skip", "Keep the open one."), Again::Skip, cx))
+                    .child(answer(choice("copy", "plus", "Open as copy", "Keep both."), Again::Copy, cx)),
             )
             .when(left > 0, |d| {
                 d.child(check("for-all", format!("Do this for the other {left} that are already open"), for_all).on_click(cx.listener(|this, _, _, cx| {
@@ -499,7 +497,7 @@ impl Desk {
         let head = |words: &'static str| div().mt(px(14.)).mb(px(6.)).font_weight(FontWeight::BOLD).child(words);
         column()
             .child(title("help", "About this app"))
-            .child(text("RPF9 Browser opens the RPF9 archives and texture stores of GTA VI. Everything happens on your computer. The only downloads are the public name lists and new versions of this app."))
+            .child(text("View, search and extract the game archives of GTA VI. Your files never leave your computer."))
             .child(small(version))
             .children(changes)
             .when(update::is_release(), |d| {
@@ -507,7 +505,7 @@ impl Desk {
                     this.settings = Settings::change(|s| s.updates_itself = !s.updates_itself);
                     cx.notify();
                 })))
-                .child(small("The app looks for a new version on GitHub when it starts, and every 6 hours. It never restarts by itself."))
+                .child(small("It looks every 6 hours, and never restarts by itself."))
                 .when(!is_new, |d| {
                     d.child(row().child(btn("check-update", "Look for a new version").small().on_click(cx.listener(|this, _, window, cx| {
                         this.dialog = None;

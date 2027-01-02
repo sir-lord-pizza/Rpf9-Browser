@@ -309,7 +309,7 @@
             </div>
             <TextView data={code} {node} part={`${s.full}${session.asInstructions ? ' instructions' : ''}`} lang={session.asInstructions ? 'plain' : 'actionscript'} />
           {:else if session.picked.kind === 'stage'}
-            <div class="bar"><b>Main screen</b><span class="muted">What the menu holds before its scripts run. Most menus are built by their scripts, so this is often empty.</span></div>
+            <div class="bar"><b>Main screen</b><span class="muted">Often empty, because most menus are built by their scripts.</span></div>
             <GfxStage {session} id={null} />
           {:else if session.picked.kind === 'item'}
             {@const c = session.picked.item}
