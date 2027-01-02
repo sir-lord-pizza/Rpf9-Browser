@@ -18,13 +18,6 @@ use std::time::{Duration, Instant};
 /// More results than this are found and can be saved, but not shown.
 const MOST_SHOWN: usize = 20_000;
 const MATCHES_SHOWN: usize = 20;
-const FILE_MANAGER: &str = if cfg!(windows) {
-    "Open in Explorer"
-} else if cfg!(target_os = "macos") {
-    "Open in Finder"
-} else {
-    "Open in the file manager"
-};
 
 /// One line in the list of results.
 #[derive(Clone, Copy)]

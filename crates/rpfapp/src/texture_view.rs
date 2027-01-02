@@ -282,7 +282,7 @@ impl TextureView {
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(mut paths))) = asked.await else { return };
             let Some(folder) = paths.pop().map(|p| p.join(name)) else { return };
-            let progress = Arc::new(Progress::default());
+            let (place, progress) = (folder.clone(), Arc::new(Progress::default()));
             let _ = this.update(cx, |this, cx| {
                 this.saving = Some(progress.clone());
                 cx.notify();
@@ -291,15 +291,14 @@ impl TextureView {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.saving = None;
-                window.push_notification(
-                    match result {
-                        Ok((_, done, true)) => Notification::info(format!("Stopped. {} images were saved.", ui::count(done))),
-                        Ok((bad, done, _)) if bad.is_empty() => Notification::success(format!("Saved {} images.", ui::count(done))),
-                        Ok((bad, ..)) => Notification::error(format!("{} images could not be saved. {}", ui::count(bad.len()), bad.iter().take(3).cloned().collect::<Vec<_>>().join(", "))),
-                        Err(why) => Notification::error(format!("The images could not be saved: {why:#}")),
-                    },
-                    cx,
-                );
+                let has_files = result.as_ref().is_ok_and(|(bad, done, _)| *done > bad.len());
+                let note = match result {
+                    Ok((_, done, true)) => Notification::info(format!("Stopped. {} images were saved.", ui::count(done))),
+                    Ok((bad, done, _)) if bad.is_empty() => Notification::success(format!("Saved {} images.", ui::count(done))),
+                    Ok((bad, ..)) => Notification::error(format!("{} images could not be saved. {}", ui::count(bad.len()), bad.iter().take(3).cloned().collect::<Vec<_>>().join(", "))),
+                    Err(why) => Notification::error(format!("The images could not be saved: {why:#}")),
+                };
+                window.push_notification(if has_files { ui::with_place(note, place) } else { note }, cx);
                 cx.notify();
             });
         })

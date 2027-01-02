@@ -320,6 +320,7 @@ impl Desk {
     fn save_models(&mut self, folders: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(folder), None) = (folders.into_iter().next(), &self.job) else { return };
         let (game, groups, with_files) = (self.game.clone(), self.models.groups.clone(), self.models.with_files);
+        let place = folder.clone();
         let work = move |progress: &rpfgame::Progress| {
             let lists = rpfgame::guard(|| rpfgame::model_lists(&game, &groups, with_files, progress))?;
             for (name, json) in &lists.files {
@@ -327,7 +328,7 @@ impl Desk {
             }
             anyhow::Ok(lists)
         };
-        let done = |this: &mut Self, result: anyhow::Result<rpfgame::ModelLists>, window: &mut Window, cx: &mut Context<Self>| {
+        let done = move |this: &mut Self, result: anyhow::Result<rpfgame::ModelLists>, window: &mut Window, cx: &mut Context<Self>| {
             let lists = match result {
                 Ok(lists) => lists,
                 Err(why) => return this.say(Notification::error(format!("The lists could not be made: {why:#}")), window, cx),
@@ -335,7 +336,9 @@ impl Desk {
             let skipped = if lists.skipped > 0 { format!(" {} files could not be read, so something may be missing.", ui::count(lists.skipped)) } else { String::new() };
             let left = if lists.left_out > 0 { format!(" {} vehicles are left out, because their name is needed to calculate the hash.", ui::count(lists.left_out)) } else { String::new() };
             if !lists.files.is_empty() {
-                this.say(Notification::success(format!("Saved {} models in {} lists.{skipped}{left}", ui::count(lists.models), lists.files.len())), window, cx);
+                let note = Notification::success(format!("Saved {} models in {} lists.{skipped}{left}", ui::count(lists.models), lists.files.len()));
+                let place = if let [(name, _)] = &lists.files[..] { place.join(format!("{name}.json")) } else { place };
+                this.say(ui::with_place(note, place), window, cx);
             }
             if let Some(Dialog::Models) = this.dialog {
                 this.dialog = None;
@@ -408,7 +411,7 @@ impl Desk {
         };
         let unpack = e.unpack || what != What::Files;
         let to = folder.join(ui::file_name(&target.name));
-        let shown = to.display().to_string();
+        let (shown, place) = (to.display().to_string(), to.clone());
         let work = move |progress: &rpfgame::Progress| {
             progress.say("Listing the files");
             let files = game.files_of(&target, unpack, progress);
@@ -419,6 +422,7 @@ impl Desk {
             if let Some(Dialog::Extract(_)) = this.dialog {
                 this.dialog = None;
             }
+            let has_files = result.as_ref().is_ok_and(|r| r.0.saved > 0);
             let note = match result {
                 Ok((r, true)) => Notification::info(format!("Stopped. {} files were saved in {shown}.", ui::count(r.saved))),
                 Ok((r, _)) if r.failed.is_empty() && r.saved == 0 => Notification::info("No files of this kind were found."),
@@ -433,6 +437,7 @@ impl Desk {
                 Err(why) if why.to_string() == "stopped" => Notification::info("Stopped."),
                 Err(why) => Notification::error(format!("Nothing was extracted: {why:#}")),
             };
+            let note = if has_files { ui::with_place(note, place) } else { note };
             this.say(note, window, cx);
         };
         self.run("Extracting", work, done, window, cx);

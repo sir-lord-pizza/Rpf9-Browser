@@ -1,5 +1,6 @@
 //! The pieces that every screen uses. They have the sizes and colors of the website, see `src/app.css`.
 use gpui::{prelude::*, *};
+use gpui_component::notification::Notification;
 use gpui_component::scroll::ScrollbarMode;
 use gpui_component::theme::{Theme, ThemeMode};
 use image::{Frame, RgbaImage};
@@ -11,6 +12,15 @@ use std::time::Duration;
 pub const MONO: &str = if cfg!(windows) { "Cascadia Mono" } else if cfg!(target_os = "macos") { "Menlo" } else { "DejaVu Sans Mono" };
 /// The key for shortcuts.
 pub const CTRL: &str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+pub const FILE_MANAGER: &str = if cfg!(windows) {
+    "Open in Explorer"
+} else if cfg!(target_os = "macos") {
+    "Open in Finder"
+} else {
+    "Open in the file manager"
+};
+/// Long enough to read a message and click its button.
+const SAVED_TIME: Duration = Duration::from_secs(12);
 const SANS: &str = if cfg!(windows) { "Segoe UI" } else { ".SystemUIFont" };
 
 pub const BG: u32 = 0x0d0b12;
@@ -380,6 +390,19 @@ pub fn file_name(name: &str) -> String {
     name.rsplit('/').next().unwrap_or(name).chars().map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { '_' } else { c }).collect()
 }
 
+/// Adds a button to a message that shows what was saved: the files in a folder, or one file in its folder.
+pub fn with_place(note: Notification, path: std::path::PathBuf) -> Notification {
+    use gpui_component::{Sizable, button::Button};
+    let button = move |_: &mut Notification, _: &mut Window, cx: &mut Context<Notification>| {
+        let path = path.clone();
+        Button::new("show-saved").small().outline().label(FILE_MANAGER).on_click(cx.listener(move |note, _, window, cx| {
+            if path.is_dir() { cx.open_with_system(&path) } else { cx.reveal_path(&path) }
+            note.dismiss(window, cx);
+        }))
+    };
+    note.action(button).timeout(Some(SAVED_TIME))
+}
+
 /// Asks where to save something, and writes it there on another thread. Says how it went at the bottom of the window.
 pub fn save_as(name: &str, work: impl FnOnce() -> anyhow::Result<Vec<u8>> + Send + 'static, window: &mut Window, cx: &mut App) {
     save_to(name, |_, _| {}, move |to| Ok(std::fs::write(to, work()?)?), |_| {}, window, cx);
@@ -387,7 +410,7 @@ pub fn save_as(name: &str, work: impl FnOnce() -> anyhow::Result<Vec<u8>> + Send
 
 /// The same for work that writes the file itself. `start` runs when a place is chosen, and `end` when the work is over.
 pub fn save_to(name: &str, start: impl FnOnce(&mut Window, &mut App) + 'static, work: impl FnOnce(&std::path::Path) -> anyhow::Result<()> + Send + 'static, end: impl FnOnce(&mut App) + 'static, window: &mut Window, cx: &mut App) {
-    use gpui_component::{WindowExt, notification::Notification};
+    use gpui_component::WindowExt;
     let name = file_name(name);
     let asked = cx.prompt_for_new_path(&downloads(), Some(&name));
     window
@@ -401,12 +424,15 @@ pub fn save_to(name: &str, start: impl FnOnce(&mut Window, &mut App) + 'static, 
                 _ => return,
             };
             let _ = cx.update(|window, cx| start(window, cx));
+            let place = to.clone();
+            // someone can have typed another name
+            let name = to.file_name().map_or(name, |n| n.to_string_lossy().into_owned());
             let result = cx.background_executor().spawn(async move { rpfgame::whole(&to, |part| rpfgame::guard(|| work(part))) }).await;
             let _ = cx.update(|window, cx| {
                 end(cx);
                 let note = match result {
                     Err(why) if why.to_string() == "stopped" => return,
-                    Ok(()) => Notification::success(format!("Saved {name}.")),
+                    Ok(()) => with_place(Notification::success(format!("Saved {name}.")), place),
                     Err(why) => Notification::error(format!("{name} could not be saved: {why:#}")),
                 };
                 window.push_notification(note, cx)
