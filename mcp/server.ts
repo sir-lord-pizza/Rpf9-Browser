@@ -12,6 +12,7 @@ import { Game } from './game';
 import { joaat, long, name64 } from '../src/lib/hash';
 import { hashText, keysOf } from '../src/lib/hashtext';
 import { natives, type Native } from './natives';
+import { SCRIPT } from '../src/lib/scripts';
 import { functionsOf, Scripts } from './scripts';
 
 const folder = process.argv[2] ?? process.env.RPF9_GAME_FOLDER;
@@ -100,7 +101,7 @@ tool(
   async ({ path, offset, max_characters }) => {
     const place = game.find(path);
     if (place.kind !== 'file' && place.kind !== 'loose') throw new Error(`${place.path || 'The game folder'} is a folder or archive. Use list_files for it.`);
-    if (place.kind === 'file' && place.row[4] === 89) throw new Error(`${place.path} is a script. Use list_functions and read_script for it.`);
+    if (place.kind === 'file' && place.row[4] === SCRIPT) throw new Error(`${place.path} is a script. Use list_functions and read_script for it.`);
     const { what, text } = readable(game, place);
     return `[${place.path}: ${what}]\n${page(text, offset, max_characters)}`;
   },

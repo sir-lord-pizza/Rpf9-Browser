@@ -1,6 +1,7 @@
 import { walk, type TreeNode } from './tree';
 
-const SCRIPT = 89;
+// the type of a script in an archive
+export const SCRIPT = 89;
 
 export function isScript(n: TreeNode): boolean {
   return n.disk ? n.name.toLowerCase().endsWith('.zscript') : n.row?.[4] === SCRIPT && !n.row[14];

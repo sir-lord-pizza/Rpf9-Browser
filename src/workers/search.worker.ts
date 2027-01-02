@@ -2,6 +2,7 @@ import { Engine } from '../lib/engine';
 import { buildRegex, findHash, findMatches, hashIn, placeOf } from '../lib/match';
 import { hashBytes } from '../lib/hashtext';
 import { Archives } from '../lib/open';
+import { unpackParts } from '../lib/parts';
 import type { SearchMatch, SearchQuery, SearchTask } from '../lib/types';
 
 const CONVERT_LIMIT = 32 * 1024 * 1024;
@@ -24,15 +25,9 @@ const post = (m: unknown) => (self as unknown as Worker).postMessage(m);
 function readable(convert: () => Uint8Array, size: number, at: number): { matches: SearchMatch[]; more: boolean; raw?: boolean } {
   if (size <= CONVERT_LIMIT) {
     try {
-      const view = convert();
-      const head = new DataView(view.buffer, view.byteOffset).getUint32(0, true);
-      let from = 4 + head;
-      for (const p of JSON.parse(new TextDecoder().decode(view.subarray(4, from))) as { kind: string; len: number }[]) {
-        if (p.kind === 'text') {
-          const found = findHash(view.subarray(from, from + p.len), hash!, query.maxMatchesPerFile);
-          if (found.matches.length) return found;
-        }
-        from += p.len;
+      for (const p of unpackParts(convert())) {
+        const found = p.kind === 'text' ? findHash(p.data, hash!, query.maxMatchesPerFile) : null;
+        if (found?.matches.length) return found;
       }
     } catch {
       // not a file that can be converted

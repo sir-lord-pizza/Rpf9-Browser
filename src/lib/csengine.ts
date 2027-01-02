@@ -121,8 +121,8 @@ export class CsEngine extends Wasm<Exports> {
   }
 
   // names of 64 bits have a key that starts with 0x. The texts are the English ones of the game
-  text(i: number, names: Record<string, string>, texts: Record<string, string>): { data: Uint8Array; about: string; stats: CsStats; links: CsLinks } {
+  text(i: number, names: Record<string, string>, texts: Record<string, string>): { data: Uint8Array; about: string[]; stats: CsStats; links: CsLinks } {
     const data = this.bytes(this.with([JSON.stringify({ names, texts })], (p, len) => this.w.cs_text(i, p, len)));
-    return { data, links: this.json(this.w.cs_links()), about: this.string(this.w.cs_about()), stats: this.json(this.w.cs_stats()) };
+    return { data, links: this.json(this.w.cs_links()), about: this.json(this.w.cs_about()), stats: this.json(this.w.cs_stats()) };
   }
 }

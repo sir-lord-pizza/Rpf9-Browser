@@ -1,6 +1,7 @@
 import { downloadZip } from 'client-zip';
 import { app } from '../app.svelte';
-import { download } from '../format';
+import { canvasOf } from '../canvas';
+import { download, fileName } from '../format';
 import type { TreeNode } from '../tree';
 import { viewer } from '../viewer';
 import { Painter, type Pictures } from './draw';
@@ -122,14 +123,7 @@ export class Session {
     const names = [c.file, c.name].map((x) => x.replace(/\.\w+$/, '').toLowerCase()).filter(Boolean);
     const index = found.names.findIndex((x) => names.includes(x.replace(/\.dds$/, '')));
     if (index < 0) throw new Error(`the texture "${names[0]}" is not in ${found.node.name}`);
-    const r = await app.textureRgba(found.node, index, 0, 0);
-    const canvas = document.createElement('canvas');
-    canvas.width = r.width;
-    canvas.height = r.height;
-    const ctx = canvas.getContext('2d')!;
-    if (r.png) ctx.drawImage(await createImageBitmap(new Blob([r.data], { type: 'image/png' })), 0, 0);
-    else ctx.putImageData(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), 0, 0);
-    this.pictures.set(id, canvas);
+    this.pictures.set(id, await canvasOf(await app.textureRgba(found.node, index, 0, 0)));
     this.drawn++;
   }
 
@@ -178,7 +172,7 @@ export class Session {
     return this.zip('everything', async function* () {
       yield* self.scriptFiles();
       for (const c of self.movie.characters) {
-        const name = `${c.id}_${titleOf(c)}`.replace(/[<>:"/\\|?*]/g, '_');
+        const name = fileName(`${c.id}_${titleOf(c)}`);
         try {
           if (c.kind === 'picture') yield { name: `pictures/${name}.png`, input: await self.png(c.id, 0) };
           else if (c.kind === 'shape') {

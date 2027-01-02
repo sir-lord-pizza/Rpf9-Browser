@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 rpfcode = { path = "../rpfcode" }
+rpfwasm = { path = "../rpfwasm" }
 or-gta6-script = { git = "https://github.com/ragetools/openrage", rev = "5f5c0d5dd4e38c6938434a289377b9694ededafc" }
 or-io = { git = "https://github.com/ragetools/openrage", rev = "5f5c0d5dd4e38c6938434a289377b9694ededafc", features = ["gta5", "gta6"] }
 anyhow = "1"

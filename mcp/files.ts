@@ -1,21 +1,9 @@
 import fs from 'node:fs';
 import { looksLikeText } from '../src/lib/kinds';
+import { unpackParts } from '../src/lib/parts';
 import type { Game, Place } from './game';
 
 const MAX = 256 * 1024 * 1024;
-
-interface Part {
-  label: string;
-  kind: string;
-  mime: string;
-  len: number;
-}
-
-function parts(b: Uint8Array): (Part & { data: Uint8Array })[] {
-  const n = new DataView(b.buffer, b.byteOffset).getUint32(0, true);
-  let at = 4 + n;
-  return (JSON.parse(new TextDecoder().decode(b.subarray(4, at))) as Part[]).map((p) => ({ ...p, data: b.subarray(at, (at += p.len)) }));
-}
 
 function decode(b: Uint8Array): string {
   if ((b[0] === 0xff && b[1] === 0xfe) || (b.length > 3 && b[1] === 0 && b[3] === 0)) return new TextDecoder('utf-16le').decode(b);
@@ -57,10 +45,10 @@ export function readable(game: Game, place: Extract<Place, { kind: 'file' | 'loo
       view = new Uint8Array();
     }
   }
-  const list = view.length ? parts(view) : [];
+  const list = view.length ? unpackParts(view) : [];
   const text = list.find((p) => p.kind === 'text');
   if (text) return { what: `converted to ${text.label}`, text: decode(text.data) };
-  if (list.length) return { what: 'not text', text: list.map((p) => `${p.label}: ${p.kind}, ${p.len} bytes`).join('\n') };
+  if (list.length) return { what: 'not text', text: list.map((p) => `${p.label}: ${p.kind}, ${p.data.length} bytes`).join('\n') };
   const b = raw();
   if (looksLikeText(b)) return { what: 'text', text: decode(b) };
   return { what: `binary, ${b.length} bytes, these are the first 1024`, text: hex(b) };

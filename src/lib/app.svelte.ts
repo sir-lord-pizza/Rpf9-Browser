@@ -3,6 +3,7 @@ import { hashText, keysOf } from './hashtext';
 import type { HashKey } from './hash';
 import { loadWorkers, startWorker, wasmModule } from './workers';
 import { isMenu } from './kinds';
+import { unpackParts, type ViewPart } from './parts';
 import { Client, FatalError } from './rpc';
 import { csharp, stopScripts } from './csharp.svelte';
 import { forgetTexts } from './gametexts';
@@ -30,14 +31,6 @@ export interface NamesState {
   errors: string[];
   error?: string;
   custom: string[];
-}
-
-export interface ViewPart {
-  label: string;
-  kind: 'text' | 'image' | 'audio' | 'sounds' | 'model' | 'file';
-  lang: string;
-  mime: string;
-  data: Uint8Array;
 }
 
 export type DuplicateAction = 'replace' | 'skip' | 'copy';
@@ -565,34 +558,18 @@ class App {
 
   async view(n: TreeNode): Promise<ViewPart[]> {
     if (n.disk) return this.viewBytes(new Uint8Array(await n.disk.arrayBuffer()), n.name, true);
-    return this.unpackParts(new Uint8Array(await this.call<ArrayBuffer>('view', { ref: n.ref, entry: n.row![0] })));
+    return unpackParts(new Uint8Array(await this.call<ArrayBuffer>('view', { ref: n.ref, entry: n.row![0] })));
   }
 
   async sound(n: TreeNode, sound: number): Promise<ViewPart> {
     const buf = n.disk
       ? await this.call<ArrayBuffer>('soundBytes', { bytes: new Uint8Array(await n.disk.arrayBuffer()), sound })
       : await this.call<ArrayBuffer>('sound', { ref: n.ref, entry: n.row![0], sound });
-    return this.unpackParts(new Uint8Array(buf))[0];
+    return unpackParts(new Uint8Array(buf))[0];
   }
 
   async viewBytes(bytes: Uint8Array, name: string, listSounds = false): Promise<ViewPart[]> {
-    return this.unpackParts(new Uint8Array(await this.call<ArrayBuffer>('viewBytes', { bytes, name, listSounds })));
-  }
-
-  private unpackParts(buf: Uint8Array): ViewPart[] {
-    const headLen = new DataView(buf.buffer).getUint32(0, true);
-    const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + headLen))) as (Omit<ViewPart, 'data'> & { len: number })[];
-    let at = 4 + headLen;
-    return head.map((p) => {
-      const data = buf.subarray(at, at + p.len);
-      at += p.len;
-      return { label: p.label, kind: p.kind, lang: p.lang, mime: p.mime, data };
-    });
-  }
-
-  async metaXml(n: TreeNode): Promise<string> {
-    if (n.disk) return this.call<string>('bytesXml', { bytes: new Uint8Array(await n.disk.arrayBuffer()) });
-    return this.call<string>('metaXml', { ref: n.ref, entry: n.row![0] });
+    return unpackParts(new Uint8Array(await this.call<ArrayBuffer>('viewBytes', { bytes, name, listSounds })));
   }
 
   metaMatches(n: TreeNode, pattern: RegExp) {

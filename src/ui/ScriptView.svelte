@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { app, type ViewPart } from '../lib/app.svelte';
+  import { app } from '../lib/app.svelte';
+  import type { ViewPart } from '../lib/parts';
   import { csharp, type CsCode } from '../lib/csharp.svelte';
-  import { bytes, download } from '../lib/format';
+  import { bytes, download, fileName } from '../lib/format';
   import type { TreeNode } from '../lib/tree';
   import Icon from './Icon.svelte';
   import TextView from './TextView.svelte';
@@ -67,15 +68,15 @@
   }
 
   function save() {
-    if (shown) download(`${node.name.replace(/[\\/:*?"<>|]/g, '_')}.${tab}`, shown as BlobPart, 'text/plain');
+    if (shown) download(`${fileName(node.name)}.${tab}`, shown as BlobPart, 'text/plain');
   }
 </script>
 
 <div class="sv">
   <div class="bar">
     <div class="pills">
-      <button class:on={tab === 'cs'} onclick={() => pick('cs')}>C#</button>
-      <button class:on={tab === 'asm'} onclick={() => pick('asm')}>Instructions</button>
+      <button class={{ on: tab === 'cs' }} onclick={() => pick('cs')}>C#</button>
+      <button class={{ on: tab === 'asm' }} onclick={() => pick('asm')}>Instructions</button>
     </div>
     {#if shown}<span class="muted size">{bytes(shown.length)}</span>{/if}
     <span class="grow"></span>

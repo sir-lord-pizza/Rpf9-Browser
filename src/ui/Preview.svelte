@@ -16,7 +16,7 @@
   import ScriptView from './ScriptView.svelte';
   import ModelView from './ModelView.svelte';
   import VideoView from './VideoView.svelte';
-  import type { ViewPart } from '../lib/app.svelte';
+  import type { ViewPart } from '../lib/parts';
 
   const AUTO_READ = 512 * 1024 * 1024;
   const SNIFF_LIMIT = 16 * 1024 * 1024;
@@ -207,7 +207,7 @@
       </div>
     </div>
     {#if about}
-      <div class="about" class:open={explainOpen}>
+      <div class={['about', { open: explainOpen }]}>
         <button class="about-head" onclick={toggleExplain} aria-expanded={explainOpen}>
           <Icon name="info" size={14} />
           <span class="about-title">{about.title}</span>
@@ -219,11 +219,11 @@
     {/if}
     <div class="tabs">
       {#if hasPreview}
-        <button class:on={tab === 'preview'} onclick={() => pick('preview')}>Preview</button>
+        <button class={{ on: tab === 'preview' }} onclick={() => pick('preview')}>Preview</button>
       {/if}
-      <button class:on={tab === 'info'} onclick={() => pick('info')}>Details</button>
+      <button class={{ on: tab === 'info' }} onclick={() => pick('info')}>Details</button>
       {#if kind !== 'container'}
-        <button class:on={tab === 'hex'} onclick={() => pick('hex')}>Hex</button>
+        <button class={{ on: tab === 'hex' }} onclick={() => pick('hex')}>Hex</button>
       {/if}
     </div>
     <div class="content">

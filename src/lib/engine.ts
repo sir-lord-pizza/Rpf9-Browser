@@ -7,7 +7,6 @@ interface Exports extends WasmExports {
   field_names_export(): number;
   field_names_import(p: number, len: number): number;
   meta_xml(h: number, i: number): number;
-  bytes_xml(p: number, len: number): number;
   view_entry(h: number, i: number, listSounds: number): number;
   view_bytes(p: number, len: number, name: number, nameLen: number, listSounds: number): number;
   sound_entry(h: number, i: number, sound: number): number;
@@ -15,7 +14,6 @@ interface Exports extends WasmExports {
   key_export(): number;
   key_import(p: number, len: number): number;
   key_info(): number;
-  load_names(p: number, len: number, append: number): number;
   names_reset(): void;
   load_name_source(p: number, len: number, format: number): number;
   names_finish(): number;
@@ -61,13 +59,6 @@ export interface VideoInfo {
   alpha: boolean;
   audio: { rate: number; channels: number; supported: boolean }[];
 }
-
-export interface ScriptInfo {
-  programs: number;
-  called: number;
-}
-
-export type NativesResult = 'used' | 'invalid' | 'other';
 
 export interface Rgba {
   width: number;
@@ -148,10 +139,6 @@ export class Engine extends Wasm<Exports> {
     return this.bytes(this.with([b, name], (p, len, n, nameLen) => this.w.view_bytes(p, len, n, nameLen, listSounds ? 1 : 0)));
   }
 
-  bytesXml(b: Uint8Array): string {
-    return this.string(this.with([b], (p, len) => this.w.bytes_xml(p, len)));
-  }
-
   keyExport(): Uint8Array {
     return this.bytes(this.w.key_export());
   }
@@ -162,10 +149,6 @@ export class Engine extends Wasm<Exports> {
 
   keyInfo(): KeyInfo | null {
     return this.json<KeyInfo | null>(this.w.key_info());
-  }
-
-  loadNames(text: Uint8Array, append: boolean): number {
-    return this.json<{ names: number }>(this.with([text], (p, len) => this.w.load_names(p, len, append ? 1 : 0))).names;
   }
 
   namesReset() {

@@ -5,6 +5,7 @@ mod menus;
 
 use anyhow::{Context, Result};
 use rpfcore::vicerpf::{exe::Exe, rpf::{Archive, Source}};
+use rpfwasm::{finish, finish_json, slice};
 use rpfcore::{bink, constants, meta, script, texture, ttpf, view, Engine, Pixels};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -47,72 +48,14 @@ struct State {
     videos: Vec<Option<bink::Video>>,
     wanted: script::Wanted,
     native_names: HashMap<u32, String>,
-    out: Vec<u8>,
 }
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
 
-fn finish(r: Result<Vec<u8>>) -> u32 {
-    STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        match r {
-            Ok(v) => {
-                s.out = v;
-                0
-            }
-            Err(e) => {
-                s.out = format!("{e:#}").into_bytes();
-                1
-            }
-        }
-    })
-}
-
-fn finish_json(r: Result<Value>) -> u32 {
-    finish(r.and_then(|v| Ok(serde_json::to_vec(&v)?)))
-}
-
 fn with<T>(f: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
     STATE.with(|s| f(&mut s.borrow_mut()))
-}
-
-unsafe fn slice<'a>(p: *const u8, len: u32) -> &'a [u8] {
-    if len == 0 {
-        return &[];
-    }
-    std::slice::from_raw_parts(p, len as usize)
-}
-
-#[no_mangle]
-pub extern "C" fn alloc(len: u32) -> *mut u8 {
-    let mut v = vec![0u8; len.max(1) as usize];
-    let p = v.as_mut_ptr();
-    std::mem::forget(v);
-    p
-}
-
-/// # Safety
-/// `p` must come from `alloc(len)`.
-#[no_mangle]
-pub unsafe extern "C" fn dealloc(p: *mut u8, len: u32) {
-    drop(Vec::from_raw_parts(p, len.max(1) as usize, len.max(1) as usize));
-}
-
-#[no_mangle]
-pub extern "C" fn out_ptr() -> *const u8 {
-    STATE.with(|s| s.borrow().out.as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn out_len() -> u32 {
-    STATE.with(|s| s.borrow().out.len() as u32)
-}
-
-#[no_mangle]
-pub extern "C" fn out_free() {
-    STATE.with(|s| s.borrow_mut().out = Vec::new());
 }
 
 fn keys_info(exe: &Exe) -> Value {
@@ -178,15 +121,6 @@ pub unsafe extern "C" fn view_bytes(p: *const u8, len: u32, name: *const u8, nam
     finish(with(|s| Ok(view::pack(s.engine.view_bytes(slice(p, len), &name, list_sounds != 0)?))))
 }
 
-/// Raw bytes (a loose file) as XML.
-///
-/// # Safety
-/// `p` must point to `len` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn bytes_xml(p: *const u8, len: u32) -> u32 {
-    finish(with(|s| Ok(s.engine.bytes_xml(slice(p, len))?.into_bytes())))
-}
-
 #[no_mangle]
 pub extern "C" fn key_export() -> u32 {
     finish(with(|s| s.engine.key_file()))
@@ -205,16 +139,6 @@ pub unsafe extern "C" fn key_import(p: *const u8, len: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn key_info() -> u32 {
     finish_json(with(|s| Ok(keys(&s.engine))))
-}
-
-/// One name a line. A tab ends the name (the public list's second column), `#` starts a comment line.
-///
-/// # Safety
-/// `p` must point to `len` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn load_names(p: *const u8, len: u32, append: u32) -> u32 {
-    let text = String::from_utf8_lossy(slice(p, len));
-    finish_json(with(|s| Ok(json!({ "names": s.engine.load_names(&text, append != 0) }))))
 }
 
 #[no_mangle]

@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { app } from '../lib/app.svelte';
+  import { canvasOf } from '../lib/canvas';
   import type { TreeNode } from '../lib/tree';
   import type { TextureInfo } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -51,12 +52,7 @@
     let level = 0;
     while (level < t.levels - 1 && Math.max(t.width, t.height) >> (level + 1) >= THUMB) level++;
     const r = await app.textureRgba(node, i, 0, level);
-    const full = document.createElement('canvas');
-    full.width = r.width;
-    full.height = r.height;
-    const ctx = full.getContext('2d')!;
-    if (r.png) ctx.drawImage(await createImageBitmap(new Blob([r.data], { type: 'image/png' })), 0, 0);
-    else ctx.putImageData(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), 0, 0);
+    const full = await canvasOf(r);
     const scale = THUMB / Math.max(r.width, r.height);
     if (scale >= 1) return full;
     const small = document.createElement('canvas');

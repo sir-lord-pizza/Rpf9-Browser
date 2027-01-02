@@ -1,9 +1,9 @@
 //! Menus for the page: what is in them, and what to paint. The page does the painting.
-use crate::{finish, finish_json, slice};
 use anyhow::{Context, Result};
 use rpfgfx::scene::{cap_name, join_name, path_text, plain_text, uses, Look, Op, Piece, Scene, Span};
 use rpfgfx::swf::{read_movie, tag_name, Align, Character, ColorChange, Fill, Kind, Rect, Timeline};
 use rpfgfx::{abc, class_file};
+use rpfwasm::{finish, finish_json, slice};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::sync::Arc;

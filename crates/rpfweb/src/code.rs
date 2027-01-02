@@ -1,6 +1,6 @@
 //! Finds places in C# code for the page. A place there counts the way JavaScript does, so these turn them around.
-use crate::{finish_json, slice};
 use rpfcode::links::{self, Link};
+use rpfwasm::{finish_json, slice};
 use serde_json::{json, Value};
 
 #[cfg(target_arch = "wasm32")]
@@ -36,7 +36,7 @@ impl<'a> Places<'a> {
         Places { text, is_simple: text.is_ascii(), last: (0, 0) }
     }
 
-    fn to_page(&mut self, at: usize) -> usize {
+    fn page(&mut self, at: usize) -> usize {
         if self.is_simple {
             return at;
         }
@@ -47,7 +47,7 @@ impl<'a> Places<'a> {
         self.last.1
     }
 
-    fn from_page(&self, at: usize) -> usize {
+    fn ours(&self, at: usize) -> usize {
         if self.is_simple {
             return at.min(self.text.len());
         }
@@ -70,9 +70,9 @@ impl<'a> Places<'a> {
 pub unsafe extern "C" fn code_link(p: *const u8, len: u32, column: u32) -> u32 {
     let line = text(p, len);
     let mut places = Places::new(line);
-    let found = links::link_at(line, places.from_page(column as usize), &|s| knows(0, s), &|t| knows(1, t));
+    let found = links::link_at(line, places.ours(column as usize), &|s| knows(0, s), &|t| knows(1, t));
     finish_json(Ok(found.map_or(Value::Null, |(range, link)| {
-        let (from, to) = (places.to_page(range.start), places.to_page(range.end));
+        let (from, to) = (places.page(range.start), places.page(range.end));
         match link {
             Link::Function { script, at } => json!({ "kind": "function", "from": from, "to": to, "script": script, "at": at }),
             Link::Value { script, name } => json!({ "kind": "value", "from": from, "to": to, "script": script, "name": name }),
@@ -88,7 +88,7 @@ pub unsafe extern "C" fn code_link(p: *const u8, len: u32, column: u32) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn code_function(p: *const u8, len: u32, at: u32) -> u32 {
     let code = text(p, len);
-    finish_json(Ok(json!(links::function_place(code, at).map(|x| Places::new(code).to_page(x)))))
+    finish_json(Ok(json!(links::function_place(code, at).map(|x| Places::new(code).page(x)))))
 }
 
 /// Where a type starts, or nothing.
@@ -98,7 +98,7 @@ pub unsafe extern "C" fn code_function(p: *const u8, len: u32, at: u32) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn code_type(p: *const u8, len: u32, name: *const u8, name_len: u32) -> u32 {
     let code = text(p, len);
-    finish_json(Ok(json!(links::type_place(code, text(name, name_len)).map(|x| Places::new(code).to_page(x)))))
+    finish_json(Ok(json!(links::type_place(code, text(name, name_len)).map(|x| Places::new(code).page(x)))))
 }
 
 /// Where a value is made, or the places that change it when `pos` is where it is made.
@@ -109,8 +109,8 @@ pub unsafe extern "C" fn code_type(p: *const u8, len: u32, name: *const u8, name
 pub unsafe extern "C" fn code_values(p: *const u8, len: u32, name: *const u8, name_len: u32, pos: u32) -> u32 {
     let code = text(p, len);
     let mut places = Places::new(code);
-    let list = links::value_places(code, text(name, name_len), places.from_page(pos as usize));
-    finish_json(Ok(list.into_iter().map(|x| places.to_page(x)).collect()))
+    let list = links::value_places(code, text(name, name_len), places.ours(pos as usize));
+    finish_json(Ok(list.into_iter().map(|x| places.page(x)).collect()))
 }
 
 /// The functions in the order of the text, each with its place in the game and the line that names it.
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn code_values(p: *const u8, len: u32, name: *const u8, na
 pub unsafe extern "C" fn code_heads(p: *const u8, len: u32) -> u32 {
     let code = text(p, len);
     let mut places = Places::new(code);
-    finish_json(Ok(links::heads(code).map(|(at, place)| json!({ "at": at, "index": places.to_page(place) })).collect()))
+    finish_json(Ok(links::heads(code).map(|(at, place)| json!({ "at": at, "index": places.page(place) })).collect()))
 }
 
 /// The function that holds an instruction, or nothing.
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn code_heads(p: *const u8, len: u32) -> u32 {
 pub unsafe extern "C" fn code_around(p: *const u8, len: u32, at: u32) -> u32 {
     let code = text(p, len);
     let mut places = Places::new(code);
-    finish_json(Ok(links::function_around(code, at).map_or(Value::Null, |(at, r)| json!({ "at": at, "from": places.to_page(r.start), "to": places.to_page(r.end) }))))
+    finish_json(Ok(links::function_around(code, at).map_or(Value::Null, |(at, r)| json!({ "at": at, "from": places.page(r.start), "to": places.page(r.end) }))))
 }
 
 /// The functions with their whole text.
@@ -143,7 +143,16 @@ pub unsafe extern "C" fn code_around(p: *const u8, len: u32, at: u32) -> u32 {
 pub unsafe extern "C" fn code_methods(p: *const u8, len: u32) -> u32 {
     let code = text(p, len);
     let mut places = Places::new(code);
-    finish_json(Ok(links::methods(code).into_iter().map(|(at, r)| json!({ "at": at, "from": places.to_page(r.start), "to": places.to_page(r.end) })).collect()))
+    finish_json(Ok(links::methods(code).into_iter().map(|(at, r)| json!({ "at": at, "from": places.page(r.start), "to": places.page(r.end) })).collect()))
+}
+
+/// What a word means that the decompiler had to make, or nothing.
+///
+/// # Safety
+/// `p` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn code_word(p: *const u8, len: u32) -> u32 {
+    finish_json(Ok(json!(rpfcode::explain(text(p, len)))))
 }
 
 #[cfg(test)]
@@ -154,7 +163,7 @@ mod tests {
     fn places_count_like_the_page() {
         let text = "aé😀b";
         let mut p = Places::new(text);
-        assert_eq!([1, 3, 7, 0].map(|x| p.to_page(x)), [1, 2, 4, 0]);
-        assert_eq!([0, 1, 2, 4, 5, 99].map(|x| p.from_page(x)), [0, 1, 3, 7, 8, 8]);
+        assert_eq!([1, 3, 7, 0].map(|x| p.page(x)), [1, 2, 4, 0]);
+        assert_eq!([0, 1, 2, 4, 5, 99].map(|x| p.ours(x)), [0, 1, 3, 7, 8, 8]);
     }
 }

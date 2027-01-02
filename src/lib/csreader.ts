@@ -20,7 +20,7 @@ export interface Gathered {
 
 export interface CsWritten {
   data: Uint8Array;
-  about: string;
+  about: string[];
   stats: CsStats;
   // the entry of other scripts, and of the scripts that have a type, by their names in the code
   modules: [name: string, entry: number][];

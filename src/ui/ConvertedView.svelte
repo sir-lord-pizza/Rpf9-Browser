@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import type { ViewPart } from '../lib/app.svelte';
-  import { bytes, download } from '../lib/format';
+  import type { ViewPart } from '../lib/parts';
+  import { bytes, download, fileName } from '../lib/format';
   import type { TreeNode } from '../lib/tree';
   import Icon from './Icon.svelte';
   import ModelView from './ModelView.svelte';
@@ -40,7 +40,7 @@
   });
 
   function base() {
-    return node.name.replace(/[\\/:*?"<>|]/g, '_');
+    return fileName(node.name);
   }
 
   function extOf(p: ViewPart): string {
@@ -57,7 +57,7 @@
   {#if parts.length > 1}
     <div class="pills">
       {#each parts as p, i (p.label + i)}
-        <button class:on={i === active} onclick={() => pick(i)}>{p.label}</button>
+        <button class={{ on: i === active }} onclick={() => pick(i)}>{p.label}</button>
       {/each}
     </div>
   {/if}

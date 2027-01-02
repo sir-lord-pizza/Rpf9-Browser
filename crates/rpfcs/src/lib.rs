@@ -5,6 +5,7 @@ pub mod tidy;
 
 use anyhow::{Context, Result};
 use or_gta6_script::{Profile, Stats};
+use rpfwasm::slice;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use session::{ListKind, Session, OPENRAGE};
@@ -27,7 +28,6 @@ struct State {
     types: BTreeMap<String, u32>,
     /// Names for hashes of 64 bits from the lists.
     long: HashMap<u64, String>,
-    out: Vec<u8>,
 }
 
 thread_local! {
@@ -35,42 +35,11 @@ thread_local! {
 }
 
 fn finish(work: impl FnOnce(&mut State) -> Result<Vec<u8>>) -> u32 {
-    STATE.with(|s| {
-        let s = &mut *s.borrow_mut();
-        s.out = Vec::new();
-        let (out, code) = match work(s) {
-            Ok(out) => (out, 0),
-            Err(why) => (format!("{why:#}").into_bytes(), 1),
-        };
-        s.out = out;
-        code
-    })
+    rpfwasm::finish(STATE.with_borrow_mut(work))
 }
 
 fn finish_json(work: impl FnOnce(&mut State) -> Result<Value>) -> u32 {
-    finish(|s| Ok(serde_json::to_vec(&work(s)?)?))
-}
-
-unsafe fn slice<'a>(p: *const u8, len: u32) -> &'a [u8] {
-    if len == 0 {
-        return &[];
-    }
-    std::slice::from_raw_parts(p, len as usize)
-}
-
-#[no_mangle]
-pub extern "C" fn alloc(len: u32) -> *mut u8 {
-    let mut v = vec![0u8; len.max(1) as usize];
-    let p = v.as_mut_ptr();
-    std::mem::forget(v);
-    p
-}
-
-/// # Safety
-/// `p` must come from `alloc(len)`.
-#[no_mangle]
-pub unsafe extern "C" fn dealloc(p: *mut u8, len: u32) {
-    drop(Vec::from_raw_parts(p, len.max(1) as usize, len.max(1) as usize));
+    rpfwasm::finish_json(STATE.with_borrow_mut(work))
 }
 
 /// Gets this much memory at once and gives it back for later use. WebAssembly memory grows in small steps, and thousands of
@@ -81,21 +50,6 @@ pub extern "C" fn cs_reserve(len: u32) {
     // without that much memory the small steps still work
     let _ = room.try_reserve_exact(len as usize);
     std::hint::black_box(&mut room);
-}
-
-#[no_mangle]
-pub extern "C" fn out_ptr() -> *const u8 {
-    STATE.with(|s| s.borrow().out.as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn out_len() -> u32 {
-    STATE.with(|s| s.borrow().out.len() as u32)
-}
-
-#[no_mangle]
-pub extern "C" fn out_free() {
-    STATE.with(|s| s.borrow_mut().out = Vec::new());
 }
 
 /// Forgets every list and script. With `exact`, the text holds no likely guesses.
@@ -258,10 +212,10 @@ pub extern "C" fn cs_members(i: u32) -> u32 {
     finish_json(|s| Ok(json!(s.session.members(i as usize))))
 }
 
-/// The explanation of the words in the last `cs_text`.
+/// The explanation of the words in the last `cs_text`, one sentence each.
 #[no_mangle]
 pub extern "C" fn cs_about() -> u32 {
-    finish(|s| Ok(s.about.clone().into_bytes()))
+    finish_json(|s| Ok(json!(rpfcode::sentences(&s.about))))
 }
 
 /// What the last `cs_text` names in other scripts: `modules` are the scripts themselves, `types` their types. Each has the

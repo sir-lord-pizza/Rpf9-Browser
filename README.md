@@ -380,6 +380,7 @@ The window is drawn by [GPUI](https://gpui.rs), the library of the Zed editor, w
 * Most files in `crates/rpfcore/src` come from vicerpf too: the textures, texture stores, meta data, scripts, sounds and the other readers. They were changed only where the browser needs it, for example to read from browser files instead of files on disk.
 * `mcp` is the MCP server for AI assistants. It uses the same Rust part and the same code as the web page. `npm run mcp` builds it into `dist/mcp`.
 * `crates/rpfcode` finds its way in the C# code of scripts: links, explanations, and names for hashes.
+* `crates/rpfwasm` is how the Rust code and the web page give data to each other.
 * `crates/rpfgfx` reads menus: the file itself, its scripts and its drawings. The website and the desktop app both use it. In `src/lib/gfx` is only what the website needs to paint them in your browser.
 * `src` is the web page, built with [Svelte](https://svelte.dev) and [Vite](https://vite.dev). The archive work runs in a Web Worker (a background thread), so the page stays smooth.
 

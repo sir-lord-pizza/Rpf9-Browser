@@ -29,7 +29,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
-      - run: cargo test --locked -p rpfcode -p rpfcore -p rpfcs -p rpfgfx -p rpfscript -p rpfweb --features rpfgfx/paint --lib
+      - run: cargo test --locked -p rpfcode -p rpfcore -p rpfcs -p rpfgfx -p rpfscript -p rpfwasm -p rpfweb --features rpfgfx/paint --lib
       - run: npm version 0.0.${{ github.run_number }} --no-git-tag-version
       - run: npm run build
         env:

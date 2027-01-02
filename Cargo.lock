@@ -5758,6 +5758,7 @@ dependencies = [
  "or-io",
  "rayon",
  "rpfcode",
+ "rpfwasm",
  "serde",
  "serde_json",
  "vicerpf-core",
@@ -5809,6 +5810,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpfwasm"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+]
+
+[[package]]
 name = "rpfweb"
 version = "0.1.0"
 dependencies = [
@@ -5816,6 +5825,7 @@ dependencies = [
  "rpfcode",
  "rpfcore",
  "rpfgfx",
+ "rpfwasm",
  "serde_json",
  "vicerpf-core",
 ]

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
-  import { app, type ViewPart } from '../lib/app.svelte';
-  import { count, download } from '../lib/format';
+  import { app } from '../lib/app.svelte';
+  import type { ViewPart } from '../lib/parts';
+  import { count, download, fileName } from '../lib/format';
   import type { TreeNode } from '../lib/tree';
   import Icon from './Icon.svelte';
 
@@ -74,7 +75,7 @@
   async function save(s: Sound) {
     try {
       const p = s === current && loaded ? loaded : await app.sound(node, s.at);
-      const name = node.name.replace(/[\\/:*?"<>|]/g, '_');
+      const name = fileName(node.name);
       download(`${name}${sounds.length > 1 ? `_${String(s.at + 1).padStart(3, '0')}` : ''}.${EXT[p.mime] ?? 'xma'}`, p.data as BlobPart, p.mime);
     } catch (e) {
       app.toast('error', (e as Error).message);

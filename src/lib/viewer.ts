@@ -19,6 +19,7 @@ interface Exports extends WasmExports {
   code_heads(p: number, len: number): number;
   code_around(p: number, len: number, at: number): number;
   code_methods(p: number, len: number): number;
+  code_word(p: number, len: number): number;
 }
 
 export interface Method {
@@ -95,6 +96,11 @@ export class Viewer extends Wasm<Exports> {
   // where a value is made. From there, the places that change it
   valuePlaces(code: string, name: string, pos: number): number[] {
     return this.json(this.with([code, name], (p, len, n, nameLen) => this.w.code_values(p, len, n, nameLen, pos)));
+  }
+
+  // what a word means that the game does not have, and that the decompiler had to make
+  explain(word: string): string | null {
+    return this.json(this.with([word], (p, len) => this.w.code_word(p, len)));
   }
 
   // the functions in the order of the text, and where the line starts that names them

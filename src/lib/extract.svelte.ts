@@ -2,7 +2,7 @@ import { downloadZip } from 'client-zip';
 import { app } from './app.svelte';
 import { codeNotes } from './codenotes';
 import { CSharp, type Libraries } from './csharp.svelte';
-import { download } from './format';
+import { download, fileName } from './format';
 import { isScript } from './scripts';
 import { isContainer, type ExtractItem, type ExtractTarget, type TreeNode } from './tree';
 import { refKey } from './types';
@@ -126,7 +126,7 @@ class Extract {
       let dir: FileSystemDirectoryHandle | null = null;
       if (to === 'folder') {
         dir = await (window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite' });
-        dir = await dir.getDirectoryHandle(clean(target.name), { create: true });
+        dir = await dir.getDirectoryHandle(fileName(target.name), { create: true });
       }
       let items = await this.collect(target, unpackNested || what !== 'all');
       if (what === 'scripts') items = byArchive(items.filter((x) => isScript(x.node)));
@@ -226,7 +226,7 @@ class Extract {
       if (known) return known;
       const cut = path.lastIndexOf('/');
       const parent = await dirOf(cut < 0 ? '' : path.slice(0, cut));
-      const d = await parent.getDirectoryHandle(clean(path.slice(cut + 1)), { create: true });
+      const d = await parent.getDirectoryHandle(fileName(path.slice(cut + 1)), { create: true });
       dirs.set(path, d);
       return d;
     };
@@ -234,7 +234,7 @@ class Extract {
       const cut = path.lastIndexOf('/');
       try {
         const d = await dirOf(cut < 0 ? '' : path.slice(0, cut));
-        const f = await d.getFileHandle(clean(path.slice(cut + 1)), { create: true });
+        const f = await d.getFileHandle(fileName(path.slice(cut + 1)), { create: true });
         const w = await f.createWritable();
         await w.write(data as FileSystemWriteChunkType);
         await w.close();
@@ -270,10 +270,6 @@ class Extract {
     this.cancelled = true;
     for (const w of this.writers) w.stop();
   }
-}
-
-function clean(name: string): string {
-  return name.replace(/[<>:"\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '') || '_';
 }
 
 // scripts of one archive need each other, so going back and forth between archives would read them again

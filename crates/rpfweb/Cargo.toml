@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 rpfcode = { path = "../rpfcode" }
 rpfcore = { path = "../rpfcore" }
 rpfgfx = { path = "../rpfgfx" }
+rpfwasm = { path = "../rpfwasm" }
 vicerpf-core = { path = "../../vendor/vicerpf-core" }
 anyhow = "1"
 serde_json = "1"

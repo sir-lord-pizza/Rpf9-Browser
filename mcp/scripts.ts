@@ -5,6 +5,7 @@ import type { CsList } from '../src/lib/csreader';
 import { BUILTIN } from '../src/lib/namesources';
 import { NativeNames, openRageFirst } from '../src/lib/natives';
 import { scriptQuery } from '../src/lib/scriptquery';
+import { SCRIPT } from '../src/lib/scripts';
 import { buildRegex } from '../src/lib/match';
 import { entryName } from '../src/lib/tree';
 import { viewer } from '../src/lib/viewer';
@@ -14,7 +15,6 @@ import { CsThread, type CsReady } from './csworker';
 import type { Found, Game } from './game';
 import { download } from './lists';
 
-const SCRIPT = 89;
 const KINDS = ['csharp', 'types', 'natives'];
 // WebAssembly never gives memory back, so after this much a new start is better
 const MOST_MEMORY = 2 ** 31;

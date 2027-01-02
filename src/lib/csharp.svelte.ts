@@ -2,20 +2,18 @@ import { app } from './app.svelte';
 import type { HashKey } from './hash';
 import type { CsStats } from './csengine';
 import type { CsList, CsWritten, Gathered } from './csreader';
-import { OWN_NOTES } from './cswords';
 import { savedWork, sharedKey } from './csshared';
 import { count } from './format';
 import { gameTexts } from './gametexts';
 import { scriptLists } from './namesources';
 import { forgetNatives } from './nativelists';
 import { Client, FatalError } from './rpc';
-import { scriptNode } from './scripts';
+import { SCRIPT, scriptNode } from './scripts';
 import type { TreeNode } from './tree';
 import { entryName } from './tree';
 import { refKey, type ArchiveRef, type EntryRow } from './types';
 import { csharpModule, startWorker, wasmModule } from './workers';
 
-const SCRIPT = 89;
 const LARGE = 3 << 20;
 // the memory of WebAssembly never becomes smaller, so after a very large script a new worker is better
 const MOST_MEMORY = 2 * 2 ** 30;
@@ -77,12 +75,6 @@ interface Session {
   // a large script takes long, and then a new worker is faster than to wait for this one
   slow: boolean;
   last: Promise<unknown>;
-}
-
-function sentences(about: string): string[] {
-  const text = about.replace(/^\/\/ ?/gm, '').replace(/\s*\n\s*/g, ' ');
-  const at = text.indexOf('words: ');
-  return at < 0 ? [] : [...OWN_NOTES, ...text.slice(at + 7).trim().replace(/\.$/, '').split('; ')];
 }
 
 export class CSharp {
@@ -437,7 +429,7 @@ export class CSharp {
       say(s.slow ? 'Writing the code. This is a very large script, so it can take more than a minute' : 'Writing the code');
       const { data, about, stats, memory, modules, types } = await s.client.call<CsWritten>('text', { index, names, texts });
       if (memory > (this.all ? MOST_MEMORY_ALL : MOST_MEMORY)) this.drop(s, new Error('The C# decompiler was stopped.'));
-      return { data, better, modules: new Map(modules), types: new Map(types), about: sentences(about), notices: [...s.notices, ...this.problems(stats, missing, !!n.disk, s.natives)] };
+      return { data, better, modules: new Map(modules), types: new Map(types), about, notices: [...s.notices, ...this.problems(stats, missing, !!n.disk, s.natives)] };
     } finally {
       s.slow = false;
     }

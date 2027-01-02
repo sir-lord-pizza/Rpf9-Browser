@@ -304,11 +304,6 @@ impl Engine {
         meta::to_xml_local(&d, e.virt, &psin::Dict(&lookup, &|h| self.name64(h)), &[&a.label, &self.display_name(e)])
     }
 
-    pub fn bytes_xml(&self, d: &[u8]) -> Result<String> {
-        let lookup = |k: u32| self.name32(k).cloned();
-        meta::to_xml(d, 0, &psin::Dict(&lookup, &|h| self.name64(h)))
-    }
-
     fn view(&self, platform: &'static Platform, d: &[u8], name: &str, virt: u64, label: &str, list_sounds: bool) -> Result<Vec<view::Part>> {
         let lookup = |k: u32| self.name32(k).cloned();
         let names64 = |h: u64| self.name64(h);

@@ -1,7 +1,7 @@
-import { explain } from './cswords';
 import { NATIVE_CALL } from './nativehover';
 import { nativeNames } from './nativelists';
 import { otherNames } from './natives';
+import { viewer } from './viewer';
 
 const EXAMPLES = 3;
 
@@ -16,7 +16,7 @@ export async function codeNotes(code: string): Promise<string> {
   const lines: string[] = [];
   const meanings = new Map<string, { words: string[]; more: number }>();
   for (const word of new Set(code.replace(/\/\/.*$/gm, '').match(/\w+/g))) {
-    const text = SIZES[/^(Cells|Bytes)\d+$/.exec(word)?.[1] ?? ''] ?? explain(word);
+    const text = SIZES[/^(Cells|Bytes)\d+$/.exec(word)?.[1] ?? ''] ?? viewer().explain(word);
     if (!text) continue;
     const known = meanings.get(text);
     if (!known) meanings.set(text, { words: [word], more: 0 });

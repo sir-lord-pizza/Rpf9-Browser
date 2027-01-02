@@ -2,7 +2,8 @@
   import { downloadZip } from 'client-zip';
   import { onDestroy } from 'svelte';
   import { app } from '../lib/app.svelte';
-  import { bytes, count, download } from '../lib/format';
+  import { canvasOf } from '../lib/canvas';
+  import { bytes, count, download, fileName } from '../lib/format';
   import type { TreeNode } from '../lib/tree';
   import type { TextureInfo } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -165,10 +166,9 @@
     zoomBy(e.deltaY < 0 ? 1.25 : 0.8);
   }
 
-  const clean = (name: string) => name.replace(/[\\/:*?"<>|]/g, '_');
 
   function baseName() {
-    return clean(tex?.name || node.name);
+    return fileName(tex?.name || node.name);
   }
 
   let job = $state<{ done: number; total: number; stop: boolean } | null>(null);
@@ -181,10 +181,7 @@
   async function pngOf(n: TreeNode, t: number, layer: number): Promise<Blob> {
     const r = await app.textureRgba(n, t, layer, 0);
     if (r.png) return new Blob([r.data], { type: 'image/png' });
-    const c = document.createElement('canvas');
-    c.width = r.width;
-    c.height = r.height;
-    c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), 0, 0);
+    const c = await canvasOf(r);
     return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('the PNG could not be made'))), 'image/png'));
   }
 
@@ -197,7 +194,7 @@
     const my = job;
     async function* files() {
       for (const [n1, { i, t }] of all.entries()) {
-        let name = clean(t.name || `texture_${i + 1}`);
+        let name = fileName(t.name || `texture_${i + 1}`);
         // Windows sees names that only differ in case as the same file
         while (used.has(name.toLowerCase())) name += `_${i + 1}`;
         used.add(name.toLowerCase());
@@ -217,7 +214,7 @@
     try {
       const zip = await downloadZip(files()).blob();
       if (my.stop) return;
-      if (failed.length < all.length) download(`${clean(n.name.replace(/\.\w+$/, ''))}_${kind}.zip`, zip, 'application/zip');
+      if (failed.length < all.length) download(`${fileName(n.name.replace(/\.\w+$/, ''))}_${kind}.zip`, zip, 'application/zip');
       if (failed.length) app.toast('error', `${count(failed.length)} images could not be saved. ${failed.slice(0, 3).join(', ')}`);
       else app.toast('success', `Saved ${count(all.length)} images.`);
     } catch (e) {
@@ -299,7 +296,7 @@
       {#if !image?.png}
         <div class="chans">
           {#each ['r', 'g', 'b', 'a'] as const as ch (ch)}
-            <button class="ch {ch}" class:on={channels[ch]} onclick={() => (channels = { ...channels, [ch]: !channels[ch] })}>{ch.toUpperCase()}</button>
+            <button class={[`ch ${ch}`, { on: channels[ch] }]} onclick={() => (channels = { ...channels, [ch]: !channels[ch] })}>{ch.toUpperCase()}</button>
           {/each}
         </div>
       {/if}
@@ -312,7 +309,7 @@
       <button class="btn small" onclick={saveDds}>DDS</button>
     </div>
   {/if}
-  <div class="stage" class:off={asGrid} bind:this={stage} onwheel={wheel}>
+  <div class={['stage', { off: asGrid }]} bind:this={stage} onwheel={wheel}>
     {#if error}
       <div class="msg"><Icon name="alert" size={20} /><p>{error}</p><button class="btn small" onclick={saveDds}>Try DDS download</button></div>
     {:else if loading && !image}
@@ -322,7 +319,7 @@
       {#if image.png}
         <img src={pngUrl} alt={tex?.name} style="width:{image.width * scale}px; height:{image.height * scale}px" />
       {:else}
-        <canvas bind:this={canvas} style="width:{image.width * scale}px; height:{image.height * scale}px" class:pixel={scale >= 2}></canvas>
+        <canvas class={{ pixel: scale >= 2 }} bind:this={canvas} style="width:{image.width * scale}px; height:{image.height * scale}px"></canvas>
       {/if}
     {:else if !error}
       <canvas bind:this={canvas} style="display:none"></canvas>
