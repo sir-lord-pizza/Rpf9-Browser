@@ -3,7 +3,6 @@
   import { app } from '../lib/app.svelte';
   import { download } from '../lib/format';
   import type { Session } from '../lib/gfx/session.svelte';
-  import type { Rect, Timeline } from '../lib/gfx/swf';
   import Icon from './Icon.svelte';
 
   // id is null for the main screen
@@ -20,28 +19,29 @@
   let pan = $state({ x: 0, y: 0 });
   let back = $state<(typeof BACKGROUNDS)[number]>('grid');
 
-  let item = $derived(id === null ? null : session.movie.characters.get(id)!);
-  let timeline = $derived<Timeline | null>(id === null ? session.movie.timeline : item?.kind === 'sprite' ? item.timeline : null);
-  let own = $derived(session.painter.frames(id));
-  let longest = $derived(session.painter.longest(id));
+  let item = $derived(id === null ? null : session.characters.get(id)!);
+  let labels = $derived(id === null ? session.movie.labels : item?.kind === 'sprite' ? item.labels : []);
+  let thing = $derived(session.painter.thing(id));
+  let own = $derived(thing.frames);
+  let longest = $derived(thing.longest);
   // a clip of one frame can only move by what is inside it
   let inner = $derived(longest > own ? own === 1 || playInner : playInner);
   let total = $derived(inner ? Math.max(own, longest) : own);
   let isMorph = $derived(item?.kind === 'morph');
-  let bounds = $derived<Rect | null>(id === null ? session.movie.stage : session.painter.allBounds(id, inner));
+  let bounds = $derived(session.painter.allBounds(id, inner));
   let fit = $derived(bounds && size.w ? Math.min((size.w - 40) / Math.max(bounds.w, 1), (size.h - 40) / Math.max(bounds.h, 1), 1) : 1);
   let scale = $derived(zoom || fit);
-  let label = $derived(timeline?.labels.filter((l) => l.frame <= frame % own).at(-1)?.name ?? '');
+  let label = $derived(labels.filter((l) => l.frame <= frame % own).at(-1)?.name ?? '');
 
   $effect(() => {
     void id;
     untrack(() => {
-      frame = id === null ? 0 : session.painter.firstFrame(id);
+      frame = thing.first;
       playing = false;
       zoom = 0;
       pan = { x: 0, y: 0 };
       stop();
-      void session.loadPictures(session.painter.needs(id));
+      void session.loadPictures(thing.needs);
     });
   });
 
@@ -126,8 +126,8 @@
     playing = false;
     try {
       const { painter, movie } = session;
-      await session.loadPictures(painter.needs(what));
-      const b = what === null ? movie.stage : painter.allBounds(what, moving, true)!;
+      await session.loadPictures(painter.thing(what).needs);
+      const b = painter.allBounds(what, moving, true)!;
       const out = document.createElement('canvas');
       out.width = even(b.w * chosen.k);
       out.height = even(b.h * chosen.k);
@@ -236,13 +236,13 @@
       <button class="btn small" onclick={() => (playing = !playing)} title="Space">{playing ? 'Pause' : 'Play'}</button>
       <input type="range" min="0" max={total - 1} bind:value={frame} aria-label="Frame" />
       <span class="num">{isMorph ? `${frame}%` : `${frame + 1} / ${total}`}</span>
-      {#if timeline?.labels.length}
-        <select class="input" value={label} onchange={(e) => ((playing = false), (frame = timeline!.labels.find((l) => l.name === e.currentTarget.value)?.frame ?? 0))} aria-label="Go to a named frame">
+      {#if labels.length}
+        <select class="input" value={label} onchange={(e) => ((playing = false), (frame = labels.find((l) => l.name === e.currentTarget.value)?.frame ?? 0))} aria-label="Go to a named frame">
           {#if !label}<option value="">Named frames</option>{/if}
-          {#each timeline.labels as l, i (i)}<option value={l.name}>{l.name}</option>{/each}
+          {#each labels as l, i (i)}<option value={l.name}>{l.name}</option>{/each}
         </select>
       {/if}
-      {#if timeline && own > 1 && longest > 1}<label class="check" title="Clips inside this clip normally wait for a script. This plays them all"><input type="checkbox" bind:checked={playInner} />Play clips inside</label>{/if}
+      {#if own > 1 && longest > 1}<label class="check" title="Clips inside this clip normally wait for a script. This plays them all"><input type="checkbox" bind:checked={playInner} />Play clips inside</label>{/if}
     </div>
   {/if}
 </div>

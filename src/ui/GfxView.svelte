@@ -2,11 +2,10 @@
   import { tick } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { bytes, count, download } from '../lib/format';
-  import type { ScriptFile } from '../lib/gfx/decompile';
-  import { plainText, uses } from '../lib/gfx/draw';
   import { ITEM_NAMES, sessionOf, titleOf, type Pick } from '../lib/gfx/session.svelte';
-  import { tagName, type Character } from '../lib/gfx/swf';
+  import type { Character, ScriptFile } from '../lib/gfx/types';
   import { pathOf, type TreeNode } from '../lib/tree';
+  import { viewer } from '../lib/viewer';
   import GfxFont from './GfxFont.svelte';
   import GfxStage from './GfxStage.svelte';
   import Icon from './Icon.svelte';
@@ -61,7 +60,7 @@
       }
     }
     for (const k of KINDS) {
-      const list = [...movie.characters.values()].filter((c) => c.kind === k.kind && (!find || titleOf(c).toLowerCase().includes(find) || String(c.id) === find));
+      const list = movie.characters.filter((c) => c.kind === k.kind && (!find || titleOf(c).toLowerCase().includes(find) || String(c.id) === find));
       if (!list.length) continue;
       out.push({ key: k.kind, label: k.label, icon: k.icon, level: 0, note: count(list.length), folder: true });
       if (!isOpen(k.kind)) continue;
@@ -144,7 +143,7 @@
     if (list && i >= 0 && (i * ROW < list.scrollTop || (i + 1) * ROW > list.scrollTop + list.clientHeight)) list.scrollTop = i * ROW - list.clientHeight / 2;
   }
   const showId = (id: number) => {
-    const item = session.movie.characters.get(id);
+    const item = session.characters.get(id);
     if (item) void show({ kind: 'item', item });
   };
 
@@ -241,7 +240,7 @@
   {#if ids.length}
     <span class="muted">{title}</span>
     {#each ids.slice(0, 12) as id (id)}
-      {@const c = session.movie.characters.get(id)}
+      {@const c = session.characters.get(id)}
       {#if c}<button class="chip" onclick={() => showId(id)}><Icon name={ICONS[c.kind]} size={11} />{titleOf(c).split('.').pop()}</button>{/if}
     {/each}
     {#if ids.length > 12}<span class="muted">and {count(ids.length - 12)} more</span>{/if}
@@ -318,15 +317,15 @@
             <div class="bar wrap">
               <b>{titleOf(c)}</b><span class="badge">{ITEM_NAMES[c.kind]} {c.id}</span>
               {#if script}<button class="chip" onclick={() => show({ kind: 'script', script })}><Icon name="code" size={11} />Script</button>{/if}
-              {@render links('Uses', [...uses(c)])}
+              {@render links('Uses', c.uses)}
               {@render links('Used in', session.usedBy.get(c.id) ?? [])}
             </div>
             {#if c.kind === 'font'}
-              <GfxFont font={c} />
+              <GfxFont {session} font={c} />
             {:else}
               {#if c.kind === 'text'}
-                <div class="facts"><span>Text</span><pre>{plainText(c) || 'Empty. A script fills it.'}</pre>
-                  <span>Font</span><div>{(fontOf(c.font) !== null ? session.movie.characters.get(fontOf(c.font)!)?.name : c.font) || 'None'}, size {c.height}</div></div>
+                <div class="facts"><span>Text</span><pre>{c.text || 'Empty. A script fills it.'}</pre>
+                  <span>Font</span><div>{(fontOf(c.font) !== null ? session.characters.get(fontOf(c.font)!)?.name : c.font) || 'None'}, size {c.height}</div></div>
               {:else if c.kind === 'picture' && !session.hasPicture(c.id)}
                 <div class="facts"><span>File</span><div>{c.file}</div><span>Note</span><div>{session.problems.find((p) => p.startsWith(`Picture ${c.id}:`)) ?? 'Loading the texture'}</div></div>
               {/if}
@@ -341,7 +340,7 @@
                 <span>File size</span><div>{bytes(node.size)}</div>
                 <span>Main script</span><div>{m.mainClass || 'None'}</div>
                 <span>Scripts</span><div>{count(session.scripts.length)}</div>
-                {#each KINDS as k (k.kind)}<span>{k.label}</span><div>{count([...m.characters.values()].filter((c) => c.kind === k.kind).length)}</div>{/each}
+                {#each KINDS as k (k.kind)}<span>{k.label}</span><div>{count(m.characters.filter((c) => c.kind === k.kind).length)}</div>{/each}
               </div>
               {#if session.problems.length}
                 <h3>Problems</h3>
@@ -351,7 +350,7 @@
                 <h3>Other data</h3>
                 <p class="muted">Parts of the file that this page does not show. You can save them as they are.</p>
                 {#each m.others as o, i (i)}
-                  <div class="other"><span>{tagName(o.kind)}{o.id !== undefined ? ` ${o.id}` : ''}</span><span class="muted">{bytes(o.data.length)}</span><button class="btn ghost small" onclick={() => download(`${session.stem}_tag${o.kind}_${o.index}.bin`, o.data as BlobPart)}>Save</button></div>
+                  <div class="other"><span>{o.name}{o.id === null ? '' : ` ${o.id}`}</span><span class="muted">{bytes(o.size)}</span><button class="btn ghost small" onclick={() => download(`${session.stem}_tag${o.kind}_${o.index}.bin`, viewer().other(m.handle, i) as BlobPart)}>Save</button></div>
                 {/each}
               {/if}
             </div>

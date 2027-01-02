@@ -1,5 +1,7 @@
 //! The functions that the website calls. All reading is in `rpfcore`.
 
+mod menus;
+
 use anyhow::{Context, Result};
 use rpfcore::vicerpf::{exe::Exe, rpf::{Archive, Source}};
 use rpfcore::{bink, constants, meta, script, texture, ttpf, view, Engine, Pixels};

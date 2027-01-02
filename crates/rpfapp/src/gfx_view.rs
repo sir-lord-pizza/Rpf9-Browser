@@ -10,7 +10,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{h_resizable, resizable_panel};
 use rpfgame::{FileId, Game, Progress, natural};
-use rpfgfx::draw::{plain_text, uses};
+use rpfgfx::scene::{plain_text, uses};
 use rpfgfx::swf::{Character, Kind, tag_name};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;

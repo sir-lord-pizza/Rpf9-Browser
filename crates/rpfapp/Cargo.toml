@@ -15,7 +15,7 @@ name = "rpfapp"
 
 [dependencies]
 rpfgame = { path = "../rpfgame" }
-rpfgfx = { path = "../rpfgfx" }
+rpfgfx = { path = "../rpfgfx", features = ["paint"] }
 anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }
 dirs = "7"

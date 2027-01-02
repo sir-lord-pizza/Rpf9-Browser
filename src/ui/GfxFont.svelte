@@ -1,9 +1,9 @@
 <script lang="ts">
   import { count } from '../lib/format';
-  import { pieces } from '../lib/gfx/draw';
-  import type { Font } from '../lib/gfx/swf';
+  import type { Session } from '../lib/gfx/session.svelte';
+  import type { Font } from '../lib/gfx/types';
 
-  let { font }: { font: Font } = $props();
+  let { session, font }: { session: Session; font: Font } = $props();
   const PAGE = 300;
   let shown = $state(PAGE);
   let find = $state('');
@@ -18,8 +18,6 @@
     shown = PAGE;
   });
 
-  const path = (i: number) => pieces(font.glyph(i)).map((p) => p.path).join('');
-
   function scroll(e: Event) {
     const t = e.currentTarget as HTMLElement;
     if (t.scrollTop + t.clientHeight > t.scrollHeight - 300 && shown < glyphs.length) shown += PAGE;
@@ -33,7 +31,7 @@
 <div class="glyphs" onscroll={scroll}>
   {#each glyphs.slice(0, shown) as g (g.i)}
     <div class="glyph" title="U+{g.code.toString(16).toUpperCase().padStart(4, '0')}">
-      <svg viewBox="-100 -1000 1224 1350"><path d={path(g.i)} fill="currentColor" fill-rule="evenodd" /></svg>
+      <svg viewBox="-100 -1000 1224 1350"><path d={session.painter.glyph(font.id, g.i)} fill="currentColor" fill-rule="evenodd" /></svg>
       <span>{String.fromCodePoint(g.code)}</span>
     </div>
   {/each}

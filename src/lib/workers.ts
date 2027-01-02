@@ -1,5 +1,6 @@
 import wasmUrl from '../wasm/rpfweb.wasm?url';
 import csharpFile from '../wasm/rpfcs.wasm?url';
+import { loadViewer } from './viewer';
 import archive from '../workers/archive.worker.ts?worker&url';
 import csharp from '../workers/csharp.worker.ts?worker&url';
 import search from '../workers/search.worker.ts?worker&url';
@@ -20,7 +21,7 @@ export async function loadWorkers() {
     urls[name] = URL.createObjectURL(new Blob([await res.text()], { type: 'text/javascript' }));
   };
   if (import.meta.env.PROD) await Promise.all((Object.keys(urls) as (keyof typeof urls)[]).map(keep));
-  await wasm;
+  await loadViewer(await wasm);
 }
 
 export const wasmModule = () => wasm;
