@@ -100,9 +100,9 @@ fn hash_text(text: &str) -> Option<HashText> {
     let digits = t.strip_prefix('-').unwrap_or(t);
     if (7..=20).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
         let n: i128 = t.parse().ok()?;
-        if n < 1 << 64 && n >= -(1 << 63) {
+        if (-(1 << 63)..1 << 64).contains(&n) {
             if !is_hex {
-                size = if n < 1 << 32 && n >= -(1 << 31) { 4 } else { 8 };
+                size = if (-(1 << 31)..1 << 32).contains(&n) { 4 } else { 8 };
             }
             values.push(if size == 4 { n as u32 as u64 } else { n as u64 });
         }

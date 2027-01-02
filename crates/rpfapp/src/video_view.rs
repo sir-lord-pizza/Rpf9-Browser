@@ -123,7 +123,7 @@ pub fn bgra(number: usize, data: &[u8]) -> Option<Frame> {
     }
     let mut pixels = vec![255u8; width * height * 4];
     for (row, out) in pixels.chunks_exact_mut((width * 4).max(1)).enumerate() {
-        for (x, p) in out.chunks_exact_mut(4).enumerate() {
+        for (x, p) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (i, half) = (row * width + x, row / 2 * half_w + x / 2);
             let (y, u, v) = (y[i] as f32, u[half] as f32 - 128.0, v[half] as f32 - 128.0);
             let mut color = [y + 1.772 * u, y - 0.344136 * u - 0.714136 * v, y + 1.402 * v];
@@ -357,7 +357,7 @@ impl Render for VideoView {
                     .cursor_pointer()
                     .child(checkers(10., 0x15121d, 0x1b1824).top_0().left_0())
                     .children(self.image.clone().map(|i| img(i).size_full().object_fit(ObjectFit::Contain)))
-                    .children(error.map(|e| message(e)))
+                    .children(error.map(message))
                     .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
                         this.set_playing(!this.is_playing, cx);
                         if e.click_count() == 2 {

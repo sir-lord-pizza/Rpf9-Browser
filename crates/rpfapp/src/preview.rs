@@ -241,8 +241,8 @@ fn details(game: &Game, path: &str, item: &Item) -> Vec<Detail> {
         out.push(row("Size", size(item.size)));
         out.push(row("Source", if item.kind == Kind::Folder { "A folder".into() } else { "A loose file on your disk".into() }));
     }
-    if let Some(Place::Archive(id, at)) = &item.place {
-        if let (true, Ok(i)) = (at.is_empty(), game.archive_info(id)) {
+    if let Some(Place::Archive(id, at)) = &item.place
+        && let (true, Ok(i)) = (at.is_empty(), game.archive_info(id)) {
             out.extend([
                 code("Archive id", format!("{:016x}", i.id), ""),
                 row("Entries", ui::count(i.entries)),
@@ -254,7 +254,6 @@ fn details(game: &Game, path: &str, item: &Item) -> Vec<Detail> {
                 row("Platform", i.platform.to_owned()),
             ]);
         }
-    }
     if let Some(t) = &item.texture {
         let slices = match () {
             _ if t.is_cube => format!("{} (cube faces)", t.slices),

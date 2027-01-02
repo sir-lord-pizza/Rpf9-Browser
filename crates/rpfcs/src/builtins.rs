@@ -13,7 +13,7 @@ fn known_type(index: usize, name: &str) -> &str {
 }
 
 // The scripts wait for it with a list of tasks, and then read the result of each task.
-fn known_method<'a>(index: usize, at: usize, name: &'a str) -> &'a str {
+fn known_method(index: usize, at: usize, name: &str) -> &str {
     match (index, at) {
         (46, 8) => "WhenAll",
         _ => name,

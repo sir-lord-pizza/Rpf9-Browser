@@ -256,11 +256,10 @@ impl<'a> Flow<'a> {
                 let Some(block) = self.blocks.get_mut(p) else { continue };
                 let value = block.out[i].clone();
                 block.stmts.push(Stmt::Set(temp.clone(), value.clone()));
-                if let (End::If { test, .. }, Some(tested)) = (&mut block.end, &block.tested) {
-                    if Rc::ptr_eq(tested, &value) {
+                if let (End::If { test, .. }, Some(tested)) = (&mut block.end, &block.tested)
+                    && Rc::ptr_eq(tested, &value) {
                         *test = temp.clone();
                     }
-                }
             }
             out.push(temp);
         }

@@ -450,8 +450,8 @@ impl Game {
                 name: r.ext.map_or(base.clone(), |x| format!("{base}.{x}")).into(),
                 hash: r.entry.name,
                 ty: r.entry.ty,
-                size: r.entry.size as u64,
-                stored: r.entry.stored as u64,
+                size: r.entry.size,
+                stored: r.entry.stored,
                 virt: r.entry.virt,
                 codec: r.codec,
                 encrypted: r.entry.cipher.is_some(),
@@ -815,7 +815,7 @@ impl Game {
                 let store = self.store(disk)?;
                 let t = store.textures.get(*i as usize).context("no such texture")?;
                 let name = self.engine().names().get(t.hash).map_or_else(|| format!("{:016x}", t.hash), str::to_owned);
-                Ok(vec![TextureInfo { name, width: t.width, height: t.height, levels: t.mips as _, layers: t.array_size.max(1) as u32, format: rpfcore::texture::dxgi_name(t.dxgi), kind: if rpfcore::ttpf::is_volume(t) { 3 } else if t.is_cube() { 2 } else { 1 }, bytes: 0 }])
+                Ok(vec![TextureInfo { name, width: t.width, height: t.height, levels: t.mips as _, layers: t.array_size.max(1), format: rpfcore::texture::dxgi_name(t.dxgi), kind: if rpfcore::ttpf::is_volume(t) { 3 } else if t.is_cube() { 2 } else { 1 }, bytes: 0 }])
             }
             FileId::Disk(_) => bail!("this file holds no textures"),
         }

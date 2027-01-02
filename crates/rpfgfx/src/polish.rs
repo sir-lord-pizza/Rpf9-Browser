@@ -108,7 +108,7 @@ fn tails(list: Vec<Stmt>, next: &[String]) -> Vec<Stmt> {
                 out.push(Stmt::Loop(l));
             }
             Stmt::Each { id, has_values, to, of, body } => {
-                let body = tails(breaks(body, here, &id), &[id.clone()]);
+                let body = tails(breaks(body, here, &id), std::slice::from_ref(&id));
                 out.push(Stmt::Each { id, has_values, to, of, body });
             }
             Stmt::Switch { id, e, mut cases } => {
@@ -339,11 +339,10 @@ impl Polish {
             }
         }
         fn inside(seen: &mut HashMap<usize, Vec<String>>, e: &Expr) {
-            if let Expr::Set(to, value) = e {
-                if let Expr::Local(i) = **to {
+            if let Expr::Set(to, value) = e
+                && let Expr::Local(i) = **to {
                     add(seen, i, value);
                 }
-            }
             children(e).into_iter().for_each(|c| inside(seen, c));
         }
         for s in list {
@@ -409,21 +408,18 @@ fn find_test(l: &mut Loop) {
         }
     }
     let count = l.body.len();
-    if let Some(Stmt::If(c, a, b)) = l.body.last() {
-        if is_exit(a) && b.is_empty() && jumps(&l.body, &l.id) == 0 {
+    if let Some(Stmt::If(c, a, b)) = l.body.last()
+        && is_exit(a) && b.is_empty() && jumps(&l.body, &l.id) == 0 {
             (l.is_do, l.test) = (true, Some(not(c.clone())));
             l.body.truncate(count - 1);
             return;
         }
-    }
-    if count > 1 && is_exit(&l.body[count - 1..]) {
-        if let Stmt::If(c, a, b) = &l.body[count - 2] {
-            if b.is_empty() && a.len() == 1 && again(a.first()) && jumps(&l.body, &l.id) == 1 {
+    if count > 1 && is_exit(&l.body[count - 1..])
+        && let Stmt::If(c, a, b) = &l.body[count - 2]
+            && b.is_empty() && a.len() == 1 && again(a.first()) && jumps(&l.body, &l.id) == 1 {
                 (l.is_do, l.test) = (true, Some(c.clone()));
                 l.body.truncate(count - 2);
             }
-        }
-    }
 }
 
 fn counted(done: &mut Vec<Stmt>, l: &Loop) -> Option<Stmt> {
@@ -513,14 +509,13 @@ fn values(list: Vec<Stmt>) -> Vec<Stmt> {
         _ => None,
     };
     for (at, s) in list.iter().enumerate() {
-        if let Some(e) = filled_list(&out, &list, at, s) {
-            if let Some(Stmt::Set(_, old)) = out.last_mut() {
+        if let Some(e) = filled_list(&out, &list, at, s)
+            && let Some(Stmt::Set(_, old)) = out.last_mut() {
                 *old = e;
                 continue;
             }
-        }
-        if let Stmt::If(c, a, b) = s {
-            if let Some((i, to, one)) = only(a) {
+        if let Stmt::If(c, a, b) = s
+            && let Some((i, to, one)) = only(a) {
                 if let Some((_, _, two)) = only(b).filter(|b| b.0 == i) {
                     let both = match (&*one, &*two) {
                         (Expr::To(x, _), Expr::To(y, _)) if x == y && x != "Boolean" => Some(x.clone()),
@@ -548,7 +543,6 @@ fn values(list: Vec<Stmt>) -> Vec<Stmt> {
                     continue;
                 }
             }
-        }
         out.push(s.clone());
     }
     out
@@ -726,16 +720,14 @@ fn aliases(list: Vec<Stmt>, after: &dyn Fn(usize) -> bool) -> Vec<Stmt> {
                 continue;
             }
             // x = a.b + 1; old = a.b; a.b = x
-            if let (Expr::Temp(_), Some(Stmt::Set(third_to, third_e))) = (&*next_to, out.get(k + 2).cloned()) {
-                if let Some(op) = is_step(&value, &third_to).filter(|_| same(&third_e, &to) && same(&plain(&next_e), &third_to)) {
-                    if !uses_local(&third_to, i) && is_dead(&out, k + 2, i, after) {
+            if let (Expr::Temp(_), Some(Stmt::Set(third_to, third_e))) = (&*next_to, out.get(k + 2).cloned())
+                && let Some(op) = is_step(&value, &third_to).filter(|_| same(&third_e, &to) && same(&plain(&next_e), &third_to))
+                    && !uses_local(&third_to, i) && is_dead(&out, k + 2, i, after) {
                         let step = Rc::new(Expr::Step(if op == "+" { "++" } else { "--" }, third_to));
                         out.splice(k..k + 3, [Stmt::Set(next_to, step)]);
                         k += 1;
                         continue;
                     }
-                }
-            }
         }
         if let (Expr::Set(inner, value), Expr::Local(i)) = (&*e, &*next_e) {
             let is_same = matches!(**inner, Expr::Local(k) if k == *i);

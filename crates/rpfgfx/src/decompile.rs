@@ -1,4 +1,4 @@
-//! Writes the scripts of a menu as code. Works like the end of `src/lib/gfx/decompile.ts` of the website.
+//! Writes the scripts of a menu as code.
 use crate::abc::{Abc, Class, Method, Name, Trait, Value, listing, name_text, number_text, quoted};
 use crate::expr::*;
 use crate::flow::{Flow, Res};

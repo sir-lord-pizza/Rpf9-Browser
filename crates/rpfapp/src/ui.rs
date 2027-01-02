@@ -322,7 +322,7 @@ pub fn picture(width: u32, height: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage
 
 /// Turns RGBA into the BGRA of GPUI, and the other way around.
 pub fn swap(mut pixels: Vec<u8>) -> Vec<u8> {
-    pixels.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+    pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
     pixels
 }
 

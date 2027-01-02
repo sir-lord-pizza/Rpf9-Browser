@@ -89,8 +89,7 @@ pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
         _ => SIGNS.find(c).map_or((1, 0), |i| (0, i)),
     };
     let (mut x, mut y) = (a, b);
-    loop {
-        let (Some(c), Some(d)) = (x.chars().next(), y.chars().next()) else { break };
+    while let (Some(c), Some(d)) = (x.chars().next(), y.chars().next()) {
         if c.is_ascii_digit() && d.is_ascii_digit() {
             let split = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
             let ((n, next_x), (m, next_y)) = (x.split_at(split(x)), y.split_at(split(y)));

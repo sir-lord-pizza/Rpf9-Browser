@@ -137,11 +137,11 @@ fn rgba(data: gltf::image::Data) -> Result<Image> {
     let p = &data.pixels;
     let pixels = match data.format {
         Format::R8G8B8A8 => data.pixels,
-        Format::R8G8B8 => p.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+        Format::R8G8B8 => p.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
         Format::R8 => p.iter().flat_map(|c| [*c, *c, *c, 255]).collect(),
-        Format::R8G8 => p.chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
-        Format::R16G16B16A16 => p.chunks_exact(8).flat_map(|c| [c[1], c[3], c[5], c[7]]).collect(),
-        Format::R16G16B16 => p.chunks_exact(6).flat_map(|c| [c[1], c[3], c[5], 255]).collect(),
+        Format::R8G8 => p.as_chunks::<2>().0.iter().flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
+        Format::R16G16B16A16 => p.as_chunks::<8>().0.iter().flat_map(|c| [c[1], c[3], c[5], c[7]]).collect(),
+        Format::R16G16B16 => p.as_chunks::<6>().0.iter().flat_map(|c| [c[1], c[3], c[5], 255]).collect(),
         other => anyhow::bail!("a picture of the model has the unknown form {other:?}"),
     };
     Ok(Image { width: data.width, height: data.height, pixels })
@@ -205,7 +205,7 @@ fn read_part(p: &gltf::Primitive, buffers: &[gltf::buffer::Data], at: Mat4) -> O
 /// A direction for each corner, from the triangles around it.
 fn smooth(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
     let mut out = vec![Vec3::ZERO; positions.len()];
-    for t in indices.chunks_exact(3) {
+    for t in indices.as_chunks::<3>().0 {
         let [a, b, c] = [t[0], t[1], t[2]].map(|i| positions[i as usize]);
         let n = (b - a).cross(c - a);
         t.iter().for_each(|i| out[*i as usize] += n);
@@ -215,7 +215,7 @@ fn smooth(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
 
 /// The edges of triangles, each one time.
 pub fn edges(indices: &[u32]) -> Vec<u32> {
-    let mut all: Vec<[u32; 2]> = indices.chunks_exact(3).flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]).map(|[a, b]| [a.min(b), a.max(b)]).collect();
+    let mut all: Vec<[u32; 2]> = indices.as_chunks::<3>().0.iter().flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]).map(|[a, b]| [a.min(b), a.max(b)]).collect();
     all.sort_unstable();
     all.dedup();
     all.into_flattened()

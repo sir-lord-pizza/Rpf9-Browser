@@ -89,7 +89,7 @@ fn with_channels(data: &[u8], on: [bool; 4]) -> Vec<u8> {
     let [r, g, b, a] = on;
     let places = [(r, 2), (g, 1), (b, 0), (a, 3)];
     let solo = (on.iter().filter(|x| **x).count() == 1).then(|| places.iter().find(|p| p.0).map_or(0, |p| p.1));
-    data.chunks_exact(4)
+    data.as_chunks::<4>().0.iter()
         .flat_map(|p| match solo {
             Some(c) => [p[c], p[c], p[c], 255],
             None => [if b { p[0] } else { 0 }, if g { p[1] } else { 0 }, if r { p[2] } else { 0 }, if a { p[3] } else { 255 }],

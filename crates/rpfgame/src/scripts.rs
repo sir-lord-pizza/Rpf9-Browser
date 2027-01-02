@@ -372,10 +372,9 @@ pub(crate) fn load_texts(game: &Game) {
             let Some(next) = game.list(&place).ok().and_then(|l| l.into_iter().find(|x| x.kind != Kind::File && x.name.eq_ignore_ascii_case(part))?.place) else { break };
             place = next;
         }
-        if let Place::Archive(id, _) = &place {
-            if !id.chain.is_empty() {
+        if let Place::Archive(id, _) = &place
+            && !id.chain.is_empty() {
                 let _ = game.load_texts(id);
             }
-        }
     }
 }

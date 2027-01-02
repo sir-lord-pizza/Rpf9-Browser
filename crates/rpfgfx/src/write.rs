@@ -65,11 +65,10 @@ pub fn print(e: &E, least: i32, names: Option<&Names>) -> String {
                 _ => false,
             };
             let value = if is_known { plain(value) } else { value.clone() };
-            if let Expr::Bin(op @ ("+" | "-"), a, b) = &*value {
-                if matches!(**b, Expr::Num(1.)) && same(&plain(a), to) && !acts(to) {
+            if let Expr::Bin(op @ ("+" | "-"), a, b) = &*value
+                && matches!(**b, Expr::Num(1.)) && same(&plain(a), to) && !acts(to) {
                     return wrap(15, format!("{op}{op}{}", p(to, 15)));
                 }
-            }
             wrap(1, format!("{} = {}", p(to, 15), p(&value, 1)))
         }
         Expr::Step(op, to) => wrap(15, format!("{}{op}", p(to, 15))),
@@ -120,14 +119,13 @@ impl Writer<'_> {
         if is_own && self.declared.insert(place.clone()) {
             return format!("var {place}{} = {}", ty.filter(|t| !t.is_empty()).map_or(String::new(), |t| format!(":{t}")), self.p(&e, 1));
         }
-        if let Expr::Bin(op, a, b) = &*e {
-            if level(op) >= 5 && !matches!(level(op), 8 | 9) && same(&plain(a), to) && !acts(to) {
+        if let Expr::Bin(op, a, b) = &*e
+            && level(op) >= 5 && !matches!(level(op), 8 | 9) && same(&plain(a), to) && !acts(to) {
                 if matches!(**b, Expr::Num(1.)) && matches!(*op, "+" | "-") {
                     return format!("{place}{op}{op}");
                 }
                 return format!("{place} {op}= {}", self.p(b, 1));
             }
-        }
         format!("{place} = {}", self.p(&e, 1))
     }
 

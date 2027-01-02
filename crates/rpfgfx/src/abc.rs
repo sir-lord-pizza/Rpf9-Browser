@@ -1,4 +1,4 @@
-//! Reads the compiled scripts of a menu (ActionScript 3). Works like `src/lib/gfx/abc.ts` of the website.
+//! Reads the compiled scripts of a menu (ActionScript 3).
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};

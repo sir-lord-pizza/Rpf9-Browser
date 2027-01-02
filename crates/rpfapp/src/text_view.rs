@@ -92,10 +92,6 @@ impl TextView {
         TextView { editor, text, name, is_wrapped, places: vec![Position::default()], place: 0, around, has_links, choices: None, _moves: moves }
     }
 
-    pub fn text(&self) -> &str {
-        &self.text.text
-    }
-
     /// How much of what this is, like "92.4 KB of XML".
     pub fn facts(&self) -> String {
         format!("{} of {}", ui::bytes(self.text.text.len() as u64), self.text.lang.name())

@@ -1,4 +1,4 @@
-//! The pieces of code that the decompiler works with. Works like the start of `src/lib/gfx/decompile.ts` of the website.
+//! The pieces of code that the decompiler works with.
 use std::rc::Rc;
 
 pub type E = Rc<Expr>;

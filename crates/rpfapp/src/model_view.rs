@@ -188,7 +188,7 @@ impl Render for ModelView {
             .cursor_grab()
             .child(measure)
             .children(self.image.clone().map(|i| img(i).absolute().size_full().object_fit(ObjectFit::Fill)))
-            .children(self.error.clone().map(|e| message(e)))
+            .children(self.error.clone().map(message))
             .children(self.legend())
             .on_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| this.held = Some(e.position)))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {

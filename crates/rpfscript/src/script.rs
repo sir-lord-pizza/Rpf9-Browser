@@ -519,7 +519,6 @@ pub(crate) mod tests {
         ]);
     }
 
-    /// A size or a pointer that leaves the file is an error, also where the sum would wrap in 32 bits.
     #[test]
     fn hashes_and_natives_are_found_in_coded_code() {
         let mut code = Vec::new();
@@ -546,6 +545,7 @@ pub(crate) mod tests {
         assert!(find(&d, &native, &[(0x99, "NS::OTHER".to_string())].into(), 9).unwrap().0.is_empty());
     }
 
+    /// Also where the sum would wrap in 32 bits.
     #[test]
     fn damaged_sizes_are_refused() {
         let good = empty();

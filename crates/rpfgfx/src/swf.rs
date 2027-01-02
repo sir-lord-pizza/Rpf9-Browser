@@ -1,4 +1,4 @@
-//! Reads a menu (`.gfx`), which is a Flash movie of Scaleform. Works like `src/lib/gfx/swf.ts` of the website.
+//! Reads a menu (`.gfx`), which is a Flash movie of Scaleform.
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;

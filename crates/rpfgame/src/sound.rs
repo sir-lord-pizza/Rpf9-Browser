@@ -55,10 +55,10 @@ pub fn wav(bytes: &[u8]) -> Result<Samples> {
                 let (channels, rate, kind, bits) = form.context("the WAV file has no header")?;
                 let data = match (kind, bits) {
                     (1, 8) => body.iter().map(|b| (*b as f32 - 128.0) / 128.0).collect(),
-                    (1, 16) => body.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect(),
-                    (1, 24) => body.chunks_exact(3).map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) as f64 / 2_147_483_648.0) as f32).collect(),
-                    (1, 32) => body.chunks_exact(4).map(|b| (i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64 / 2_147_483_648.0) as f32).collect(),
-                    (3, 32) => body.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect(),
+                    (1, 16) => body.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect(),
+                    (1, 24) => body.as_chunks::<3>().0.iter().map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) as f64 / 2_147_483_648.0) as f32).collect(),
+                    (1, 32) => body.as_chunks::<4>().0.iter().map(|b| (i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64 / 2_147_483_648.0) as f32).collect(),
+                    (3, 32) => body.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect(),
                     _ => bail!("WAV files of kind {kind} with {bits} bits can not be played"),
                 };
                 return Ok(Samples { rate, channels, data });

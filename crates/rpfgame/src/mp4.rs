@@ -318,7 +318,7 @@ fn planes(rgba: &[u8], (w, h): (u32, u32)) -> Vec<u8> {
     let mut out = [w, h, 0].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<u8>>();
     out.reserve(width * height * 3 / 2);
     let mix = |p: &[u8], k: [f32; 3], more: f32| (p[0] as f32 * k[0] + p[1] as f32 * k[1] + p[2] as f32 * k[2] + more).round() as u8;
-    out.extend(rgba.chunks_exact(4).map(|p| mix(p, [0.256788, 0.504129, 0.097906], 16.)));
+    out.extend(rgba.as_chunks::<4>().0.iter().map(|p| mix(p, [0.256788, 0.504129, 0.097906], 16.)));
     for k in [[-0.148223, -0.290993, 0.439216], [0.439216, -0.367788, -0.071427]] {
         for y in (0..height).step_by(2) {
             for x in (0..width).step_by(2) {
