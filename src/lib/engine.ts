@@ -1,13 +1,8 @@
 import type { HashKey } from './hash';
 import type { ArchiveInfo, EntryRow, KeyInfo, ScriptFound, ScriptQuery, StoreTexture, TextureInfo } from './types';
+import { instantiate, Wasm, type WasmExports } from './wasm';
 
-interface Exports {
-  memory: WebAssembly.Memory;
-  alloc(len: number): number;
-  dealloc(p: number, len: number): void;
-  out_ptr(): number;
-  out_len(): number;
-  out_free(): void;
+interface Exports extends WasmExports {
   load_exe(file: number, size: number): number;
   field_names_export(): number;
   field_names_import(p: number, len: number): number;
@@ -81,20 +76,16 @@ export interface Rgba {
   data: Uint8Array;
 }
 
-export class Engine {
-  private w!: Exports;
+export class Engine extends Wasm<Exports> {
   private files = new Map<number, Blob>();
   private nextFile = 1_000_000;
   private reader = new FileReaderSync();
 
   // workers can share one compiled module, which saves time and memory
   static async create(from: string | WebAssembly.Module): Promise<Engine> {
-    const e = new Engine();
-    const imports = {
-      env: { js_read: (file: number, off: number, len: number, dst: number) => e.jsRead(file, off, len, dst) },
-    };
-    const instance = typeof from === 'string' ? (await WebAssembly.instantiateStreaming(fetch(from), imports)).instance : await WebAssembly.instantiate(from, imports);
-    e.w = instance.exports as unknown as Exports;
+    let e: Engine;
+    const env = { js_read: (file: number, off: number, len: number, dst: number) => e.jsRead(file, off, len, dst) };
+    e = new Engine((await instantiate(from, { env })) as unknown as Exports);
     return e;
   }
 
@@ -120,36 +111,6 @@ export class Engine {
     this.files.delete(id);
   }
 
-  private bytes(): Uint8Array {
-    const b = new Uint8Array(this.w.memory.buffer, this.w.out_ptr(), this.w.out_len()).slice();
-    this.w.out_free();
-    return b;
-  }
-
-  private text(): string {
-    return new TextDecoder().decode(this.bytes());
-  }
-
-  private call(r: number) {
-    if (r !== 0) throw new Error(this.text());
-  }
-
-  private json<T>(r: number): T {
-    this.call(r);
-    return JSON.parse(this.text()) as T;
-  }
-
-  private buf(r: number): Uint8Array {
-    this.call(r);
-    return this.bytes();
-  }
-
-  private put(b: Uint8Array): [number, number] {
-    const p = this.w.alloc(b.length);
-    new Uint8Array(this.w.memory.buffer, p, b.length).set(b);
-    return [p, b.length];
-  }
-
   loadExe(blob: Blob): KeyInfo {
     const id = this.addFile(blob);
     try {
@@ -160,45 +121,43 @@ export class Engine {
   }
 
   fieldNamesExport(): Uint8Array {
-    return this.buf(this.w.field_names_export());
+    return this.bytes(this.w.field_names_export());
   }
 
   fieldNamesImport(b: Uint8Array): number {
-    return this.json<{ fieldNames: number }>(this.w.field_names_import(...this.put(b))).fieldNames;
+    return this.json<{ fieldNames: number }>(this.with([b], (p, len) => this.w.field_names_import(p, len))).fieldNames;
   }
 
   metaXml(h: number, i: number): string {
-    return new TextDecoder().decode(this.buf(this.w.meta_xml(h, i)));
+    return this.string(this.w.meta_xml(h, i));
   }
 
   view(h: number, i: number, listSounds = false): Uint8Array {
-    return this.buf(this.w.view_entry(h, i, listSounds ? 1 : 0));
+    return this.bytes(this.w.view_entry(h, i, listSounds ? 1 : 0));
   }
 
   sound(h: number, i: number, sound: number): Uint8Array {
-    return this.buf(this.w.sound_entry(h, i, sound));
+    return this.bytes(this.w.sound_entry(h, i, sound));
   }
 
   soundBytes(b: Uint8Array, sound: number): Uint8Array {
-    return this.buf(this.w.sound_bytes(...this.put(b), sound));
+    return this.bytes(this.with([b], (p, len) => this.w.sound_bytes(p, len, sound)));
   }
 
   viewBytes(b: Uint8Array, name: string, listSounds = false): Uint8Array {
-    const [p, l] = this.put(b);
-    const [np, nl] = this.put(new TextEncoder().encode(name));
-    return this.buf(this.w.view_bytes(p, l, np, nl, listSounds ? 1 : 0));
+    return this.bytes(this.with([b, name], (p, len, n, nameLen) => this.w.view_bytes(p, len, n, nameLen, listSounds ? 1 : 0)));
   }
 
   bytesXml(b: Uint8Array): string {
-    return new TextDecoder().decode(this.buf(this.w.bytes_xml(...this.put(b))));
+    return this.string(this.with([b], (p, len) => this.w.bytes_xml(p, len)));
   }
 
   keyExport(): Uint8Array {
-    return this.buf(this.w.key_export());
+    return this.bytes(this.w.key_export());
   }
 
   keyImport(b: Uint8Array): KeyInfo {
-    return this.json<KeyInfo>(this.w.key_import(...this.put(b)));
+    return this.json<KeyInfo>(this.with([b], (p, len) => this.w.key_import(p, len)));
   }
 
   keyInfo(): KeyInfo | null {
@@ -206,7 +165,7 @@ export class Engine {
   }
 
   loadNames(text: Uint8Array, append: boolean): number {
-    return this.json<{ names: number }>(this.w.load_names(...this.put(text), append ? 1 : 0)).names;
+    return this.json<{ names: number }>(this.with([text], (p, len) => this.w.load_names(p, len, append ? 1 : 0))).names;
   }
 
   namesReset() {
@@ -214,7 +173,7 @@ export class Engine {
   }
 
   loadNameSource(text: Uint8Array, format: number): { files: number; hashes: number } {
-    return this.json(this.w.load_name_source(...this.put(text), format));
+    return this.json(this.with([text], (p, len) => this.w.load_name_source(p, len, format)));
   }
 
   namesFinish(): { names: number; hashes: number } {
@@ -222,8 +181,7 @@ export class Engine {
   }
 
   openArchive(file: number, size: number, label: string): ArchiveInfo {
-    const [p, l] = this.put(new TextEncoder().encode(label));
-    return this.json<ArchiveInfo>(this.w.open_archive(file, size, p, l));
+    return this.json(this.with([label], (p, len) => this.w.open_archive(file, size, p, len)));
   }
 
   openNested(h: number, i: number): ArchiveInfo {
@@ -239,32 +197,27 @@ export class Engine {
   }
 
   read(h: number, i: number): Uint8Array {
-    return this.buf(this.w.read_entry(h, i));
+    return this.bytes(this.w.read_entry(h, i));
   }
 
   // the data only comes along when the text is in it, and at is the place of a hash or -1
   find(h: number, i: number, text: Uint8Array, anyCase: boolean, hashes: Uint8Array = new Uint8Array(), size = 0): { size: number; data: Uint8Array | null; at: number } {
-    this.call(this.w.find_in_entry(h, i, ...this.put(text), anyCase ? 1 : 0, ...this.put(hashes), size));
-    const b = this.bytes();
+    const b = this.bytes(this.with([text, hashes], (p, len, q, hashesLen) => this.w.find_in_entry(h, i, p, len, anyCase ? 1 : 0, q, hashesLen, size)));
     const v = new DataView(b.buffer);
     return { size: v.getUint32(0, true), data: v.getUint32(4, true) ? b.subarray(12) : null, at: v.getUint32(8, true) - 1 };
   }
 
   scriptQuery(q: ScriptQuery) {
     const { table, ...rest } = q;
-    this.json(this.w.script_query(...this.putText(JSON.stringify(rest)), ...this.putText(table)));
+    this.json(this.with([JSON.stringify(rest), table], (p, len, q, tableLen) => this.w.script_query(p, len, q, tableLen)));
   }
 
   findInScript(h: number, i: number, most: number): { size: number; found: ScriptFound[]; more: boolean } {
     return this.json(this.w.find_in_script(h, i, most));
   }
 
-  get memory(): number {
-    return this.w.memory.buffer.byteLength;
-  }
-
   readRaw(h: number, i: number): Uint8Array {
-    return this.buf(this.w.read_raw(h, i));
+    return this.bytes(this.w.read_raw(h, i));
   }
 
   verify(h: number): { ok: boolean; problems: string[]; notes: string[] } {
@@ -276,15 +229,15 @@ export class Engine {
   }
 
   textureRgba(h: number, i: number, t: number, slice: number, level: number): Rgba {
-    return toRgba(this.buf(this.w.texture_rgba(h, i, t, slice, level)));
+    return toRgba(this.bytes(this.w.texture_rgba(h, i, t, slice, level)));
   }
 
   textureDds(h: number, i: number, t: number): Uint8Array {
-    return this.buf(this.w.texture_dds(h, i, t));
+    return this.bytes(this.w.texture_dds(h, i, t));
   }
 
   modelGlb(h: number, i: number): Uint8Array {
-    return this.buf(this.w.model_glb(h, i));
+    return this.bytes(this.w.model_glb(h, i));
   }
 
   openStore(file: number, size: number): { h: number; textures: number } {
@@ -300,11 +253,11 @@ export class Engine {
   }
 
   storeRgba(h: number, t: number, slice: number, level: number): Rgba {
-    return toRgba(this.buf(this.w.ttpf_rgba(h, t, slice, level)));
+    return toRgba(this.bytes(this.w.ttpf_rgba(h, t, slice, level)));
   }
 
   storeDds(h: number, t: number): Uint8Array {
-    return this.buf(this.w.ttpf_dds(h, t));
+    return this.bytes(this.w.ttpf_dds(h, t));
   }
 
   videoOpen(h: number, i: number): VideoInfo {
@@ -312,31 +265,24 @@ export class Engine {
   }
 
   videoOpenBytes(b: Uint8Array): VideoInfo {
-    return this.json(this.w.bink_open_bytes(...this.put(b)));
+    return this.json(this.with([b], (p, len) => this.w.bink_open_bytes(p, len)));
   }
 
   videoFrameYuv(id: number, n: number, limited: boolean): Uint8Array {
-    return this.buf(this.w.bink_frame_yuv(id, n, limited ? 1 : 0));
+    return this.bytes(this.w.bink_frame_yuv(id, n, limited ? 1 : 0));
   }
 
   videoAudio(id: number, track: number): Uint8Array {
-    return this.buf(this.w.bink_audio(id, track));
+    return this.bytes(this.w.bink_audio(id, track));
   }
 
   videoClose(id: number) {
     this.w.bink_close(id);
   }
 
-  private putText(s: string): [number, number] {
-    return this.put(new TextEncoder().encode(s));
-  }
-
   // the numbers in a script that can be a hash
   constantsOf(b: Uint8Array): HashKey[] {
-    const [p, len] = this.put(b);
-    const out = this.json<HashKey[]>(this.w.constants_of(p, len));
-    this.w.dealloc(p, len);
-    return out;
+    return this.json(this.with([b], (p, len) => this.w.constants_of(p, len)));
   }
 
   loadTexts(h: number): number {
@@ -344,11 +290,11 @@ export class Engine {
   }
 
   textsOf(list: number[]): Record<string, string> {
-    return this.json(this.w.texts_of(...this.putText(JSON.stringify(list))));
+    return this.json(this.with([JSON.stringify(list)], (p, len) => this.w.texts_of(p, len)));
   }
 
   hashNames(list: HashKey[]): Record<string, string> {
-    return this.json(this.w.hash_names(...this.putText(JSON.stringify(list))));
+    return this.json(this.with([JSON.stringify(list)], (p, len) => this.w.hash_names(p, len)));
   }
 }
 

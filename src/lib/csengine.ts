@@ -1,10 +1,6 @@
-interface Exports {
-  memory: WebAssembly.Memory;
-  alloc(len: number): number;
-  dealloc(p: number, len: number): void;
-  out_ptr(): number;
-  out_len(): number;
-  out_free(): void;
+import { instantiate, Wasm, type WasmExports } from './wasm';
+
+interface Exports extends WasmExports {
   cs_init(exact: number): number;
   cs_reserve(len: number): void;
   cs_list(kind: number, label: number, labelLen: number, p: number, len: number): number;
@@ -58,49 +54,20 @@ export interface Closure {
   better: boolean;
 }
 
-export class CsEngine {
-  private w!: Exports;
-
+export class CsEngine extends Wasm<Exports> {
   static async create(module: WebAssembly.Module): Promise<CsEngine> {
-    const e = new CsEngine();
-    e.w = (await WebAssembly.instantiate(module, {})).exports as unknown as Exports;
+    const e = new CsEngine((await instantiate(module)) as unknown as Exports);
     e.reserve(QUICK);
     e.json(e.w.cs_init(0));
     return e;
-  }
-
-  get memory(): number {
-    return this.w.memory.buffer.byteLength;
   }
 
   private reserve(total: number) {
     if (this.memory < total) this.w.cs_reserve(total - this.memory);
   }
 
-  private bytes(code: number): Uint8Array {
-    const b = new Uint8Array(this.w.memory.buffer, this.w.out_ptr(), this.w.out_len()).slice();
-    this.w.out_free();
-    if (code) throw new Error(new TextDecoder().decode(b));
-    return b;
-  }
-
-  private json<T>(code: number): T {
-    return JSON.parse(new TextDecoder().decode(this.bytes(code))) as T;
-  }
-
-  private with<T>(list: Uint8Array[], work: (...at: number[]) => T): T {
-    const at = list.map((b) => {
-      const p = this.w.alloc(b.length);
-      new Uint8Array(this.w.memory.buffer, p, b.length).set(b);
-      return [p, b.length] as [number, number];
-    });
-    const out = work(...at.flat());
-    for (const [p, len] of at) this.w.dealloc(p, len);
-    return out;
-  }
-
   addList(kind: ListKind, label: string, bytes: Uint8Array) {
-    this.json(this.with([new TextEncoder().encode(label), bytes], (a, al, b, bl) => this.w.cs_list(kind, a, al, b, bl)));
+    this.json(this.with([label, bytes], (a, al, b, bl) => this.w.cs_list(kind, a, al, b, bl)));
   }
 
   // file is the hash of the name of the file, or 0
@@ -123,12 +90,12 @@ export class CsEngine {
 
   // the programs that many scripts use, from what each program uses
   shared(imports: Record<number, number[]>): number[] {
-    return this.json(this.with([new TextEncoder().encode(JSON.stringify(imports))], (p, len) => this.w.cs_shared(p, len)));
+    return this.json(this.with([JSON.stringify(imports)], (p, len) => this.w.cs_shared(p, len)));
   }
 
   // which functions other scripts call, for the library
   setCalls(calls: Record<number, number[]>) {
-    this.json(this.with([new TextEncoder().encode(JSON.stringify(calls))], (p, len) => this.w.cs_calls(p, len)));
+    this.json(this.with([JSON.stringify(calls)], (p, len) => this.w.cs_calls(p, len)));
   }
 
   // slow, reads the code of every script that was added
@@ -153,7 +120,7 @@ export class CsEngine {
   }
 
   text(i: number, names: Record<string, string>): { data: Uint8Array; about: string; stats: CsStats; links: CsLinks } {
-    const data = this.bytes(this.with([new TextEncoder().encode(JSON.stringify(names))], (p, len) => this.w.cs_text(i, p, len)));
-    return { data, links: this.json(this.w.cs_links()), about: new TextDecoder().decode(this.bytes(this.w.cs_about())), stats: this.json(this.w.cs_stats()) };
+    const data = this.bytes(this.with([JSON.stringify(names)], (p, len) => this.w.cs_text(i, p, len)));
+    return { data, links: this.json(this.w.cs_links()), about: this.string(this.w.cs_about()), stats: this.json(this.w.cs_stats()) };
   }
 }
