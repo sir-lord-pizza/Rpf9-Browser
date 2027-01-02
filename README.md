@@ -362,7 +362,7 @@ To build it yourself, install [Rust](https://rustup.rs). On Windows you also nee
 cargo run --profile desktop -p rpfapp
 ```
 
-The program is then in `target/desktop`. On a Mac, `sh crates/rpfapp/mac/bundle.sh` makes a normal app of it in the same folder. You can give it the game folder and a path to open right away: `rpf9-browser "C:/games/Notagame" levels.rpf/levels`.
+The program is then in `target/desktop`. On a Mac, `sh crates/rpfapp/mac/bundle.sh` makes a normal app of it in the same folder. You can give it the game folder and a path to open right away: `rpf9-browser "C:/games/GTA VI" levels.rpf/levels`.
 
 The window is drawn by [GPUI](https://gpui.rs), the library of the Zed editor, with parts of [GPUI Kit](https://github.com/longbridge/gpui-kit). Both have the Apache 2.0 license. The 3D view is our own, and uses DirectX 12 on Windows, Vulkan on Linux and Metal on a Mac.
 

@@ -135,7 +135,7 @@ impl Desk {
         let files = cx.new(|cx| FileList::new(game.clone(), window, cx));
         let finder = cx.new(|cx| Finder::new(game.clone(), scripts.clone(), window, cx));
         let preview = cx.new(|_| Preview::new(game.clone(), scripts.clone()));
-        let path = cx.new(|cx| InputState::new(window, cx).placeholder("Notagame/levels.rpf/levels/americas/vehicles/vehicles_cars_pickup.rpf/kamacho.zft"));
+        let path = cx.new(|cx| InputState::new(window, cx).placeholder("levels.rpf/levels/americas/vehicles/vehicles_cars_pickup.rpf/kamacho.zft"));
         let url = cx.new(|cx| InputState::new(window, cx).placeholder("Add a list by address (https://...)"));
         let events = vec![
             cx.subscribe_in(&files, window, |this, _, e, window, cx| this.answer(e, window, cx)),

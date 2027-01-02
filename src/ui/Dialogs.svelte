@@ -299,7 +299,7 @@
         <h2><Icon name="search" size={18} />Go to</h2>
         <p>Paste the path of a file, folder or archive. It must start with something that is open, like the name of an archive or the game folder.</p>
         <form class="add" onsubmit={goTo}>
-          <input class="input" bind:this={gotoInput} bind:value={gotoPath} placeholder="Notagame/levels.rpf/levels/americas/vehicles/vehicles_cars_pickup.rpf/kamacho.zft" spellcheck="false" />
+          <input class="input" bind:this={gotoInput} bind:value={gotoPath} placeholder="levels.rpf/levels/americas/vehicles/vehicles_cars_pickup.rpf/kamacho.zft" spellcheck="false" />
           <button class="btn primary" type="submit" disabled={gotoBusy || !gotoPath.trim()}>
             {#if gotoBusy}<Icon name="spinner" size={14} />{/if}Go
           </button>
