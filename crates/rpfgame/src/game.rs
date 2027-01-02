@@ -2,11 +2,11 @@ use anyhow::{Context, Result, bail};
 use rayon::prelude::*;
 use rpfcore::view::Part;
 use rpfcore::vicerpf::rpf::FileSource;
-use rpfcore::{Engine, Model, Pixels};
+use rpfcore::{Engine, Model, Pixels, ReadExe};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard};
 
 pub const EXE: &str = "game_scarlett_master.exe";
 const SCRIPT: u8 = 89;
@@ -185,6 +185,11 @@ pub struct Game {
     known: AtomicUsize,
 }
 
+/// A crash in one file, which `guard` catches, should not make this useless for the others.
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn join(at: &str, name: &str) -> String {
     if at.is_empty() { name.to_owned() } else { format!("{at}/{name}") }
 }
@@ -252,8 +257,11 @@ impl Game {
     pub fn load_exe(&self, exe: &Path) -> Result<()> {
         let source = FileSource::open(exe)?;
         let size = std::fs::metadata(exe)?.len();
-        let mut engine = self.change();
-        engine.load_exe(&|at, len| rpfcore::vicerpf::rpf::Source::read_at(&source, at, len), size)?;
+        // slow, and the window asks for the keys all the time, so the engine is not locked yet
+        let read = ReadExe::new(&|at, len| rpfcore::vicerpf::rpf::Source::read_at(&source, at, len), size)?;
+        self.known.store(read.exe.known_ivs(), Ordering::Relaxed);
+        self.change().use_exe(read);
+        let engine = self.engine();
         save(&key_path(), &engine.key_file()?)?;
         Ok(save(&field_path(), &engine.field_names())?)
     }
@@ -272,6 +280,8 @@ impl Game {
 
     /// The keys are gone after the next start.
     pub fn forget_keys(&self) {
+        // as if they are all saved, so that the next archive does not save them again
+        self.known.store(usize::MAX, Ordering::Relaxed);
         for path in [key_path(), field_path()] {
             let _ = std::fs::remove_file(path);
         }
@@ -325,18 +335,13 @@ impl Game {
     pub fn close(&self, name: &str) {
         self.roots.write().unwrap().retain(|r| r.name != name);
         let is_in = |disk: &str| disk.split('/').next() == Some(name);
+        lock(&self.lists).retain(|id, _| !is_in(&id.disk));
+        // the engine comes after these locks, the same as everywhere else, or two threads can wait for each other
+        let stores: Vec<u32> = lock(&self.stores).extract_if(|disk, _| is_in(disk)).map(|x| x.1).collect();
+        let archives: Vec<u32> = lock(&self.open).extract_if(|id, _| is_in(&id.disk)).map(|x| x.1).collect();
         let mut engine = self.change();
-        self.lists.lock().unwrap().retain(|id, _| !is_in(&id.disk));
-        self.stores.lock().unwrap().retain(|disk, h| !is_in(disk) || { engine.close_store(*h); false });
-        drop(engine);
-        let gone: Vec<u32> = {
-            let mut open = self.open.lock().unwrap();
-            let gone = open.iter().filter(|(id, _)| is_in(&id.disk)).map(|(_, h)| *h).collect();
-            open.retain(|id, _| !is_in(&id.disk));
-            gone
-        };
-        let mut engine = self.change();
-        gone.into_iter().for_each(|h| engine.close(h));
+        stores.into_iter().for_each(|h| engine.close_store(h));
+        archives.into_iter().for_each(|h| engine.close(h));
     }
 
     /// The folders that hold a whole game, as the start of a path.
@@ -359,12 +364,12 @@ impl Game {
 
     /// Uses these names from now on. Lists that were made before have the old ones.
     pub fn take_names(&self, names: Engine) {
-        let handles: Vec<u32> = self.open.lock().unwrap().values().copied().collect();
+        let handles: Vec<u32> = lock(&self.open).values().copied().collect();
         let mut engine = self.change();
         engine.take_names(names);
         handles.into_iter().for_each(|h| engine.learn_chunklist(h));
         drop(engine);
-        self.lists.lock().unwrap().clear();
+        lock(&self.lists).clear();
     }
 
     /// Loads the English texts of the game, for the code of scripts.
@@ -374,7 +379,8 @@ impl Game {
 
     pub(crate) fn load_texts(&self, id: &ArchiveId) -> Result<usize> {
         let h = self.handle(id)?;
-        self.change().load_texts(h)
+        let texts = self.engine().read_texts(h)?;
+        Ok(self.change().add_texts(texts))
     }
 
     fn disk(&self, path: &str) -> PathBuf {
@@ -399,7 +405,7 @@ impl Game {
 
     /// The number of an archive in the engine, which opens it the first time.
     pub fn handle(&self, id: &ArchiveId) -> Result<u32> {
-        if let Some(h) = self.open.lock().unwrap().get(id) {
+        if let Some(h) = lock(&self.open).get(id) {
             return Ok(*h);
         }
         let archive = match id.chain.split_last() {
@@ -413,7 +419,7 @@ impl Game {
                 self.engine().read_nested(parent, *last)?
             }
         };
-        let mut open = self.open.lock().unwrap();
+        let mut open = lock(&self.open);
         // another thread can have been faster
         if let Some(h) = open.get(id) {
             return Ok(*h);
@@ -432,7 +438,7 @@ impl Game {
 
     /// Every file of an archive, without those of the archives inside it.
     pub fn entries(&self, id: &ArchiveId) -> Result<Arc<Vec<Entry>>> {
-        if let Some(list) = self.lists.lock().unwrap().get(id) {
+        if let Some(list) = lock(&self.lists).get(id) {
             return Ok(list.clone());
         }
         let h = self.handle(id)?;
@@ -459,7 +465,7 @@ impl Game {
             }
         });
         let list = Arc::new(rows.collect::<Vec<_>>());
-        self.lists.lock().unwrap().insert(id.clone(), list.clone());
+        lock(&self.lists).insert(id.clone(), list.clone());
         Ok(list)
     }
 
@@ -487,23 +493,19 @@ impl Game {
     }
 
     fn store(&self, disk: &Arc<str>) -> Result<Arc<rpfcore::ttpf::Store>> {
-        let mut stores = self.stores.lock().unwrap();
-        let h = match stores.get(disk) {
-            Some(h) => *h,
-            None => {
-                let path = self.disk(disk);
-                let (source, size) = (FileSource::open(&path)?, std::fs::metadata(&path)?.len());
-                let h = self.change().open_store(Arc::new(source), size)?;
-                stores.insert(disk.clone(), h);
-                h
-            }
-        };
+        let h = self.store_handle(disk)?;
         Ok(self.engine().store(h)?.clone())
     }
 
     fn store_handle(&self, disk: &Arc<str>) -> Result<u32> {
-        self.store(disk)?;
-        Ok(self.stores.lock().unwrap()[disk])
+        if let Some(h) = lock(&self.stores).get(disk) {
+            return Ok(*h);
+        }
+        let path = self.disk(disk);
+        let store = rpfcore::ttpf::Store::open(Arc::new(FileSource::open(&path)?), std::fs::metadata(&path)?.len())?;
+        let mut stores = lock(&self.stores);
+        // another thread can have been faster
+        Ok(*stores.entry(disk.clone()).or_insert_with(|| self.change().add_store(store)))
     }
 
     /// Opens all texture stores of the game, which models need for their textures.

@@ -40,6 +40,6 @@ mod xma;
 mod ytd;
 mod zasd;
 
-pub use engine::{Engine, Found, Model, ModelTexture, Pixels, Row, SearchHit};
+pub use engine::{Engine, Found, Model, ModelTexture, Pixels, ReadExe, Row, SearchHit};
 pub use rpfscript::{constants, script};
 pub use vicerpf_core as vicerpf;

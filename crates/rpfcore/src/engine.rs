@@ -30,6 +30,18 @@ pub struct Engine {
 
 type Dictionary = ((u32, u32), Arc<Vec<texture::Texture>>);
 
+/// What the executable of the game gives: its keys, and its strings that can name fields.
+pub struct ReadExe {
+    pub exe: Exe,
+    strings: HashMap<u32, String>,
+}
+
+impl ReadExe {
+    pub fn new(read: &dyn Fn(u64, usize) -> Result<Vec<u8>>, size: u64) -> Result<ReadExe> {
+        Ok(ReadExe { exe: Exe::load_with(read).context("reading the game executable")?, strings: meta::exe_strings(read, size) })
+    }
+}
+
 /// What a list of files shows of one entry.
 pub struct Row<'a> {
     pub entry: &'a Entry,
@@ -130,10 +142,13 @@ impl Engine {
     }
 
     pub fn load_exe(&mut self, read: &dyn Fn(u64, usize) -> Result<Vec<u8>>, size: u64) -> Result<()> {
-        self.exe = Some(Exe::load_with(read).context("reading the game executable")?);
-        self.by_hash64.take();
-        self.exe_strings = meta::exe_strings(read, size);
+        self.use_exe(ReadExe::new(read, size)?);
         Ok(())
+    }
+
+    pub fn use_exe(&mut self, read: ReadExe) {
+        (self.exe, self.exe_strings) = (Some(read.exe), read.strings);
+        self.by_hash64.take();
     }
 
     pub fn load_key_file(&mut self, bytes: &[u8]) -> Result<()> {
@@ -328,6 +343,17 @@ impl Engine {
 
     /// Remembers every text of the text tables in an archive, and says how many there are.
     pub fn load_texts(&mut self, h: u32) -> Result<usize> {
+        let all = self.read_texts(h)?;
+        Ok(self.add_texts(all))
+    }
+
+    pub fn add_texts(&mut self, texts: Vec<(u32, String)>) -> usize {
+        self.texts.extend(texts);
+        self.texts.len()
+    }
+
+    /// The texts of an archive, without keeping them.
+    pub fn read_texts(&self, h: u32) -> Result<Vec<(u32, String)>> {
         let a = self.archive(h)?;
         let mut all = Vec::new();
         for e in &a.entries {
@@ -337,8 +363,7 @@ impl Engine {
                 all.extend(texttable::entries(&d).ok().flatten().unwrap_or_default());
             }
         }
-        self.texts.extend(all);
-        Ok(self.texts.len())
+        Ok(all)
     }
 
     pub fn text_of(&self, h: u32) -> Option<&String> {
@@ -347,14 +372,15 @@ impl Engine {
 
     /// The textures of a dictionary. The last one is kept, because a page asks for its textures one by one.
     pub fn textures(&self, h: u32, i: u32) -> Result<Arc<Vec<texture::Texture>>> {
-        let mut held = self.textures.lock().unwrap();
-        if let Some((_, list)) = held.as_ref().filter(|t| t.0 == (h, i)) {
+        // a damaged file can crash its reader, so nothing is locked while it reads
+        let held = || self.textures.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, list)) = held().as_ref().filter(|t| t.0 == (h, i)) {
             return Ok(list.clone());
         }
         let (a, e) = self.entry(h, i)?;
         ensure!(e.virt > 0, "not a resource");
         let list = Arc::new(texture::dictionary(a.platform, &a.read(self.exe(), e)?, e.virt as usize)?);
-        *held = Some(((h, i), list.clone()));
+        *held() = Some(((h, i), list.clone()));
         Ok(list)
     }
 
@@ -369,8 +395,12 @@ impl Engine {
     }
 
     pub fn open_store(&mut self, source: Arc<dyn Source>, size: u64) -> Result<u32> {
-        self.stores.push(Some(Arc::new(ttpf::Store::open(source, size)?)));
-        Ok(self.stores.len() as u32 - 1)
+        Ok(self.add_store(ttpf::Store::open(source, size)?))
+    }
+
+    pub fn add_store(&mut self, store: ttpf::Store) -> u32 {
+        self.stores.push(Some(Arc::new(store)));
+        self.stores.len() as u32 - 1
     }
 
     pub fn close_store(&mut self, h: u32) {
