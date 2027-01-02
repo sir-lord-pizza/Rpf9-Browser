@@ -169,10 +169,6 @@ pub fn chunklist_names(text: &str, mut f: impl FnMut(&str)) {
     }
 }
 
-fn attr(s: &str) -> String {
-    s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;")
-}
-
 /// `to_xml`, then again with names made from the texts in the file and the folders it is in: a hash value often is
 /// the hash of a path that the same file holds as text.
 pub fn to_xml_local(d: &[u8], virt: u64, dict: &Dict, context: &[&str]) -> Result<String> {
@@ -259,7 +255,7 @@ pub fn to_xml(d: &[u8], virt: u64, dict: &Dict) -> Result<String> {
     if let Some(dom) = &c.dom {
         return Ok(dom.to_xml(dict));
     }
-    let name = |h: u32| attr(&(dict.0)(h).unwrap_or_else(|| format!("0x{h:08X}")));
+    let name = |h: u32| crate::pso::esc(&(dict.0)(h).unwrap_or_else(|| format!("0x{h:08X}")));
     let mut x = String::from("<?xml version=\"1.0\"?>\n<!-- PSIN schema: the instance data is not decoded -->\n<psin>\n");
     for s in &c.structs {
         let _ = writeln!(x, "  <struct name=\"{}\" size=\"{}\">", name(s.name_hash), s.size);

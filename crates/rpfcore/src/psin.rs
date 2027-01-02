@@ -28,7 +28,7 @@ impl<'a> Dict<'a> {
         (self.1)(h).filter(|_| h != 0).unwrap_or_else(|| format!("0x{h:016X}"))
     }
     fn xml_name(&self, h: u32) -> String {
-        (self.0)(h).unwrap_or_else(|| format!("_0x{h:08X}"))
+        crate::pso::xml_name(self, h)
     }
     fn fmt(&self, h: u32) -> String {
         (self.0)(h).unwrap_or_else(|| format!("0x{h:08X}"))
@@ -141,7 +141,7 @@ impl Dom {
             let a = self.attributes.get(node.attr_start as usize + i)?;
             let aname = dict.xml_name(a.name_hash);
             let val = self.format_attr(a, dict);
-            Some(format!("{aname}=\"{val}\""))
+            Some(format!("{aname}=\"{}\"", crate::pso::esc(&val)))
         }).collect();
 
         let attr_str = if attrs.is_empty() { String::new() } else { format!(" {}", attrs.join(" ")) };

@@ -248,14 +248,15 @@ fn padded_text(b: &[u8]) -> Option<String> {
     (readable && rest.iter().all(|&c| c == 0)).then(|| String::from_utf8_lossy(text).into_owned())
 }
 
-fn xml_name(dict: &Dict, h: u32) -> String {
+/// The name behind a hash, if XML accepts it as the name of a tag.
+pub(crate) fn xml_name(dict: &Dict, h: u32) -> String {
     match (dict.0)(h) {
         Some(n) if n.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && n.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)) => n,
         _ => format!("_0x{h:08X}"),
     }
 }
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
