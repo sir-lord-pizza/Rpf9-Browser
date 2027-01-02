@@ -7,6 +7,7 @@ use crate::update;
 use gpui::{prelude::*, *};
 use gpui_component::input::Input;
 use gpui_component::notification::Notification;
+use gpui_component::scroll::ScrollableElement;
 use rpfgame::{Again, GROUPS, Group, NAME_LISTS, What};
 use std::path::PathBuf;
 
@@ -116,6 +117,8 @@ impl Desk {
                 div()
                     .id("dialog")
                     .relative()
+                    .flex()
+                    .flex_col()
                     .occlude()
                     .w(px(620.))
                     .max_h_full()
@@ -125,7 +128,7 @@ impl Desk {
                     .bg(rgb(BG_2))
                     .shadow_lg()
                     .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(div().id("dialog-body").max_h(px(780.)).overflow_y_scroll().px(px(24.)).py(px(22.)).child(content))
+                    .child(div().max_h(px(780.)).px(px(24.)).py(px(22.)).child(content).overflow_y_scrollbar())
                     .child(close),
             )
             .into_any_element()
@@ -493,7 +496,8 @@ impl Desk {
                 .gap(px(10.))
                 .mb(px(14.))
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("What is new in version {}", new.version)))
-                .child(div().id("changes").max_h(px(300.)).overflow_y_scroll().p(px(12.)).rounded(px(6.)).bg(rgb(BG_1)).child(column().gap(px(14.)).children(lines)))
+                // both boxes must be of this kind, else the window around it takes the scroll
+                .child(div().rounded(px(6.)).bg(rgb(BG_1)).child(div().max_h(px(300.)).p(px(12.)).child(column().gap(px(14.)).children(lines)).overflow_y_scrollbar()))
                 .child(row().child(button))
         });
         let is_new = changes.is_some();
