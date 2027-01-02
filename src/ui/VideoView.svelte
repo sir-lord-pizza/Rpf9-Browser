@@ -74,7 +74,7 @@
       if (closed) return void app.videoClose(v.id);
       info = v;
       await show(0);
-      void loadAudio(v);
+      sound = loadAudio(v);
     } catch (e) {
       error = (e as Error).message;
     }
@@ -88,6 +88,9 @@
     if (info) void app.videoClose(info.id);
     if (audioUrl) URL.revokeObjectURL(audioUrl);
   });
+
+  // done when the sound is there, or when it is known that there is none
+  let sound: Promise<void> | undefined;
 
   async function loadAudio(v: VideoInfo) {
     const track = v.audio.findIndex((a) => a.supported);
@@ -251,6 +254,7 @@
     exporting = 0;
     try {
       while (busy) await busy;
+      await sound;
       const { exportMp4 } = await import('../lib/videoexport');
       const blob = await exportMp4({
         frames: v.frames,

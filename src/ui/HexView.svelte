@@ -3,6 +3,8 @@
 
   const ROW = 20;
   const PER = 16;
+  // browsers do not go much higher
+  const HIGHEST = 15_000_000;
   let scroller = $state<HTMLDivElement>();
   let scrollTop = $state(0);
   let height = $state(400);
@@ -10,7 +12,12 @@
   let mark = $state(-1);
 
   let rows = $derived(Math.ceil(data.length / PER));
-  let start = $derived(Math.max(0, Math.floor(scrollTop / ROW) - 10));
+  let whole = $derived(rows * ROW + 8);
+  let shown = $derived(Math.min(whole, HIGHEST));
+  // in a large file, each step of the scroll bar is more than one pixel
+  let stretch = $derived(shown < whole ? (whole - height) / (shown - height) : 1);
+  let top = $derived(scrollTop * stretch);
+  let start = $derived(Math.max(0, Math.floor(top / ROW) - 10));
   let lines = $derived.by(() => {
     const out: { off: number; hex: string[]; ascii: string }[] = [];
     const end = Math.min(rows, start + Math.ceil(height / ROW) + 20);
@@ -45,7 +52,7 @@
     const off = v.toLowerCase().startsWith('0x') ? parseInt(v, 16) : /[a-f]/i.test(v) ? parseInt(v, 16) : parseInt(v, 10);
     if (!Number.isFinite(off) || off < 0 || off >= data.length || !scroller) return;
     mark = off;
-    scroller.scrollTop = Math.floor(off / PER) * ROW - scroller.clientHeight / 3;
+    scroller.scrollTop = (Math.floor(off / PER) * ROW - scroller.clientHeight / 3) / stretch;
   }
 </script>
 
@@ -55,9 +62,9 @@
     <span class="muted">{rows.toLocaleString('en-US')} rows</span>
   </form>
   <div class="body mono" bind:this={scroller} bind:clientHeight={height} onscroll={() => (scrollTop = scroller!.scrollTop)}>
-    <div style="height:{rows * ROW + 8}px; position:relative">
+    <div style="height:{shown}px; position:relative; overflow:hidden">
       {#each lines as l (l.off)}
-        <div class="line" style="top:{(l.off / PER) * ROW + 4}px">
+        <div class="line" style="top:{(l.off / PER) * ROW + 4 - top + scrollTop}px">
           <span class="off">{l.off.toString(16).toUpperCase().padStart(8, '0')}</span>
           <span class="bytes">
             {#each l.hex as h, i}<span class:gap={i === 8} class:mark={l.off + i === mark} class:zero={h === '00'}>{h}</span>{/each}

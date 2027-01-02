@@ -132,6 +132,7 @@
       error = '';
       await load(x);
     } else {
+      error = '';
       kind = 'hex';
       chooseTab();
     }
