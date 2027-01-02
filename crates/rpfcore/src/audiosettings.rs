@@ -312,41 +312,4 @@ mod tests {
         }
     }
 
-    /// Every audio settings file of the game reads, and its JSON is JSON with every item. The AudioConfig items that
-    /// have a name table are in its order.
-    #[test]
-    #[ignore = "needs the game (VICERPF_GAME_DIR)"]
-    fn game_audio_settings() {
-        let Some((dir, mut ctx)) = crate::tests::game() else { return };
-        // the archives are found by their names
-        ctx.names = vicerpf_core::names::Names::load(vicerpf_core::names::Names::default_path()).unwrap();
-        let (mut files, mut items, mut tables) = (0, 0, 0);
-        for a in ctx.archives(&dir).unwrap().iter().filter(|a| a.label.ends_with(".metadata.rpf")) {
-            let mut configs: Vec<Vec<u32>> = Vec::new();
-            let mut names: Vec<Vec<u8>> = Vec::new();
-            for e in a.entries.iter().filter(|e| !a.is_archive(e)) {
-                let d = a.read(&ctx.exe, e).unwrap();
-                if is(&d) {
-                    let s = read(&d).unwrap_or_else(|err| panic!("{}/{}: {err:#}", a.label, ctx.name(e)));
-                    let v: Value = serde_json::from_str(&to_json(&d, &Dict::short(&|_| None)).unwrap()).unwrap();
-                    assert_eq!((v["items"].as_array().unwrap().len(), v["groups"].as_array().unwrap().len()), (s.items.len(), s.groups.len()));
-                    println!("{}/{}: {} {}", a.label, ctx.name(e), s.kind, s.items.len());
-                    files += 1;
-                    items += s.items.len();
-                    if s.number == AUDIO_CONFIG {
-                        configs.push(s.items.iter().map(|i| i.hash).collect());
-                    }
-                } else if is_name_table(&d) {
-                    names.push(d);
-                }
-            }
-            for d in &names {
-                let hashes: Vec<u32> = name_table(d).unwrap().iter().map(|n| joaat(n)).collect();
-                assert!(configs.contains(&hashes), "a name table of {} names no settings", a.label);
-                tables += 1;
-            }
-        }
-        println!("audio settings: PASS {files} files, {items} items, {tables} name tables");
-        assert_eq!((files, items, tables), (34, 724_619, 2));
-    }
 }

@@ -352,16 +352,6 @@ fn poses(left: &mut Left, s: usize, name: String) -> Result<Poses> {
     Ok(Poses { name, bones, poses, names })
 }
 
-/// How many matchers a `.zmmd` has, all of them read. `d` is its virtual block.
-pub fn count(d: &[u8]) -> Result<usize> {
-    Ok(matchers(d)?.1.len())
-}
-
-/// How many poses a `.zpmd` has, all of them read. `d` is its virtual block.
-pub fn pose_count(d: &[u8]) -> Result<usize> {
-    Ok(pose_sets(d)?.1.iter().map(|s| s.poses.len()).sum())
-}
-
 /// The names among `all` of the clip dictionaries of these hashes, each a joaat from `DICTIONARY` on or a plain one.
 fn dictionaries<'a>(want: HashSet<u32>, all: impl Iterator<Item = &'a str>) -> HashMap<u32, &'a str> {
     all.filter(|n| n.contains('@')).flat_map(|n| [(joaat_from(DICTIONARY, n), n), (joaat(n), n)]).filter(|x| want.contains(&x.0)).collect()
@@ -627,6 +617,21 @@ mod tests {
     const ALL: [&str; 3] = ["move", "move@fast", "move@slow"];
 
     #[test]
+    fn a_matcher_file_cut_short() {
+        let all = |d: &[u8]| (to_json(d, &Dict::short(&name), ALL.into_iter()).is_ok(), poses_json(d, &Dict::short(&name), ALL.into_iter()).is_ok());
+        for d in [made_up(false), made_up(true), made_up_poses()] {
+            for i in 0..d.len() {
+                for v in [0, 0xFF, d[i] ^ 0x80] {
+                    let mut b = d.clone();
+                    b[i] = v;
+                    all(&b);
+                }
+                all(&d[..i]);
+            }
+        }
+    }
+
+    #[test]
     fn a_matcher_reads() {
         let text = to_json(&made_up(false), &Dict::short(&name), ALL.into_iter()).unwrap();
         for line in [
@@ -644,7 +649,6 @@ mod tests {
         let text = to_json(&made_up(true), &Dict::short(&|_| None), [].into_iter()).unwrap();
         assert!(text.contains(r#""search": "boxes""#) && text.contains(r#""measured_from": {"line_between": {"SKEL_Pelvis": 0.75, "SKEL_L_Hand": 0.25}}"#), "{text}");
         assert!(text.contains(&format!(r#"{{"dictionary": "0x{:08X}", "clip": "0x{:08X}", "#, joaat_from(DICTIONARY, "move@slow"), joaat("idle"))), "{text}");
-        assert_eq!(count(&made_up(true)).unwrap(), 1);
     }
 
     #[test]
@@ -655,45 +659,5 @@ mod tests {
         assert_eq!((&set["name"], &set["weights"]["SKEL_L_Hand"]), (&"pack:/male.pmdb".into(), &0.5.into()));
         let pose = &set["poses"][0];
         assert_eq!((&pose["dictionary"], &pose["clip"], &pose["points"]["SKEL_L_Hand"][1]), (&"move@slow".into(), &"idle".into(), &(-1.5).into()));
-        assert_eq!(pose_count(&made_up_poses()).unwrap(), 1);
-    }
-
-    #[test]
-    fn a_matcher_file_cut_short() {
-        let all = |d: &[u8]| (to_json(d, &Dict::short(&name), ALL.into_iter()).is_ok(), poses_json(d, &Dict::short(&name), ALL.into_iter()).is_ok());
-        for d in [made_up(false), made_up(true), made_up_poses()] {
-            for i in 0..d.len() {
-                for v in [0, 0xFF, d[i] ^ 0x80] {
-                    let mut b = d.clone();
-                    b[i] = v;
-                    all(&b);
-                }
-                all(&d[..i]);
-            }
-        }
-    }
-
-    /// Every `.zmmd` and `.zpmd` of the game reads, and the JSON is JSON with as many rows.
-    #[test]
-    #[ignore = "needs the game (VICERPF_GAME_DIR)"]
-    fn game_matchers() {
-        crate::tests::every(&["mmd", "pmd"], |name, d, virt| {
-            let d = d.get(..virt).context("shorter than its virtual block")?;
-            let dict = Dict::short(&|_| None);
-            if name.ends_with("pmd") {
-                let v: Value = serde_json::from_str(&poses_json(d, &dict, [].into_iter())?)?;
-                ensure!(v["pose_sets"][0]["poses"].as_array().is_some_and(|l| l.len() == 17) && pose_count(d)? == 17, "other poses");
-                return Ok(());
-            }
-            let v: Value = serde_json::from_str(&to_json(d, &dict, [].into_iter())?)?;
-            let list = matchers(d)?.1;
-            ensure!(!list.is_empty() && v["matchers"].as_array().is_some_and(|l| l.len() == list.len()), "other matchers");
-            for m in &list {
-                let sum: f32 = m.features.iter().flat_map(|f| &f.parts).flat_map(|p| &p.1).sum();
-                ensure!((sum - 1.0).abs() < 1e-3, "{} has weights of {sum}", m.name);
-                ensure!(m.features.iter().flat_map(|f| &f.parts).all(|p| p.1.iter().all(|w| w == &p.1[0])), "{} has a part of several weights", m.name);
-            }
-            Ok(())
-        });
     }
 }

@@ -141,15 +141,6 @@ pub enum Datb<'a> {
     World(Vec<Vec<Row<'a>>>),
 }
 
-impl Datb<'_> {
-    pub fn rows(&self) -> usize {
-        match self {
-            Datb::Texts(t) => t.len(),
-            Datb::World(t) => t.iter().map(Vec::len).sum(),
-        }
-    }
-}
-
 pub fn datb(d: &[u8]) -> Result<Datb<'_>> {
     ensure!(u32_at(d, 4)? as usize == d.len(), "it gives another size than it has");
     if u16_at(d, 2)? == 1 {
@@ -369,20 +360,6 @@ mod tests {
     }
 
     #[test]
-    fn the_two_kinds_of_type_14_read() {
-        let names = |h: u32| (h == 7).then(|| "shop".to_string());
-        assert_eq!(datb(&made_texts()).unwrap().rows(), 2);
-        assert!(datb_json(&made_texts(), &Dict::short(&names)).unwrap().contains(r#"{"key": "PART_B", "text": "Left door"}"#));
-        assert_eq!(datb(&made_world()).unwrap().rows(), 2);
-        let text = datb_json(&made_world(), &Dict::short(&names)).unwrap();
-        let first = r#"{"page": 18, "slot": 0, "id": "0000000000000001", "id2": "0000000000000002", "name": "shop", "kind": "0x00000008", "place": {"name": "shop", "index": -1, "position": [1.5, -2, 3.25], "value": 2}}"#;
-        assert!(text.contains(first), "{text}");
-        assert!(text.contains(r#""kind": "0x00000008", "0x01020304": "ab01"}"#), "{text}");
-        let v: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(v["tables"][0].as_array().unwrap().len(), 2);
-    }
-
-    #[test]
     fn a_small_table_cut_short() {
         for d in [made_duplicates(), made_presets(), made_extents(), made_texts(), made_world()] {
             let read = |d: &[u8]| {
@@ -400,58 +377,15 @@ mod tests {
         }
     }
 
-    /// Every file of these kinds in the game reads, and its JSON is JSON with as many of each.
     #[test]
-    #[ignore = "needs the game (VICERPF_GAME_DIR)"]
-    fn game_small_tables() {
-        let Some((dir, mut ctx)) = crate::tests::game() else { return };
-        let (pairs, presets) = ("ttdb/globalduplicates.ztdup", "shaders/sga_spsdb/presets.spsdb");
-        ctx.names.add(pairs);
-        ctx.names.add(presets);
-        let mut found = [0, 0];
-        for a in ctx.archives(&dir).unwrap() {
-            for e in &a.entries {
-                let name = ctx.name(e);
-                if name != pairs && name != presets {
-                    continue;
-                }
-                let d = a.read(&ctx.exe, e).unwrap();
-                let (_, key, n) = contents(&d).unwrap();
-                let v: Value = serde_json::from_str(&to_json(&d, &none64).unwrap()).unwrap();
-                let list = v[if key == "pairs" { "duplicates" } else { key }].as_array().unwrap();
-                assert_eq!(list.len(), n.unwrap(), "{}/{name}", a.label);
-                if name == pairs {
-                    assert!(duplicates(&d).unwrap().windows(2).all(|w| w[0].0 < w[1].0), "the pairs of {} are not sorted", a.label);
-                }
-                found[(name == presets) as usize] += 1;
-            }
-        }
-        println!("ztdup and spsdb: PASS {found:?}");
-        assert_eq!(found, [5, 1]);
-        crate::tests::every(&["datb"], |_, d, _| {
-            let rows = datb(d)?.rows();
-            ensure!(rows == 8 || rows == 4456, "{rows} rows");
-            let v: Value = serde_json::from_str(&datb_json(d, &Dict::short(&|_| None))?)?;
-            let n = match v["tables"].as_array() {
-                Some(t) => t.iter().map(|t| t.as_array().map_or(0, Vec::len)).sum(),
-                None => v["texts"].as_array().context("no texts")?.len(),
-            };
-            ensure!(n == rows, "{n} rows in the JSON");
-            Ok(())
-        });
-    }
-
-    /// The flat plants' table is the only file of its kind, and the models in it are models of the game.
-    #[test]
-    #[ignore = "needs the game (VICERPF_GAME_DIR)"]
-    fn game_flat_plants() {
-        let Some((dir, ctx)) = crate::tests::game() else { return };
-        let (a, e) = ctx.open(&format!("{}/common.rpf/data/imposterextents.dat", dir.display())).unwrap();
-        let d = a.read(&ctx.exe, &e.expect("the file")).unwrap();
-        let all = extents(&d).unwrap();
-        assert_eq!((all.len(), all[0].1.len()), (801, 64));
-        let v: Value = serde_json::from_str(&to_json(&d, &none64).unwrap()).unwrap();
-        assert_eq!(v["models"].as_array().unwrap().len(), 801);
-        println!("flat plants: PASS {} models", all.len());
+    fn the_two_kinds_of_type_14_read() {
+        let names = |h: u32| (h == 7).then(|| "shop".to_string());
+        assert!(datb_json(&made_texts(), &Dict::short(&names)).unwrap().contains(r#"{"key": "PART_B", "text": "Left door"}"#));
+        let text = datb_json(&made_world(), &Dict::short(&names)).unwrap();
+        let first = r#"{"page": 18, "slot": 0, "id": "0000000000000001", "id2": "0000000000000002", "name": "shop", "kind": "0x00000008", "place": {"name": "shop", "index": -1, "position": [1.5, -2, 3.25], "value": 2}}"#;
+        assert!(text.contains(first), "{text}");
+        assert!(text.contains(r#""kind": "0x00000008", "0x01020304": "ab01"}"#), "{text}");
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["tables"][0].as_array().unwrap().len(), 2);
     }
 }

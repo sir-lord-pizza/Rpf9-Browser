@@ -13,7 +13,7 @@
 //! chunk keeps its bytes and its place within a 4 KiB page.
 
 use crate::texture;
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use std::io::Read;
 use std::sync::Arc;
 use vicerpf_core::rpf::Source;
@@ -86,8 +86,6 @@ pub struct Store {
     pub textures: Vec<bcpack::ttpf::Texture>,
     /// The platform of the store, as its stores see it (its tile modes).
     platform: &'static Platform,
-    /// The index as read: `ETPF`, the count, the descriptors and the hashes (`write` adds to it).
-    index: Vec<u8>,
     /// A PS5 store: the index, then the virtual space as it is (no chunk table, nothing compressed), so a word's
     /// virtual start is its file offset. Its words are made up, one where each texture's levels start and end.
     plain: bool,
@@ -161,7 +159,7 @@ impl Store {
             // the levels the store holds, as the game counts them (the platform's `store_levels`)
             t.mips = (platform.store_levels)(d(i, 0), d(i, 1));
         }
-        Ok(Store { src: f, size, words, textures, platform, index: data, plain: false })
+        Ok(Store { src: f, size, words, textures, platform, plain: false })
     }
 
     /// A PS5 store (`plain`): the index at the start, each texture at the 4 KiB page its descriptor names, laid out
@@ -178,7 +176,7 @@ impl Store {
         }
         ensure!(size % 4096 == 0 && size < 1 << 34, "{size} bytes: not whole pages under 16 GiB");
         let word = |v: u64| v << 18; // a stored chunk at virtual (and file) offset v
-        let mut st = Store { src: f, size, words: Vec::new(), textures, platform, index: data, plain: true };
+        let mut st = Store { src: f, size, words: Vec::new(), textures, platform, plain: true };
         let mut cuts: Vec<u64> = st.textures.iter().map(|t| t.vstart).chain([size]).collect();
         // where each texture's levels end, an array's after all its slices (a cube map's faces are found otherwise),
         // when that is before the next texture: one that runs past it is laid out some other way, and is not read
@@ -237,23 +235,6 @@ impl Store {
     pub fn find(&self, stem: &str) -> Option<&bcpack::ttpf::Texture> {
         let hash = key(stem);
         self.textures.iter().find(|t| t.hash == hash)
-    }
-
-    /// The texture a new one of `w` x `h` takes its form from (format, tile mode, levels, chunk cuts):
-    /// one vicerpf reads, of that size, BC7 sRGB (DXGI 99) before BC7 (98), BC3 sRGB (78), BC3 (77) and
-    /// any other format; among those of one format, the form most textures of that size have. With `dxgi`, the format
-    /// of a DDS, only one of that format does: its own, or else its sRGB or UNORM form.
-    fn donor(&self, w: u32, h: u32, dxgi: Option<u32>) -> Option<&bcpack::ttpf::Texture> {
-        let same: Vec<_> = self.textures.iter().filter(|t| t.width == w && t.height == h && dxgi.is_none_or(|f| texture::unorm(f) == texture::unorm(t.dxgi)) && readable(self.platform, t)).collect();
-        let count = |t: &&bcpack::ttpf::Texture| same.iter().filter(|x| (x.dxgi, x.tile_mode, x.mips) == (t.dxgi, t.tile_mode, t.mips)).count();
-        let rank = |t: &&bcpack::ttpf::Texture| [99, 98, 78, 77].iter().position(|&f| f == t.dxgi).unwrap_or(4);
-        same.iter().copied().min_by_key(|t| (dxgi.is_some_and(|f| f != t.dxgi), rank(&t), std::cmp::Reverse(count(&t)), t.index))
-    }
-
-    /// The smallest other size that holds `w` x `h` and at which `donor` gives BC7 or BC3.
-    fn soft_size(&self, w: u32, h: u32) -> Option<(u32, u32)> {
-        let fits = |t: &&bcpack::ttpf::Texture| t.width >= w && t.height >= h && (t.width, t.height) != (w, h) && [99, 98, 78, 77].contains(&t.dxgi) && readable(self.platform, t);
-        self.textures.iter().filter(fits).map(|t| (t.width, t.height)).min_by_key(|&(a, b)| (a as u64 * b as u64, a))
     }
 
     /// `t` for texture.rs (without its bytes), and the chunk words its levels fill.

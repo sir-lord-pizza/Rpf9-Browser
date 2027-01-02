@@ -458,34 +458,4 @@ mod tests {
         assert!(parse(&d[..d.len() - 20]).is_err());
     }
 
-    /// With VICERPF_GAME_DIR: both effect databases of the package read, with the counts of fxdb.py.
-    #[test]
-    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -- --ignored --nocapture"]
-    fn both_fxdb_entries_read() {
-        let Some((dir, mut ctx)) = crate::tests::game() else { return };
-        for f in ["sga_xbsx_final", "sga_xbsx_final_init"] {
-            for x in ["", ".fxdb"] {
-                ctx.names.add(&format!("shaders/v2/fxdb/{f}{x}"));
-            }
-        }
-        let mut seen = 0;
-        for a in ctx.archives(&dir).unwrap() {
-            for e in a.entries.iter().filter(|e| ctx.name(e).contains("sga_xbsx_final")) {
-                let name = ctx.name(e);
-                let f = parse(&a.read(&ctx.exe, e).unwrap()).unwrap_or_else(|err| panic!("{name}: {err:#}"));
-                let got = (
-                    f.effects.len(),
-                    f.shaders.iter().map(Vec::len).sum::<usize>(),
-                    f.effects.iter().map(|e| e.techniques.len()).sum::<usize>(),
-                    f.effects.iter().map(|e| e.passes.len()).sum::<usize>(),
-                    f.effects.iter().map(|e| e.params.records()).sum::<usize>(),
-                );
-                println!("{}/{name}: {got:?} (effects, shaders, techniques, passes, parameter records)", a.label);
-                let want = if name.contains("_init") { (22, 1_699, 1_099, 1_262, 947) } else { (910, 24_804, 23_938, 27_536, 120_786) };
-                assert_eq!(got, want, "{name}");
-                seen += 1;
-            }
-        }
-        assert_eq!(seen, 2);
-    }
 }

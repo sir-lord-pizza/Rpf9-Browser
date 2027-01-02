@@ -5,9 +5,8 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Map, Value, json};
-use std::cell::RefCell;
-use std::collections::{BTreeSet, HashSet};
-use vicerpf_core::hash::{joaat, name64};
+use std::collections::HashSet;
+use vicerpf_core::hash::joaat;
 
 use crate::clip::{u16_at, u32_at};
 use crate::movenet::float;
@@ -198,28 +197,16 @@ const BEHAVIOURS: [(&str, usize, &[Field]); 30] = [
 /// The curves that are baked into a particle's texture, in the order of its pixels: the bit of the behaviour, the curve's
 /// offset in it, and its id, which is the same in every file.
 #[rustfmt::skip]
-const BAKED: [(usize, usize, u32); 29] = [
-    (2, 0x8, 0x30E327D4), (2, 0x48, 0x412A554C), (5, 0x8, 0x1C256BA4), (5, 0x48, 0x351ED852), (5, 0x88, 0xF0274F77), (5, 0xC8, 0x687B4382),
-    (8, 0x8, 0xD0EF73C5), (8, 0x48, 0x64C7FC25), (9, 0x8, 0xE7AF1A2C), (7, 0x8, 0x1F641348), (7, 0x48, 0x3DC78098), (7, 0x88, 0xA67A1155),
-    (7, 0xC8, 0xD5C0FCE5), (19, 0x8, 0x8306B23A), (19, 0x48, 0xE7851995), (19, 0x88, 0xC1444D14), (19, 0xC8, 0x6DFBA680), (19, 0x108, 0xA0930BB2),
-    (19, 0x148, 0xD24DEF27), (17, 0x8, 0x2946E76F), (3, 0x8, 0x53708FA6), (6, 0x8, 0xDE748AF4), (16, 0x28, 0x61532D47), (16, 0x68, 0x686F965F),
-    (12, 0x8, 0xCE9ADBFD), (12, 0x48, 0xEA6AFABA), (11, 0x8, 0x89DCE430), (4, 0x8, 0x2ABAAE94), (0, 0x8, 0x6D576C8D),
+/// The curves of a shader: offset, whether a value is two f32 and not one half, and a word that is the same in all files.
+const POINTS: [(usize, bool, u32); 7] = [
+    (0x68, false, 3),
+    (0x80, false, 2),
+    (0x98, true, 7),
+    (0xB0, true, 6),
+    (0xC8, true, 6),
+    (0xE0, false, 2),
+    (0xF8, false, 1),
 ];
-
-/// The curves of a shader: offset, whether a value is two f32 and not one half, a word that is the same in all files, and
-/// the row and the channel of its texture that it is baked into.
-const POINTS: [(usize, bool, u32, usize, usize); 7] = [
-    (0x68, false, 3, 0, 0),
-    (0x80, false, 2, 0, 1),
-    (0x98, true, 7, 1, 2),
-    (0xB0, true, 6, 1, 0),
-    (0xC8, true, 6, 0, 2),
-    (0xE0, false, 2, 3, 0),
-    (0xF8, false, 1, 3, 1),
-];
-
-/// A row of a baked texture: 16 pixels of four halves, and as many zero bytes.
-const ROW: usize = 256;
 
 /// How a value that the JSON shows is written.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -230,31 +217,9 @@ enum To {
     Byte,
     Hash,
     Name64,
-    /// A word whose meaning is not known: written as what `word` shows it as.
-    Word,
-    /// A hash that stays as it is.
-    Kept,
-    /// The time of a key: f32, or u16 where 65535 is 1.
-    Time,
+    /// The time of a key as u16, where 65535 is 1.
     Time16,
     Half,
-}
-
-/// The keys of a curve: where the first one is, and how many.
-#[derive(Clone, Copy)]
-struct Keys {
-    at: usize,
-    n: usize,
-}
-
-/// A second copy of something, worked out from the first one.
-enum Copied {
-    /// A curve at the first `samples` of 16 times, from `to` on.
-    Curve { keys: Keys, to: usize, samples: usize },
-    /// The same for a curve of a shader, which has one or two channels of each pixel.
-    Points { times: usize, values: usize, n: usize, wide: bool, to: usize },
-    /// The constants of a shader.
-    Constants { at: usize, to: usize },
 }
 
 struct R<'a> {
@@ -265,13 +230,6 @@ struct R<'a> {
     /// Texts and name nodes, which more than one object can point to.
     shared: HashSet<usize>,
     names: &'a Dict<'a>,
-    /// Where each value is that can be changed. With it the JSON has the value's place in this list instead of the value, also
-    /// for a 0 that is left out without it.
-    spots: Option<RefCell<Vec<(usize, To)>>>,
-    /// Every curve that has keys, those of the last behaviours by their place in `BAKED`, and what is there twice.
-    curves: Vec<Keys>,
-    slots: Vec<(usize, Keys)>,
-    copies: Vec<Copied>,
 }
 
 /// The parts of one object that are shown under a name, or always hold the same value.
@@ -279,18 +237,11 @@ struct Known {
     at: usize,
     len: usize,
     ranges: Vec<(usize, usize)>,
-    /// The other words can be changed.
-    free: bool,
 }
 
 impl Known {
     fn new(at: usize, len: usize, ranges: &[(usize, usize)]) -> Known {
-        Known { at, len, ranges: ranges.to_vec(), free: true }
-    }
-    /// The other words stay as they are: they belong to the curves' own bookkeeping.
-    fn kept(mut self) -> Known {
-        self.free = false;
-        self
+        Known { at, len, ranges: ranges.to_vec() }
     }
     /// A word that is `v` in all of the game's files is only shown when it is something else.
     fn same(mut self, r: &R, o: usize, v: u32) -> Result<Known> {
@@ -319,24 +270,18 @@ fn word(v: u32) -> Value {
 
 impl<'a> R<'a> {
     fn new(d: &'a [u8], virt: usize, names: &'a Dict<'a>) -> R<'a> {
-        R { d, virt, own: vec![false; d.len()], shared: HashSet::new(), names, spots: None, curves: Vec::new(), slots: Vec::new(), copies: Vec::new() }
+        R { d, virt, own: vec![false; d.len()], shared: HashSet::new(), names }
     }
 
     /// The value at `o`, for the JSON.
     fn value(&self, o: usize, to: To) -> Result<Value> {
-        if let Some(spots) = &self.spots {
-            let mut spots = spots.borrow_mut();
-            spots.push((o, to));
-            return Ok(format!("\0{}", spots.len() - 1).into());
-        }
         Ok(match to {
-            To::Float | To::Time => number(u32_at(self.d, o)?),
+            To::Float => number(u32_at(self.d, o)?),
             To::Int => (u32_at(self.d, o)? as i32).into(),
             To::Short => u16_at(self.d, o)?.into(),
             To::Byte => (*self.d.get(o).context("shorter than its fields")?).into(),
-            To::Hash | To::Kept => self.hash(u32_at(self.d, o)?),
+            To::Hash => self.hash(u32_at(self.d, o)?),
             To::Name64 => self.names.text64(self.u64(o)?).into(),
-            To::Word => word(u32_at(self.d, o)?),
             // six places are more than the 16 bits of a time hold
             To::Time16 => json!((u16_at(self.d, o)? as f64 / 65535.0 * 1e6).round() / 1e6),
             To::Half => number(half(u16_at(self.d, o)?).to_bits()),
@@ -350,7 +295,7 @@ impl<'a> R<'a> {
 
     /// Whether the JSON has the `len` bytes at `o`: it leaves out what is 0.
     fn shown(&self, o: usize, len: usize) -> Result<bool> {
-        Ok(self.spots.is_some() || self.d.get(o..o + len).context("shorter than its fields")?.iter().any(|&b| b != 0))
+        Ok(self.d.get(o..o + len).context("shorter than its fields")?.iter().any(|&b| b != 0))
     }
 
     fn u64(&self, o: usize) -> Result<u64> {
@@ -420,48 +365,43 @@ impl<'a> R<'a> {
             let b: [u8; 4] = std::array::from_fn(|i| if k.ranges.iter().any(|&(a, n)| (a..a + n).contains(&(o + i))) { 0 } else { self.d[k.at + o + i] });
             let v = u32::from_le_bytes(b);
             if v != 0 {
-                let free = k.free && v == u32_at(self.d, k.at + o)?;
-                m.insert(format!("+{o:X}"), if free { self.value(k.at + o, To::Word)? } else { word(v) });
+                m.insert(format!("+{o:X}"), word(v));
             }
         }
         Ok(())
     }
 
     /// [time, x, y, z, w] of each key. The second word is 1 / (time since the key before) and is not shown.
-    fn keys(&mut self, o: usize) -> Result<(Value, Keys)> {
+    fn keys(&mut self, o: usize) -> Result<Vec<Value>> {
         let at = self.array(o, 0x20, "keys")?;
-        let keys = Keys { at: at.first().copied().unwrap_or(0), n: at.len() };
-        if keys.n > 0 {
-            self.curves.push(keys);
-        }
         let each = |k: usize| {
-            let mut key = vec![self.value(k, To::Time)?];
+            let mut key = vec![self.value(k, To::Float)?];
             key.extend(self.values(k + 0x10, 4, 4, To::Float)?);
             Ok(Value::from(key))
         };
-        Ok((at.into_iter().map(each).collect::<Result<_>>()?, keys))
+        at.into_iter().map(each).collect()
     }
 
     /// A curve over the time of its owner. None if it has no keys.
-    fn curve(&mut self, o: usize) -> Result<Option<(Value, Keys)>> {
-        let (list, keys) = self.keys(o + 8)?;
+    fn curve(&mut self, o: usize) -> Result<Option<Value>> {
+        let keys = self.keys(o + 8)?;
         let (id, flags) = (u32_at(self.d, o + 0x28)?, u32_at(self.d, o + 0x30)?);
         let mut v = Obj::new();
         v.insert("id".into(), format!("0x{id:08X}").into());
         if flags != 0 {
             v.insert("flags".into(), flags.into());
         }
-        self.rest(&mut v, &Known::new(o, 0x40, &[(8, 0x10), (0x28, 4), (0x30, 4)]).kept())?;
-        Ok((keys.n > 0).then(|| {
-            v.insert("keys".into(), list);
-            (v.into(), keys)
+        self.rest(&mut v, &Known::new(o, 0x40, &[(8, 0x10), (0x28, 4), (0x30, 4)]))?;
+        Ok((!keys.is_empty()).then(|| {
+            v.insert("keys".into(), keys.into());
+            v.into()
         }))
     }
 
     fn curves(&mut self, m: &mut Obj, at: usize, n: usize) -> Result<()> {
         let mut all = Vec::new();
         for i in 0..n {
-            all.extend(self.curve(at + 0x40 * i)?.map(|c| c.0));
+            all.extend(self.curve(at + 0x40 * i)?);
         }
         if !all.is_empty() {
             m.insert("curves".into(), all.into());
@@ -470,10 +410,8 @@ impl<'a> R<'a> {
     }
 
     /// How curves change with a number that the game's code gives, like the speed of a car.
-    /// Gives those that a particle's texture has: their place in `BAKED`, the number's place in the names, and the keys.
-    fn evolutions(&mut self, m: &mut Obj, o: usize) -> Result<Vec<(usize, usize, Keys)>> {
-        let mut baked = Vec::new();
-        let Some(at) = self.ptr(o)? else { return Ok(baked) };
+    fn evolutions(&mut self, m: &mut Obj, o: usize) -> Result<()> {
+        let Some(at) = self.ptr(o)? else { return Ok(()) };
         self.take(at, 0x38, "evolutions")?;
         let mut names = Vec::new();
         for e in self.array(at, 0x18, "evolution names")? {
@@ -487,10 +425,8 @@ impl<'a> R<'a> {
                 let mut v = Obj::new();
                 v.insert("id".into(), format!("0x{id:08X}").into());
                 v.insert("evolution".into(), names.get(by).with_context(|| format!("evolution {by} of {}", names.len()))?.as_str().into());
-                let (list, keys) = self.keys(c)?;
-                v.insert("keys".into(), list);
-                baked.extend(BAKED.iter().position(|b| b.2 == id).map(|slot| (slot, by, keys)));
-                self.rest(&mut v, &Known::new(c, 0x30, &[(0, 0x10), (0x20, 4)]).kept())?;
+                v.insert("keys".into(), self.keys(c)?.into());
+                self.rest(&mut v, &Known::new(c, 0x30, &[(0, 0x10), (0x20, 4)]))?;
                 let row = u32_at(self.d, p + 0x14)?;
                 if row != 0 {
                     v.insert("+14 of its row".into(), word(row));
@@ -500,8 +436,7 @@ impl<'a> R<'a> {
         }
         self.map(at + 0x20)?;
         m.insert("evolutions".into(), json!({ "names": names, "curves": changed }));
-        baked.sort_by_key(|b| (b.0, b.1));
-        Ok(baked)
+        Ok(())
     }
 
     /// The keys of a hash map and where they are: pointer to its buckets, u32 how many; a node is u32 hash, value, pointer to the next one.
@@ -521,9 +456,9 @@ impl<'a> R<'a> {
         Ok(keys)
     }
 
-    /// A texture that curves are baked into: its pixels and how many bytes they are.
-    fn texture(&mut self, o: usize) -> Result<Option<(usize, usize)>> {
-        let Some(at) = self.ptr(o)? else { return Ok(None) };
+    /// A texture that curves are baked into. The curves themselves are in the file too, so it is not shown.
+    fn texture(&mut self, o: usize) -> Result<()> {
+        let Some(at) = self.ptr(o)? else { return Ok(()) };
         self.take(at, 0x50, "a texture")?;
         let (data, view, node) = (self.some(at + 0x18, "pixels")?, self.some(at + 0x28, "view")?, self.some(at + 0x30, "name")?);
         let len = u32_at(self.d, at + 8)? as usize * 8;
@@ -534,13 +469,6 @@ impl<'a> R<'a> {
             let len = self.d[node..].iter().skip(8).position(|&b| b == 0).context("a texture name without an end")?;
             self.take(node, 8 + len + 1, "a texture name")?;
         }
-        Ok(Some((data, len)))
-    }
-
-    /// Adds a copy that has its last byte before `end` in a texture.
-    fn copied(&mut self, (pixels, len): (usize, usize), end: usize, make: impl FnOnce(usize) -> Copied) -> Result<()> {
-        ensure!(end <= len, "a texture of 0x{len:X} bytes at 0x{pixels:X}, too small for its curves");
-        self.copies.push(make(pixels));
         Ok(())
     }
 
@@ -554,9 +482,7 @@ impl<'a> R<'a> {
             let some = |step: usize, n: usize, to: To| Ok::<_, anyhow::Error>((step * n, if self.shown(x, step * n)? { Some(self.values(x, step, n, to)?.into()) } else { None }));
             let (len, v): (usize, Option<Value>) = match t {
                 Curve => {
-                    let (v, keys) = self.curve(x)?.unzip();
-                    self.slots.extend(BAKED.iter().position(|b| (b.0, b.1) == (bit, o)).zip(keys));
-                    (0x40, v)
+                    (0x40, self.curve(x)?)
                 }
                 Float => one(4, To::Float)?,
                 Int => one(4, To::Int)?,
@@ -635,18 +561,12 @@ impl<'a> R<'a> {
         m.insert("particle".into(), self.name(at + 0x48)?.into());
         m.insert("start".into(), self.value(at + 0x10, To::Float)?);
         m.insert("end".into(), self.value(at + 0x14, To::Float)?);
-        let evolved = self.evolutions(&mut m, at + 0x30)?;
+        self.evolutions(&mut m, at + 0x30)?;
         if let Some(x) = self.ptr(at + 0x60)? {
             self.take(x, 0x90, "evolution data")?;
-            if let Some(texture) = self.texture(x + 0x80)? {
-                // eight rows that say which row a curve has, then the rows
-                for (i, (_, _, keys)) in evolved.into_iter().enumerate() {
-                    let row = (8 + i) * ROW;
-                    self.copied(texture, row + ROW, |p| Copied::Curve { keys, to: p + row, samples: 16 })?;
-                }
-            }
+            self.texture(x + 0x80)?;
             let mut v = Obj::new();
-            self.rest(&mut v, &Known::new(x, 0x90, &[(0x80, 8)]).kept())?;
+            self.rest(&mut v, &Known::new(x, 0x90, &[(0x80, 8)]))?;
             if !v.is_empty() {
                 m.insert("evolution_data".into(), v.into());
             }
@@ -694,30 +614,17 @@ impl<'a> R<'a> {
         let bits: Vec<usize> = (0..64).filter(|b| mask >> b & 1 == 1).collect();
         let list = self.pointers(at + 0x188, "behaviours")?;
         ensure!(list.len() == bits.len() && bits.iter().all(|&b| b < BEHAVIOURS.len()), "{} behaviours for the bits 0x{mask:X}", list.len());
-        self.slots.clear();
         let behaviours: Result<Value> = list.into_iter().zip(bits).map(|(p, b)| self.behaviour(p, b).with_context(|| BEHAVIOURS[b].0)).collect();
         m.insert("behaviours".into(), behaviours?);
-        if let Some(texture) = self.texture(at + 0x1B8)? {
-            // two rows with a pixel for each curve, then a row for each curve that has more than one key
-            let mut slots = std::mem::take(&mut self.slots);
-            slots.sort_by_key(|s| s.0);
-            let mut row = 2 * ROW;
-            for (slot, keys) in slots {
-                let (to, samples) = if keys.n == 1 { (slot / 16 * ROW + slot % 16 * 8, 1) } else { (row, 16) };
-                if keys.n > 1 {
-                    row += ROW;
-                }
-                self.copied(texture, to + samples * 8, |p| Copied::Curve { keys, to: p + to, samples })?;
-            }
-        }
+        self.texture(at + 0x1B8)?;
         let draws = self.d[at + 0x411];
         m.insert("draws".into(), ["sprite", "model", "trail"].get(draws as usize).with_context(|| format!("drawn as {draws}"))?.to_string().into());
         let mut links = Vec::new();
         for l in self.array(at + 0x1C0, 0x58, "links")? {
             let name = self.d[l..l + 0x40].split(|&b| b == 0).next().unwrap_or_default();
             let mut v = json!({ "name": std::str::from_utf8(name).context("the name of a link")? });
-            v["ids"] = self.array(l + 0x40, 4, "links")?.into_iter().map(|p| self.value(p, To::Kept)).collect::<Result<_>>()?;
-            v["+50"] = self.value(l + 0x50, To::Kept)?;
+            v["ids"] = self.array(l + 0x40, 4, "links")?.into_iter().map(|p| self.value(p, To::Hash)).collect::<Result<_>>()?;
+            v["+50"] = self.value(l + 0x50, To::Hash)?;
             links.push(v);
         }
         if !links.is_empty() {
@@ -742,8 +649,8 @@ impl<'a> R<'a> {
         let mut m = Obj::new();
         m.insert("constants".into(), self.values(at, 4, 26, To::Float)?.into());
         let mut k = Known::new(at, 0x1D0, &[(0, 0x68), (0x110, 0x70), (0x190, 0x10), (0x1A8, 0x10), (0x1C8, 4)]).same(self, 0x188, 1)?;
-        let texture = self.texture(at + 0x1A8)?;
-        for (o, wide, tag, row, channel) in POINTS {
+        self.texture(at + 0x1A8)?;
+        for (o, wide, tag) in POINTS {
             let n = u32_at(self.d, at + o + 0x10)? as usize;
             k.ranges.push((o, 0x14));
             k = k.same(self, o + 0x14, tag)?;
@@ -760,9 +667,6 @@ impl<'a> R<'a> {
                 key.extend(if wide { self.values(values + 8 * i, 4, 2, To::Float)? } else { vec![self.value(values + 2 * i, To::Half)?] });
                 keys.push(key);
             }
-            if let Some(texture) = texture.filter(|_| n > 0) {
-                self.copied(texture, (row + 1) * ROW, |p| Copied::Points { times, values, n, wide, to: p + row * ROW + channel * 2 })?;
-            }
             m.insert(format!("curve_{o:X}"), json!(keys));
         }
         // by slot; most are empty
@@ -777,14 +681,13 @@ impl<'a> R<'a> {
             m.insert("textures".into(), textures.into());
         }
         let options = self.array(at + 0x190, 8, "options")?;
-        m.insert("options".into(), options.into_iter().map(|o| self.values(o, 4, 2, To::Kept).map(Value::from)).collect::<Result<_>>()?);
-        m.insert("variant".into(), self.value(at + 0x1C8, To::Kept)?);
+        m.insert("options".into(), options.into_iter().map(|o| self.values(o, 4, 2, To::Hash).map(Value::from)).collect::<Result<_>>()?);
+        m.insert("variant".into(), self.value(at + 0x1C8, To::Hash)?);
         if let Some(buffer) = self.ptr(at + 0x1B0)? {
             // the constants again, for the graphics card
             self.take(buffer, 0x40, "a buffer")?;
             let data = self.some(buffer + 0x18, "buffer")?;
             self.take(data, 0x70, "a buffer")?;
-            self.copies.push(Copied::Constants { at, to: data });
         }
         self.rest(&mut m, &k)?;
         Ok(m.into())
@@ -820,13 +723,13 @@ impl<'a> R<'a> {
         self.take(table, 0x20, "the curve table")?;
         self.array(table + 8, 0x10, "rows of the curve table")?;
         for (o, key) in [(0x40, "+40"), (0x58, "+58")] {
-            let hashes: Result<Value> = self.map(o)?.into_iter().map(|h| self.value(h.1, To::Kept)).collect();
+            let hashes: Result<Value> = self.map(o)?.into_iter().map(|h| self.value(h.1, To::Hash)).collect();
             m.insert(key.into(), hashes?);
         }
         m.insert("effects".into(), self.dictionary(0x28, "effects", Self::effect)?);
         m.insert("emitters".into(), self.dictionary(0x30, "emitters", Self::emitter)?);
         m.insert("particles".into(), self.dictionary(0x38, "particles", Self::particle)?);
-        self.rest(&mut m, &Known::new(0, 0x70, &[(8, 0x10), (0x20, 0x34), (0x58, 0x14)]).kept())?;
+        self.rest(&mut m, &Known::new(0, 0x70, &[(8, 0x10), (0x20, 0x34), (0x58, 0x14)]))?;
         Ok(m.into())
     }
 }
@@ -857,242 +760,6 @@ pub fn to_json(d: &[u8], virt: usize, dict: &Dict) -> Result<String> {
     ensure!(left.is_none(), "a byte at 0x{:X} belongs to nothing", left.unwrap_or(0));
     crate::movenet::print(&v, 0, &mut out);
     out.push('\n');
-    Ok(out)
-}
-
-/// The half that the baked textures have for `x`: its last bits are cut off, not rounded.
-fn cut(x: f32) -> u16 {
-    let u = x.to_bits();
-    let sign = (u >> 16 & 0x8000) as u16;
-    match (u >> 23 & 255) as i32 - 112 {
-        ..0 => sign,
-        e @ 0..31 => sign | (e as u16) << 10 | (u >> 13 & 0x3FF) as u16,
-        _ => sign | 0x7BFF,
-    }
-}
-
-/// The time of a column of a baked texture. A division by 15 gives other last bits.
-fn column(i: usize) -> f32 {
-    i as f32 * (1.0 / 15.0)
-}
-
-impl Copied {
-    /// Whether it is made from the byte at `o`.
-    fn has(&self, o: usize) -> bool {
-        match *self {
-            Copied::Curve { keys, .. } => (keys.at..keys.at + 0x20 * keys.n).contains(&o),
-            Copied::Points { times, values, n, wide, .. } => (times..times + 2 * n).contains(&o) || (values..values + n * if wide { 8 } else { 2 }).contains(&o),
-            Copied::Constants { at, .. } => (at..at + 0x68).contains(&o),
-        }
-    }
-
-    /// Writes it the way the files have it.
-    fn write(&self, d: &mut [u8]) -> Result<()> {
-        let f = |d: &[u8], o: usize| u32_at(d, o).map(f32::from_bits);
-        match *self {
-            Copied::Curve { keys: Keys { at, n }, to, samples } => {
-                for i in 0..samples {
-                    let t = column(i);
-                    let mut next = 0;
-                    while next < n && t >= f(d, at + 0x20 * next)? {
-                        next += 1;
-                    }
-                    for c in 0..4 {
-                        let v = |d: &[u8], j: usize| f(d, at + 0x20 * j + 0x10 + 4 * c);
-                        let x = match next {
-                            _ if n == 0 => 0.0,
-                            0 => v(d, 0)?,
-                            _ if next == n => v(d, n - 1)?,
-                            j => v(d, j - 1)? + (v(d, j)? - v(d, j - 1)?) * ((t - f(d, at + 0x20 * (j - 1))?) * f(d, at + 0x20 * j + 4)?),
-                        };
-                        put(d, to + 8 * i + 2 * c, &cut(x).to_le_bytes())?;
-                    }
-                }
-            }
-            Copied::Points { times, values, n, wide, to } => {
-                let time = |d: &[u8], j: usize| Ok::<_, anyhow::Error>(u16_at(d, times + 2 * j)? as f32 / 65535.0);
-                for i in 0..16 {
-                    let t = column(i);
-                    let mut next = 0;
-                    while next < n && t > time(d, next)? {
-                        next += 1;
-                    }
-                    for c in 0..1 + wide as usize {
-                        let v = |d: &[u8], j: usize| if wide { f(d, values + 8 * j + 4 * c) } else { Ok(half(u16_at(d, values + 2 * j)?)) };
-                        let x = match next {
-                            0 => v(d, 0)?,
-                            _ if next == n => v(d, n - 1)?,
-                            j => v(d, j - 1)? + (v(d, j)? - v(d, j - 1)?) * ((t - time(d, j - 1)?) / (time(d, j)? - time(d, j - 1)?)),
-                        };
-                        put(d, to + 8 * i + 2 * c, &cut(x).to_le_bytes())?;
-                    }
-                }
-            }
-            Copied::Constants { at, to } => {
-                let all = d.get(at..at + 0x68).context("constants past the end")?.to_vec();
-                put(d, to, &all)?;
-            }
-        }
-        Ok(())
-    }
-}
-
-fn put(d: &mut [u8], o: usize, b: &[u8]) -> Result<()> {
-    d.get_mut(o..o + b.len()).context("a value past the end")?.copy_from_slice(b);
-    Ok(())
-}
-
-/// A value of the JSON that is not the entry's: where it goes and its bytes.
-#[derive(Clone, PartialEq, Debug)]
-pub struct Edit {
-    at: usize,
-    bytes: Vec<u8>,
-}
-
-/// The bytes of `v` at a place that holds `to`. `old` is what the JSON of the entry has there, None for a 0 that it leaves out.
-fn bytes(to: To, old: Option<&Value>, v: &Value) -> Result<Vec<u8>> {
-    let whole = |from: i64, end: i64| {
-        let x = v.as_i64().or_else(|| v.as_f64().filter(|x| x.fract() == 0.0).map(|x| x as i64)).with_context(|| format!("{v} is not a whole number"))?;
-        ensure!((from..=end).contains(&x), "{v} is not from {from} to {end}");
-        Ok(x)
-    };
-    let real = || v.as_f64().map(|x| x as f32).filter(|x| x.is_finite()).with_context(|| format!("{v} is not a number that fits"));
-    let part = || real().and_then(|x| if (0.0..=1.0).contains(&x) { Ok(x) } else { bail!("the time {v} is not from 0 to 1") });
-    let hex = |digits: usize| v.as_str().and_then(|s| s.strip_prefix("0x")).map(|s| u64::from_str_radix(s, 16).ok().filter(|_| s.len() <= digits).with_context(|| format!("{v} is not a number of {digits} hex digits")));
-    let text = || v.as_str().filter(|s| !s.is_empty()).with_context(|| format!("{v} is not a name or a hash"));
-    Ok(match to {
-        To::Float => real()?.to_le_bytes().to_vec(),
-        To::Time => part()?.to_le_bytes().to_vec(),
-        To::Time16 => ((part()? as f64 * 65535.0).round() as u16).to_le_bytes().to_vec(),
-        To::Half => {
-            let x = real()?;
-            ensure!(x.abs() <= 65504.0, "{v} is not from -65504 to 65504");
-            half::f16::from_f32(x).to_le_bytes().to_vec()
-        }
-        To::Int => (whole(i32::MIN as i64, i32::MAX as i64)? as i32).to_le_bytes().to_vec(),
-        To::Short => (whole(0, 0xFFFF)? as u16).to_le_bytes().to_vec(),
-        To::Byte => vec![whole(0, 255)? as u8],
-        To::Hash | To::Kept => match hex(8) {
-            Some(h) => h? as u32,
-            None => joaat(text()?),
-        }.to_le_bytes().to_vec(),
-        To::Name64 => match hex(16) {
-            Some(h) => h?,
-            None => name64(text()?),
-        }.to_le_bytes().to_vec(),
-        To::Word => match (hex(8), old) {
-            (Some(h), _) => h? as u32,
-            (_, Some(Value::Number(n))) if n.is_u64() => whole(0, 0xFFFF)? as u32,
-            (_, Some(Value::Number(_))) => real()?.to_bits(),
-            _ => bail!("{v} is not a number of 8 hex digits, like 0x3F800000"),
-        }.to_le_bytes().to_vec(),
-    })
-}
-
-/// Goes through the JSON of an entry (`old`), the same with places for values (`spot`) and an edited one (`new`).
-struct Walk<'a> {
-    d: &'a [u8],
-    spots: Vec<(usize, To)>,
-    out: Vec<Edit>,
-}
-
-impl Walk<'_> {
-    fn spot(&self, v: &Value) -> Option<(usize, To)> {
-        self.spots.get(v.as_str()?.strip_prefix('\0')?.parse::<usize>().ok()?).copied()
-    }
-
-    fn go(&mut self, path: &str, old: Option<&Value>, spot: &Value, new: &Value) -> Result<()> {
-        if let Some((at, to)) = self.spot(spot) {
-            if old.is_some_and(|old| same(old, new)) {
-                return Ok(());
-            }
-            let bytes = bytes(to, old, new).with_context(|| path.to_string())?;
-            if self.d.get(at..at + bytes.len()) != Some(&bytes[..]) {
-                ensure!(to != To::Kept, "{path} cannot be changed");
-                self.out.push(Edit { at, bytes });
-            }
-            return Ok(());
-        }
-        match (spot, new) {
-            (Value::Object(s), Value::Object(n)) => {
-                if let Some(k) = n.keys().find(|k| !s.contains_key(*k)) {
-                    bail!("{path}/{k}: the entry has no such value, and nothing can be added");
-                }
-                for (k, s) in s {
-                    let old = old.and_then(|o| o.get(k));
-                    match n.get(k) {
-                        Some(n) => self.go(&format!("{path}/{k}"), old, s, n)?,
-                        None => ensure!(old.is_none(), "{path}/{k} is missing, and nothing can be taken out"),
-                    }
-                }
-            }
-            (Value::Array(s), Value::Array(n)) => {
-                ensure!(s.len() == n.len(), "{path} has {} items and the entry's has {}: nothing can be added or taken out", n.len(), s.len());
-                for (i, (s, new)) in s.iter().zip(n).enumerate() {
-                    let name = s["name"].as_str().or(s["type"].as_str()).map_or(i.to_string(), str::to_string);
-                    self.go(&format!("{path}/{name}"), old.and_then(|o| o.get(i)), s, new)?;
-                }
-                if s.first().and_then(|k| self.spot(k.get(0)?)).is_some_and(|s| matches!(s.1, To::Time | To::Time16)) {
-                    let times: Vec<f64> = n.iter().filter_map(|k| k[0].as_f64()).collect();
-                    ensure!(times.is_sorted(), "{path}: a key has an earlier time than the one before it");
-                }
-            }
-            _ => ensure!(same(spot, new), "{path} cannot be changed"),
-        }
-        Ok(())
-    }
-}
-
-/// 250 and 250.0 are the same.
-fn same(a: &Value, b: &Value) -> bool {
-    a == b || a.is_number() && a.as_f64() == b.as_f64()
-}
-
-/// What `text`, the JSON of the file `d` edited, changes in it.
-pub fn edits(d: &[u8], virt: usize, text: &str) -> Result<Vec<Edit>> {
-    let new: Value = serde_json::from_str(text).context("it is not JSON")?;
-    let none = Dict::short(&|_| None);
-    let old = read(d, virt, &none)?.0;
-    let mut r = R::new(d, virt, &none);
-    r.spots = Some(RefCell::default());
-    let spot = r.file()?;
-    let mut w = Walk { d, spots: r.spots.map(RefCell::into_inner).unwrap_or_default(), out: Vec::new() };
-    w.go("", Some(&old), &spot, &new)?;
-    Ok(w.out)
-}
-
-/// The file `d` with `edits` in place, and all that is worked out from them.
-pub fn apply(d: &[u8], virt: usize, edits: &[Edit]) -> Result<Vec<u8>> {
-    let mut out = d.to_vec();
-    if edits.is_empty() {
-        return Ok(out);
-    }
-    let none = Dict::short(&|_| None);
-    let mut r = R::new(d, virt, &none);
-    r.file()?;
-    let mut changed = BTreeSet::new();
-    for e in edits {
-        put(&mut out, e.at, &e.bytes)?;
-        changed.insert(e.at);
-    }
-    let order = "two changes of one curve give a key an earlier time than the one before it";
-    for &Keys { at, n } in &r.curves {
-        for j in 1..n {
-            let o = at + 0x20 * j;
-            if changed.contains(&o) || changed.contains(&(o - 0x20)) {
-                let since = f32::from_bits(u32_at(&out, o)?) - f32::from_bits(u32_at(&out, o - 0x20)?);
-                ensure!(since >= 0.0, "{order}");
-                put(&mut out, o + 4, &if since > 0.0 { 1.0 / since } else { 0.0 }.to_le_bytes())?;
-            }
-        }
-    }
-    for c in r.copies.iter().filter(|c| changed.iter().any(|&o| c.has(o))) {
-        if let &Copied::Points { times, n, .. } = c {
-            let times = (0..n).map(|i| u16_at(&out, times + 2 * i)).collect::<Result<Vec<_>>>()?;
-            ensure!(times.is_sorted(), "{order}");
-        }
-        c.write(&mut out)?;
-    }
     Ok(out)
 }
 
@@ -1348,103 +1015,6 @@ mod tests {
         }
     }
 
-    /// The entry's own JSON with one value changed, and the edits of it.
-    fn change(path: &str, to: Value) -> Result<Vec<u8>> {
-        let (d, virt) = made_up();
-        let mut v = read(&d, virt, NONE).unwrap().0;
-        *v.pointer_mut(path).unwrap() = to;
-        apply(&d, virt, &edits(&d, virt, &v.to_string())?)
-    }
-
-    /// Where `new` is not the made-up file.
-    fn places(new: &[u8]) -> Vec<usize> {
-        let old = made_up().0;
-        assert_eq!(old.len(), new.len());
-        (0..old.len()).filter(|&i| old[i] != new[i]).collect()
-    }
-
-    #[test]
-    fn a_number_goes_back_into_its_place() {
-        let (d, virt) = made_up();
-        let v = read(&d, virt, NONE).unwrap().0;
-        assert_eq!(edits(&d, virt, &v.to_string()).unwrap(), []);
-        assert_eq!(apply(&d, virt, &[]).unwrap(), d);
-        for (path, to) in [
-            ("/effects/0/loops", json!(3)),
-            ("/effects/0/+78", json!(-2.5)),
-            ("/effects/0/events/0/start", json!(0.75)),
-            ("/effects/0/curves/0/keys/0/2", json!(7.0)),
-            ("/particles/0/behaviours/0/frameBased", json!(4)),
-            ("/particles/0/models/0/chance", json!(0.5)),
-            ("/particles/0/shader/textures/0/texture", json!("0x00000000000000AB")),
-            ("/particles/0/shader/curve_68/1/1", json!(0.5)),
-        ] {
-            let new = change(path, to.clone()).unwrap();
-            assert!(!places(&new).is_empty(), "{path}");
-            assert_eq!(read(&new, virt, NONE).unwrap().0.pointer(path), Some(&to), "{path}");
-        }
-        // a name does for a hash
-        let new = change("/particles/0/shader/textures/0/texture", json!("vfx_smoke")).unwrap();
-        assert_eq!(read(&new, virt, NONE).unwrap().0["particles"][0]["shader"]["textures"][0]["texture"], format!("0x{:016X}", name64("vfx_smoke")));
-        // a value that the JSON leaves out because it is 0
-        let mut v = v;
-        v["particles"][0]["behaviours"][1]["0x201910D2"]["keys"][0][3] = json!(1.25);
-        v["emitters"][0]["curves"][0]["keys"][0][4] = json!(9);
-        assert_eq!(edits(&d, virt, &v.to_string()).unwrap().len(), 2);
-    }
-
-    #[test]
-    fn a_changed_curve_is_baked_again() {
-        let (d, virt) = made_up();
-        let halves = |new: &[u8], at: usize| (0..64).map(|i| half(u16_at(new, at + 2 * i).unwrap())).collect::<Vec<_>>();
-        // the curve with one key is a pixel, the one with three has a row of its own
-        let mut r = R::new(&d, virt, NONE);
-        r.file().unwrap();
-        let curves: Vec<_> = r.copies.iter().filter_map(|c| if let Copied::Curve { keys, to, samples } = c { Some((keys.n, *to, *samples)) } else { None }).collect();
-        let [(1, pixel, 1), (3, row, 16)] = curves[..] else { panic!("{curves:?}") };
-        let size = "/particles/0/behaviours/1/0x201910D2/keys/0/1";
-        assert_eq!(halves(&change(size, json!(0.25)).unwrap(), pixel)[..4], [0.25, 0.5, 0.0, 0.0]);
-
-        let label = read(&d, virt, NONE).unwrap().0["particles"][0]["behaviours"][1].as_object().unwrap().iter().find(|b| b.1["id"] == "0x00000032").unwrap().0.clone();
-        let new = change(&format!("/particles/0/behaviours/1/{label}/keys/1/0"), json!(0.25)).unwrap();
-        let got = halves(&new, row);
-        assert_eq!((got[0], got[4 * 15], got[1]), (1.0, 3.0, 0.0));
-        assert!((got[4] - (1.0 + 2.0 * 4.0 / 15.0)).abs() < 0.002, "{}", got[4]);
-        // 1 / the time since the key before goes along, for the key and the one after it
-        let keys = r.curves.iter().find(|k| k.n == 3).unwrap().at;
-        let per = |j: usize| f32::from_bits(u32_at(&new, keys + 0x20 * j + 4).unwrap());
-        assert_eq!((per(0), per(1), per(2)), (0.0, 4.0, 1.0 / 0.75));
-
-        let to = r.copies.iter().find_map(|c| if let Copied::Points { to, .. } = c { Some(*to) } else { None }).unwrap();
-        let got = halves(&change("/particles/0/shader/curve_68/1/1", json!(3)).unwrap(), to);
-        assert_eq!((got[0], got[4 * 15], got[1]), (1.0, 3.0, 0.0));
-        let to = r.copies.iter().find_map(|c| if let Copied::Constants { to, .. } = c { Some(*to) } else { None }).unwrap();
-        let new = change("/particles/0/shader/constants/1", json!(6)).unwrap();
-        assert_eq!(u32_at(&new, to + 4).unwrap(), 6f32.to_bits());
-    }
-
-    #[test]
-    fn what_cannot_go_back_says_so() {
-        for (path, to, says) in [
-            ("/name", json!("other"), "/name cannot be changed"),
-            ("/+40/0", json!("0x12345679"), "/+40/0 cannot be changed"),
-            ("/effects/0/loops", json!(1.5), "1.5 is not a whole number"),
-            ("/effects/0/+78", json!("much"), "\"much\" is not a number that fits"),
-            ("/effects/0/+78", json!(1e300), "not a number"),
-            ("/effects/0/curves", json!([]), "/effects/smoke/curves has 0 items and the entry's has 1: nothing can be added or taken out"),
-            ("/effects/0", json!({ "name": "smoke" }), "is missing, and nothing can be taken out"),
-            ("/effects/0/events/0", json!({ "emitter": "chimney", "particle": "puff", "start": 0.25, "end": 1.0, "more": 1 }), "/effects/smoke/events/0/more: the entry has no such value, and nothing can be added"),
-            ("/emitters/0/curves/0/keys/1/0", json!(1.5), "the time 1.5 is not from 0 to 1"),
-            ("/emitters/0/curves/0/keys/0/0", json!(0.75), "/emitters/chimney/curves/0/keys: a key has an earlier time than the one before it"),
-            ("/particles/0/shader/curve_68/1/1", json!(70000), "70000 is not from -65504 to 65504"),
-            ("/particles/0/shader/textures/0/texture", json!("0x00112233445566778"), "is not a number of 16 hex digits"),
-            ("/particles/0/behaviours/0/frameBased", json!(300), "300 is not from 0 to 255"),
-        ] {
-            let e = format!("{:#}", change(path, to).unwrap_err());
-            assert!(e.contains(says), "{path}: {e}");
-        }
-    }
-
     /// A name next to a hash has that hash: the game hashes the names of its classes' fields as they are written, capitals and all.
     #[test]
     fn the_names_have_their_hashes() {
@@ -1469,95 +1039,4 @@ mod tests {
         assert!(named > 60, "{named}");
     }
 
-    #[test]
-    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -- --ignored --nocapture"]
-    fn every_particle_file() {
-        let n = std::sync::Mutex::new([0usize; 11]);
-        let Some((dir, mut ctx)) = crate::tests::game() else { return };
-        ctx.names = vicerpf_core::names::Names::load(vicerpf_core::names::Names::default_path()).unwrap();
-        let list = crate::convert::dictionary(&ctx, &dir.join("game_scarlett_master.exe"));
-        crate::tests::every(&["pt"], |_, d, virt| {
-            let (v, left) = read(d, virt, NONE)?;
-            ensure!(left.is_none(), "a byte at 0x{:X} belongs to nothing", left.unwrap_or(0));
-            let text = to_json(d, virt, NONE)?;
-            ensure!(serde_json::from_str::<Value>(&text)? == v, "the text does not read back");
-            let len = |v: &Value| v.as_array().map_or(0, Vec::len);
-            let of = |k: &str, l: &str| v[k].as_array().map_or(0, |a| a.iter().map(|x| len(&x[l])).sum::<usize>());
-            let add = [len(&v["effects"]), of("effects", "events"), len(&v["emitters"]), len(&v["particles"]), of("particles", "behaviours"), text.len()];
-
-            // what is there twice is what `apply` makes of the first copy, but for the last bit of a few numbers
-            let mut r = R::new(d, virt, NONE);
-            r.file()?;
-            let (mut copies, mut off) = (0, 0);
-            for c in &r.copies {
-                let mut new = d.to_vec();
-                c.write(&mut new)?;
-                copies += 1;
-                if new != d {
-                    let bits: Vec<_> = (0..d.len() / 2).map(|i| (u16_at(d, 2 * i).unwrap(), u16_at(&new, 2 * i).unwrap())).filter(|(a, b)| a != b).collect();
-                    ensure!(matches!(c, Copied::Points { .. }) && bits.iter().all(|(a, b)| a.abs_diff(*b) == 1), "a copy is different: {bits:X?}");
-                    off += 1;
-                }
-            }
-            for k in &r.curves {
-                let mut before = None;
-                for j in 0..k.n {
-                    let (t, per) = (f32::from_bits(u32_at(d, k.at + 0x20 * j)?), f32::from_bits(u32_at(d, k.at + 0x20 * j + 4)?));
-                    let since = t - before.unwrap_or(t);
-                    ensure!((0.0..=1.0).contains(&t) && since >= 0.0, "the time {t} of key {j}");
-                    // worked out before the times were rounded to six places
-                    let fits = if since > 0.0 { (1.0 / per as f64 - since as f64).abs() < 1.2e-6 } else { per == 0.0 };
-                    ensure!(fits, "{per} at key {j}, {since} after the one before it");
-                    before = Some(t);
-                }
-            }
-
-            // nothing changed, with and without names
-            ensure!(edits(d, virt, &text)?.is_empty(), "its own JSON changes it");
-            let of_hash = |h: u32| list.get(&h).cloned();
-            let named = to_json(d, virt, &Dict::short(&of_hash))?;
-            ensure!(edits(d, virt, &named)?.is_empty(), "its own JSON with names changes it");
-
-            // every number changed, but for the times of the keys
-            r = R::new(d, virt, NONE);
-            r.spots = Some(RefCell::default());
-            let tree = r.file()?;
-            let spots = r.spots.take().unwrap().into_inner();
-            fn fill(v: &mut Value, each: &dyn Fn(usize) -> Value) {
-                match v {
-                    Value::String(s) => {
-                        if let Some(i) = s.strip_prefix('\0') {
-                            *v = each(i.parse().unwrap());
-                        }
-                    }
-                    Value::Array(a) => a.iter_mut().for_each(|v| fill(v, each)),
-                    Value::Object(o) => o.values_mut().for_each(|v| fill(v, each)),
-                    _ => {}
-                }
-            }
-            r = R::new(d, virt, NONE);
-            let mut want = tree;
-            fill(&mut want, &|i| {
-                let (o, to) = spots[i];
-                match to {
-                    To::Float => {
-                        let x = f32::from_bits(u32_at(d, o).unwrap()) + 1.0;
-                        number(if x == 0.0 { 2.0 } else { x }.to_bits())
-                    }
-                    To::Int | To::Short | To::Byte => 7.into(),
-                    To::Hash => "0x00000007".into(),
-                    _ => r.value(o, to).unwrap(),
-                }
-            });
-            let changes = edits(d, virt, &want.to_string())?;
-            let new = apply(d, virt, &changes)?;
-            ensure!(read(&new, virt, NONE)?.0 == want, "the changed file reads differently");
-            let add = [&add[..], &[copies, off, r.curves.len(), spots.len(), changes.len()]].concat();
-            n.lock().unwrap().iter_mut().zip(add).for_each(|(a, b)| *a += b);
-            Ok(())
-        });
-        let n = n.into_inner().unwrap();
-        println!("PASS effects, events, emitters, particles, behaviours, bytes of JSON, second copies, those a bit off, curves, places, changes: {n:?}");
-        assert!(n[6] > 0 && n[7] * 100 < n[6] && n[10] > 0);
-    }
 }

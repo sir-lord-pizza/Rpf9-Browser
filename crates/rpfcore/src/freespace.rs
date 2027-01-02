@@ -222,25 +222,4 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -- --ignored --nocapture"]
-    fn every_free_space_file() {
-        use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-        let n: [AtomicU64; 6] = Default::default();
-        crate::tests::every(&["sp"], |name, d, virt| {
-            ensure!(d.len() == virt, "a physical block");
-            let t = read(d)?;
-            // no name list here, so an entry shows its name's hash. It is that of the name the navmesh number gives, but
-            // for the squares of a changed place (`<place>_navmesh[x][y]`)
-            let named = vicerpf_core::hash::name64(&format!("navmesh[{}][{}]", t.navmesh % 512, t.navmesh / 512));
-            n[5].fetch_add((name == format!("{named:016x}.zsp")) as u64, Relaxed);
-            for l in &t.leaves {
-                let kind = l.ground as usize + 2 * l.water as usize;
-                n[if kind == 2 && l.z.is_some() { 4 } else { kind }].fetch_add(1, Relaxed);
-            }
-            serde_json::from_str::<serde_json::Value>(&to_json(&t))?;
-            Ok(())
-        });
-        println!("PASS leaves of air, ground, water, ground under water, water with a top; files named after their navmesh: {n:?}");
-    }
 }

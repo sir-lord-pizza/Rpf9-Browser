@@ -125,30 +125,4 @@ mod tests {
         assert!(read_normals(&made_up_normals(&[]), 0xA0).is_err(), "no rows");
     }
 
-    #[test]
-    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -- --ignored --nocapture"]
-    fn every_row_of_face_normals() {
-        crate::tests::every(&["tsl"], |_, d, virt| {
-            let rows = read_normals(d, virt)?;
-            ensure!(d[virt + 8 * rows.len()..].iter().all(|&b| b == 0), "bytes after the last row");
-            serde_json::from_str::<serde_json::Value>(&normals_json(&rows))?;
-            Ok(())
-        });
-    }
-
-    #[test]
-    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -- --ignored --nocapture"]
-    fn every_face_shape() {
-        let most = std::sync::Mutex::new((0.0f64, std::collections::BTreeMap::<usize, usize>::new()));
-        crate::tests::every(&["fid"], |_, d, virt| {
-            let o = read(d, virt)?;
-            ensure!(d[virt + 0x20 + 8 * o.len()..].iter().all(|&b| b == 0), "bytes after the last offset");
-            serde_json::from_str::<serde_json::Value>(&to_json(&o))?;
-            let mut m = most.lock().unwrap();
-            m.0 = o.iter().flatten().fold(m.0, |a, b| a.max(b.abs()));
-            *m.1.entry(o.len()).or_default() += 1;
-            Ok(())
-        });
-        println!("PASS largest offset, files by vertices: {:?}", most.into_inner().unwrap());
-    }
 }

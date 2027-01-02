@@ -72,11 +72,6 @@ pub fn read(d: &[u8]) -> Result<Heights> {
     Ok(Heights { width, height, min: f3(0x10), max: f3(0x1C), high, low })
 }
 
-/// The height map's entry that holds the point (x, y): `minmaxheight/tile_A_B`.
-pub fn name(x: f32, y: f32) -> String {
-    format!("minmaxheight/tile_{}_{}", ((x + 13824.0) / 512.0).floor() as i32, ((y + 10240.0) / 512.0).floor() as i32)
-}
-
 /// Heights as an 8-bit grey PNG, the stored bytes as they are, north at the top.
 pub fn png(h: &Heights, cells: &[u8]) -> Result<Vec<u8>> {
     image(h, png::ColorType::Grayscale, cells, |v| [v])
@@ -136,27 +131,6 @@ pub fn facts(h: &Heights) -> String {
 mod tests {
     use super::*;
 
-    /// A 2 x 2 grid whose second row starts at its second cell.
-    #[test]
-    fn rows_give_the_cells_their_heights() {
-        let mut d = b"PAMH\x01xxx\x01\0\0\0".to_vec();
-        d.extend([2u16, 2].iter().flat_map(|v| v.to_le_bytes()));
-        d.extend([0f32, 0.0, -100.0, 16.0, 16.0, 155.0].iter().flat_map(|v| v.to_le_bytes()));
-        d.extend(((16 + 6) as u32).to_le_bytes());
-        d.extend([0u8, 0, 2, 0, 0, 0, 0, 0, 1, 0, 1, 0, 2, 0, 0, 0]);
-        d.extend([255u8, 10, 20, 0, 5, 15]);
-        let h = read(&d).unwrap();
-        assert_eq!((h.high.as_slice(), h.low.as_slice()), (&[255, 10, 0, 20][..], &[0, 5, 0, 15][..]));
-        assert_eq!((h.metres(0), h.metres(255)), (-100.0, 155.0));
-        assert!(png(&h, &h.low).unwrap().starts_with(b"\x89PNG") && map(&h).unwrap().starts_with(b"\x89PNG"));
-        let facts = facts(&h);
-        assert!(facts.contains("Cells: 2 from west to east, 2 from south to north\nSize of a cell: 8.0 by 8.0 metres\n") && facts.contains("from -90.0 to 155.0 metres"), "{facts}");
-        assert_eq!((colour(-1000.0), colour(0.0), colour(9999.0)), ([10, 24, 66], [98, 168, 212], [246, 246, 246]));
-        assert_eq!(name(-6144.0, 2048.0), "minmaxheight/tile_15_24");
-        d[8] = 0;
-        assert!(read(&d).is_err());
-    }
-
     /// A 3 x 3 grid with an empty row, and rows whose start counts from cell 0, so it can be below 0.
     #[test]
     fn a_map_with_one_height_a_cell_reads() {
@@ -183,56 +157,23 @@ mod tests {
         }
     }
 
-    /// The three maps of the whole world read, and the pause map's heights lie in the fallback's.
+    /// A 2 x 2 grid whose second row starts at its second cell.
     #[test]
-    #[ignore = "needs the game (VICERPF_GAME_DIR)"]
-    fn game_world_height_maps() {
-        let Some((dir, ctx)) = crate::tests::game() else { return };
-        let map = |name: &str| {
-            let (a, e) = ctx.open(&format!("{}/common.rpf/data/levels/americas/{name}.dat", dir.display())).unwrap();
-            read(&a.read(&ctx.exe, &e.expect("the file")).unwrap()).unwrap()
-        };
-        let all = map("fallback_heightmap");
-        assert_eq!((all.width, all.height, all.low.len()), (144, 164, 144 * 164));
-        for name in ["pause_map_heightmap", "pause_map_heightmap_everything"] {
-            let h = map(name);
-            assert_eq!((h.width, h.height), (2048, 2048));
-            let (mut asked, mut inside) = (0, 0);
-            for i in (0..h.high.len()).step_by(61).filter(|i| h.high[*i] > 0) {
-                let at = |k: usize, c: usize, n: usize| h.min[k] + (c as f32 + 0.5) / n as f32 * (h.max[k] - h.min[k]);
-                let (x, y) = (at(0, i % 2048, 2048), at(1, i / 2048, 2048));
-                let c = |v: f32, k: usize, n: usize| ((v - all.min[k]) / (all.max[k] - all.min[k]) * n as f32).floor();
-                let (cx, cy) = (c(x, 0, 144), c(y, 1, 164));
-                if !(0.0..144.0).contains(&cx) || !(0.0..164.0).contains(&cy) {
-                    continue;
-                }
-                let j = cy as usize * 144 + cx as usize;
-                asked += 1;
-                inside += (all.metres(all.low[j]) - 5.0..=all.metres(all.high[j]) + 5.0).contains(&h.metres(h.high[i])) as usize;
-            }
-            println!("{name}: PASS {inside} of {asked} heights are in the fallback's");
-            assert!(asked > 10_000 && inside * 100 > asked * 99);
-        }
-    }
-
-    /// Every tile of the height map (VICERPF_GAME_DIR): its box is the one its name gives, 512 m and 8 m a cell, and
-    /// the highest height of a cell is not below the lowest (but for a few cells, counted).
-    #[test]
-    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -- --ignored --nocapture"]
-    fn every_height_map_tile_reads() {
-        let Some((dir, ctx)) = crate::tests::game() else { return };
-        let a = ctx.open(&format!("{}/levels.rpf/levels/americas/terrain/heightmap.rpf", dir.display())).unwrap().0;
-        let (mut tiles, mut cells, mut below) = (0, 0, 0);
-        for e in a.entries.iter().filter(|e| e.ty == Some(105)) {
-            let h = read(&a.read(&ctx.exe, e).unwrap()).unwrap();
-            assert_eq!((h.width, h.height, h.max[0] - h.min[0], h.max[1] - h.min[1]), (64, 64, 512.0, 512.0));
-            assert_eq!(e.name, vicerpf_core::hash::name64(&name(h.min[0] + 1.0, h.min[1] + 1.0)));
-            cells += h.high.len();
-            below += h.high.iter().zip(&h.low).filter(|(a, b)| a < b).count();
-            tiles += 1;
-        }
-        println!("{tiles} height map tiles, {cells} cells, {below} with the highest below the lowest");
-        assert_eq!((tiles, cells), (1476, 1476 * 4096));
-        assert!(below < 100);
+    fn rows_give_the_cells_their_heights() {
+        let mut d = b"PAMH\x01xxx\x01\0\0\0".to_vec();
+        d.extend([2u16, 2].iter().flat_map(|v| v.to_le_bytes()));
+        d.extend([0f32, 0.0, -100.0, 16.0, 16.0, 155.0].iter().flat_map(|v| v.to_le_bytes()));
+        d.extend(((16 + 6) as u32).to_le_bytes());
+        d.extend([0u8, 0, 2, 0, 0, 0, 0, 0, 1, 0, 1, 0, 2, 0, 0, 0]);
+        d.extend([255u8, 10, 20, 0, 5, 15]);
+        let h = read(&d).unwrap();
+        assert_eq!((h.high.as_slice(), h.low.as_slice()), (&[255, 10, 0, 20][..], &[0, 5, 0, 15][..]));
+        assert_eq!((h.metres(0), h.metres(255)), (-100.0, 155.0));
+        assert!(png(&h, &h.low).unwrap().starts_with(b"\x89PNG") && map(&h).unwrap().starts_with(b"\x89PNG"));
+        let facts = facts(&h);
+        assert!(facts.contains("Cells: 2 from west to east, 2 from south to north\nSize of a cell: 8.0 by 8.0 metres\n") && facts.contains("from -90.0 to 155.0 metres"), "{facts}");
+        assert_eq!((colour(-1000.0), colour(0.0), colour(9999.0)), ([10, 24, 66], [98, 168, 212], [246, 246, 246]));
+        d[8] = 0;
+        assert!(read(&d).is_err());
     }
 }

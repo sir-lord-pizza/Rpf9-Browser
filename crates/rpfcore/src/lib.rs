@@ -1,5 +1,4 @@
 //! Reads the files of the game. The website and the desktop app both use this.
-#![allow(dead_code)]
 
 mod animdict;
 mod audiosettings;

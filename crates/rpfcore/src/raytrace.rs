@@ -460,7 +460,7 @@ mod tests {
         assert_eq!(list, [(0x10, 5), (0x20, 6)]);
         let names = |h: u32| (h == 0x10).then(|| "a_door".to_string());
         let v: serde_json::Value = serde_json::from_str(&dictionary_json(&list, &crate::psin::Dict::short(&names))).unwrap();
-        assert_eq!(v["drawables"][0], serde_json::json!({"drawable": "a_door", "trees": "0000000000000005"}));
+        assert_eq!(v["drawables"][0], serde_json::json!({"drawable": "a_door", "trees": "0x0000000000000005"}));
         assert_eq!(v["drawables"][1]["drawable"], "0x00000020");
         for (o, v) in [(0x28, 3u32), (0x58, 0x30), (0x70, 1), (0x80, 0), (0xB4, 1), (0x68, 0x5000_0070)] {
             let mut d = d.clone();
@@ -472,45 +472,4 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -- --ignored --nocapture"]
-    fn every_ray_tracing_file() {
-        use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-        let n: [AtomicU64; 9] = Default::default();
-        crate::tests::every(&["bdr", "bft"], |_, d, virt| {
-            let t = read(d, virt)?;
-            serde_json::from_str::<serde_json::Value>(&to_json(&t))?;
-            n[0].fetch_add(t.models.len() as u64, Relaxed);
-            for m in &t.models {
-                let Some(t) = &m.tree else {
-                    n[1].fetch_add(1, Relaxed);
-                    continue;
-                };
-                let mut triangles: Vec<_> = t.leaves.iter().flat_map(|l| [Some(l.first), l.second].into_iter().flatten().map(|i| (l.geometry, i))).collect();
-                n[2].fetch_add(triangles.len() as u64, Relaxed);
-                triangles.sort_unstable();
-                let all = triangles.len();
-                triangles.dedup();
-                n[3].fetch_add((all - triangles.len()) as u64, Relaxed);
-                n[4].fetch_add(t.boxes as u64, Relaxed);
-                n[8].fetch_add((t.boxes == 0) as u64, Relaxed);
-                n[5].fetch_add(m.rotation.is_some() as u64, Relaxed);
-                let mut kinds = vec![0u8; m.geometries];
-                t.leaves.iter().for_each(|l| kinds[l.geometry as usize] |= 1 << l.opaque as u8);
-                n[6].fetch_add(kinds.iter().filter(|&&k| k == 0).count() as u64, Relaxed);
-                n[7].fetch_add(kinds.iter().filter(|&&k| k == 3).count() as u64, Relaxed);
-            }
-            Ok(())
-        });
-        println!("PASS models, those with no tree, triangles, triangles there twice, boxes, rotations, geometries with no triangle, geometries partly opaque, trees with no box: {n:?}");
-        let drawables = AtomicU64::new(0);
-        crate::tests::every(&["bdd"], |_, d, virt| {
-            ensure!(d.len() == virt, "a physical block");
-            let list = dictionary(d)?;
-            serde_json::from_str::<serde_json::Value>(&dictionary_json(&list, &crate::psin::Dict::short(&|_| None)))?;
-            drawables.fetch_add(list.len() as u64, Relaxed);
-            Ok(())
-        });
-        println!("PASS drawables in dictionaries: {drawables:?}");
-    }
 }

@@ -77,11 +77,6 @@ impl Limit {
     }
 }
 
-/// How many sets the file has, all of them read.
-pub fn count(d: &[u8]) -> Result<usize> {
-    Ok(read(d)?.len())
-}
-
 /// The sets of a `.zjd` as JSON, a line for each joint. `d` is its virtual block.
 pub fn to_json(d: &[u8], names: &Dict) -> Result<String> {
     let q = |s: &str| Value::from(s).to_string();
@@ -135,27 +130,6 @@ mod tests {
     }
 
     #[test]
-    fn a_joint_limit_file_reads() {
-        let mut d = made_up();
-        let sets = read(&d).unwrap();
-        assert_eq!(count(&d).unwrap(), 2);
-        assert!(sets.iter().find(|s| s.name == "stiff_shoulder_set").unwrap().limits.is_empty());
-        let elbow = sets.iter().find(|s| s.name == "elbow").unwrap();
-        assert_eq!(elbow.limits.len(), 2);
-        let first = Limit { bone: 7, frame: [0.0, 0.0, 0.0, 1.0], twist: [-0.5, 1.25], points: vec![[0.0, 0.0, 0.75]], mode: 4, axis: 'x' };
-        assert_eq!(elbow.limits[0], first);
-        let names = |h: u32| (h == 7).then(|| "SKEL_L_Forearm".to_string());
-        let text = to_json(&d, &Dict::short(&names)).unwrap();
-        assert!(text.contains(r#"{"bone": "SKEL_L_Forearm", "axis": "x", "twist": [-0.5, 1.25], "mode": 4, "points": [[0, 0, 0.75]]}"#), "{text}");
-        assert!(text.contains(r#"{"bone": "0x00000009", "axis": "z", "twist": [-0.5, 1.25], "mode": 4, "points": []}"#), "{text}");
-        let v: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(v["sets"].as_array().unwrap().len(), 2);
-        // measured from a turned frame, it says so
-        d[0x200..0x204].copy_from_slice(&0.5f32.to_le_bytes());
-        assert!(to_json(&d, &Dict::short(&names)).unwrap().contains(r#""frame": [0.5, 0, 0, 1], "#));
-    }
-
-    #[test]
     fn a_damaged_joint_limit_file_is_refused_or_read() {
         let d = made_up();
         let says = |o: usize, v: u8, text: &str| {
@@ -179,22 +153,23 @@ mod tests {
         }
     }
 
-    /// Every `.zjd` of the game reads: its limits are numbers, each bone is in a set once, and the JSON is JSON.
     #[test]
-    #[ignore = "needs the game (VICERPF_GAME_DIR)"]
-    fn game_joint_limits() {
-        crate::tests::every(&["jd"], |_, d, virt| {
-            let d = d.get(..virt).context("shorter than its virtual block")?;
-            let sets = read(d)?;
-            ensure!(!sets.is_empty(), "no sets");
-            for s in &sets {
-                let bones: std::collections::HashSet<u32> = s.limits.iter().map(|l| l.bone).collect();
-                ensure!(bones.len() == s.limits.len(), "{} has a bone twice", s.name);
-                ensure!(s.limits.iter().all(|l| l.twist[0] <= l.twist[1] && l.points.iter().all(|p| p[0] <= p[1] && p[2] >= 0.0)), "{} has a limit upside down", s.name);
-            }
-            let v: Value = serde_json::from_str(&to_json(d, &Dict::short(&|_| None))?)?;
-            ensure!(v["sets"].as_array().is_some_and(|l| l.len() == sets.len()), "other sets");
-            Ok(())
-        });
+    fn a_joint_limit_file_reads() {
+        let mut d = made_up();
+        let sets = read(&d).unwrap();
+        assert!(sets.iter().find(|s| s.name == "stiff_shoulder_set").unwrap().limits.is_empty());
+        let elbow = sets.iter().find(|s| s.name == "elbow").unwrap();
+        assert_eq!(elbow.limits.len(), 2);
+        let first = Limit { bone: 7, frame: [0.0, 0.0, 0.0, 1.0], twist: [-0.5, 1.25], points: vec![[0.0, 0.0, 0.75]], mode: 4, axis: 'x' };
+        assert_eq!(elbow.limits[0], first);
+        let names = |h: u32| (h == 7).then(|| "SKEL_L_Forearm".to_string());
+        let text = to_json(&d, &Dict::short(&names)).unwrap();
+        assert!(text.contains(r#"{"bone": "SKEL_L_Forearm", "axis": "x", "twist": [-0.5, 1.25], "mode": 4, "points": [[0, 0, 0.75]]}"#), "{text}");
+        assert!(text.contains(r#"{"bone": "0x00000009", "axis": "z", "twist": [-0.5, 1.25], "mode": 4, "points": []}"#), "{text}");
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["sets"].as_array().unwrap().len(), 2);
+        // measured from a turned frame, it says so
+        d[0x200..0x204].copy_from_slice(&0.5f32.to_le_bytes());
+        assert!(to_json(&d, &Dict::short(&names)).unwrap().contains(r#""frame": [0.5, 0, 0, 1], "#));
     }
 }

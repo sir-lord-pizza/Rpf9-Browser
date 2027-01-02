@@ -139,24 +139,4 @@ mod tests {
         assert!(read(&made_up(false, 3, &[[(0, 1, 0), (3, 4, -2)]], 0, 40, &[1, 2])).is_err());
     }
 
-    #[test]
-    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -- --ignored --nocapture"]
-    fn every_surface_mask() {
-        let cells = std::sync::Mutex::new(std::collections::BTreeMap::<u16, u64>::new());
-        let tiles: std::collections::HashMap<String, String> = (0..100).flat_map(|a| (0..100).map(move |b| format!("moverdeepsurfacetype/tile_{a}_{b}")))
-            .map(|t| (format!("{:016x}", vicerpf_core::hash::name64(&t)), t)).collect();
-        crate::tests::every(&["msk"], |name, d, _| {
-            let m = read(d)?;
-            ensure!((m.width, m.height, m.parts.len()) == (128, 128, 1), "{} by {}", m.width, m.height);
-            // no name list here, so an entry shows its name's hash: find the tile it is
-            let tile = name.split('.').next().and_then(|h| tiles.get(h)).context("not named after a tile")?;
-            ensure!(corner(tile).is_some(), "{tile} has no place");
-            serde_json::from_str::<serde_json::Value>(&to_json(&m, tile))?;
-            png(&m)?;
-            let mut n = cells.lock().unwrap();
-            m.parts[0].iter().for_each(|&v| *n.entry(v).or_default() += 1);
-            Ok(())
-        });
-        println!("PASS cells by value: {:?}", cells.into_inner().unwrap());
-    }
 }

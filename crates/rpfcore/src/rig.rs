@@ -177,11 +177,6 @@ fn read(d: &[u8]) -> Result<(String, Vec<Rig>)> {
     Ok((name, rigs))
 }
 
-/// How many rigs the file has, all of them read.
-pub fn count(d: &[u8]) -> Result<usize> {
-    Ok(read(d)?.1.len())
-}
-
 /// The rigs of a `.zrd` as JSON, a line for each signal, link and instruction.
 pub fn to_json(d: &[u8], names: &Dict) -> Result<String> {
     let q = |s: &str| Value::from(s).to_string();
@@ -271,23 +266,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rig_file_reads() {
-        let d = made_up();
-        let (name, rigs) = read(&d).unwrap();
-        assert_eq!((name.as_str(), count(&d).unwrap()), ("rigs", 1));
-        let r = &rigs[0];
-        assert_eq!((r.path.as_str(), r.lod, r.registers), (RIG_PATH, [0, 2], 5));
-        assert_eq!(r.steps, [Step { op: 0x20, registers: vec![3], numbers: vec![1.5] }, Step { op: 0x40, registers: vec![4, 3, 1], numbers: vec![] }]);
-        let known = ["elbow", "sleeve", "ped", "float"];
-        let find = |h: u32| known.iter().find(|n| joaat(n) == h).map(|n| n.to_string());
-        let text = to_json(&d, &Dict::short(&find)).unwrap();
-        assert!(text.contains(r#"{"name": "elbow", "type": "0x301", "register": 1}"#), "{text}");
-        assert!(text.contains(r#"["20", 3, 1.5]"#) && text.contains(r#"["40", 4, 3, 1]"#), "{text}");
-        let v: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!((&v["rigs"][0]["category"], &v["rigs"][0]["links"][0][3]), (&Value::from("ped"), &Value::from("sleeve")));
-    }
-
-    #[test]
     fn a_rig_file_cut_short() {
         let d = made_up();
         for n in 0..d.len() {
@@ -302,20 +280,19 @@ mod tests {
         }
     }
 
-    /// Every `.zrd` of the game reads, and its JSON is JSON with as many rigs, signals and instructions.
     #[test]
-    #[ignore = "needs the game (VICERPF_GAME_DIR)"]
-    fn game_rigs() {
-        crate::tests::every(&["rd"], |_, d, virt| {
-            let d = d.get(..virt).context("shorter than its virtual block")?;
-            let (_, rigs) = read(d)?;
-            ensure!(!rigs.is_empty(), "no rigs");
-            let v: Value = serde_json::from_str(&to_json(d, &Dict::short(&|_| None))?)?;
-            for (r, j) in rigs.iter().zip(v["rigs"].as_array().context("no rigs in the JSON")?) {
-                let n = |key: &str| j[key].as_array().map_or(0, Vec::len);
-                ensure!((n("inputs"), n("outputs"), n("links"), n("program")) == (r.inputs.len(), r.outputs.len(), r.links.len(), r.steps.len()), "{} lost something", r.path);
-            }
-            Ok(())
-        });
+    fn a_rig_file_reads() {
+        let d = made_up();
+        let (_, rigs) = read(&d).unwrap();
+        let r = &rigs[0];
+        assert_eq!((r.path.as_str(), r.lod, r.registers), (RIG_PATH, [0, 2], 5));
+        assert_eq!(r.steps, [Step { op: 0x20, registers: vec![3], numbers: vec![1.5] }, Step { op: 0x40, registers: vec![4, 3, 1], numbers: vec![] }]);
+        let known = ["elbow", "sleeve", "ped", "float"];
+        let find = |h: u32| known.iter().find(|n| joaat(n) == h).map(|n| n.to_string());
+        let text = to_json(&d, &Dict::short(&find)).unwrap();
+        assert!(text.contains(r#"{"name": "elbow", "type": "0x301", "register": 1}"#), "{text}");
+        assert!(text.contains(r#"["20", 3, 1.5]"#) && text.contains(r#"["40", 4, 3, 1]"#), "{text}");
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!((&v["rigs"][0]["category"], &v["rigs"][0]["links"][0][3]), (&Value::from("ped"), &Value::from("sleeve")));
     }
 }

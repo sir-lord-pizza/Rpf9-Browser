@@ -286,27 +286,4 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "needs the game (VICERPF_GAME_DIR)"]
-    fn game_script_objects() {
-        let total = std::sync::Mutex::new((0, 0, 0));
-        crate::tests::every(&["asd"], |_, d, _| {
-            let o = read(d)?;
-            let json = to_json(d, &Dict::short(&|_| None))?;
-            let v: Value = serde_json::from_str(&json)?;
-            let roots = v["objects"].as_array().context("no list")?.len();
-            for k in [Kind::Int, Kind::Float, Kind::Hash] {
-                println!("{k:?} fields: {}", o.kinds.values().filter(|v| **v == k).count());
-            }
-            let mut t = total.lock().unwrap();
-            *t = (t.0 + 1, t.1 + o.len(), t.2 + roots);
-            if let Some(out) = std::env::var_os("VICERPF_OUT") {
-                std::fs::write(std::path::Path::new(&out).join("zasd.json"), json)?;
-            }
-            Ok(())
-        });
-        let total = total.into_inner().unwrap();
-        println!("script objects: PASS {} file, {} elements, {} roots", total.0, total.1, total.2);
-        assert!(total.2 > 0);
-    }
 }

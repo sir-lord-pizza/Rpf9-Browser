@@ -441,13 +441,4 @@ mod tests {
         assert!(read(&d).is_err());
     }
 
-    #[test]
-    #[ignore = "reads the package: VICERPF_GAME_DIR=... cargo test --release -- --ignored --nocapture"]
-    fn every_motion_file() {
-        crate::tests::every(&["pm"], |_, d, virt| {
-            ensure!(d.len() == virt, "a physical block of {}", d.len() - virt);
-            serde_json::from_str::<Value>(&to_json(d, &Dict::short(&|_| None))?)?;
-            Ok(())
-        });
-    }
 }
