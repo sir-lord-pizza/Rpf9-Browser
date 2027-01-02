@@ -54,6 +54,9 @@ const size = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n
 const filePath = z.string().describe('Path from the game folder, for example common.rpf/data/version.txt');
 const start = z.number().int().min(0).default(0);
 
+// a list of names that is missing explains why a file is not found
+const withWarnings = (text: string) => [text, ...game.warnings.map((w) => `[${w}]`)].join('\n\n');
+
 function page(text: string, from: number, max: number): string {
   const part = text.slice(from, from + max);
   const end = from + part.length;
@@ -69,7 +72,7 @@ tool(
     const order = { folder: 0, archive: 1, file: 2 };
     const all = game.list(game.find(path)).sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name));
     const more = offset + limit < all.length ? `\n\n[${all.length} in total, call again with offset ${offset + limit} for more]` : '';
-    return all.slice(offset, offset + limit).map((x) => `${x.name}${x.kind === 'folder' ? '/' : ''}  (${x.kind}, ${size(x.size)})`).join('\n') + more || 'Nothing is in here.';
+    return withWarnings(all.slice(offset, offset + limit).map((x) => `${x.name}${x.kind === 'folder' ? '/' : ''}  (${x.kind}, ${size(x.size)})`).join('\n') + more || 'Nothing is in here.');
   },
 );
 
@@ -84,8 +87,8 @@ tool(
     const out: string[] = [];
     let total = 0;
     for (const f of game.names()) if (m.test(f.path)) if (++total <= limit) out.push(`${f.path}  (${size(f.size)})`);
-    const notes = [total > limit ? `${total} files match, these are the first ${limit}` : '', done ? '' : `Not everything is searched yet (${game.indexed} archives and folders so far). Call again to go on`].filter(Boolean);
-    return [out.join('\n') || 'No file matches.', ...notes.map((n) => `[${n}]`)].join('\n\n');
+    const notes = [total > limit ? `${total} files match, these are the first ${limit}` : '', done ? '' : `Not everything is searched yet (${game.indexed} archives and folders so far). Call again to go on`, game.skipped.length ? `${game.skipped.length} folders or archives could not be read, like ${game.skipped[0]}` : ''].filter(Boolean);
+    return withWarnings([out.join('\n') || 'No file matches.', ...notes.map((n) => `[${n}]`)].join('\n\n'));
   },
 );
 
@@ -200,7 +203,7 @@ tool(
     const hash = hashText(v);
     if (hash) {
       const names = game.engine.hashNames(keysOf(hash));
-      return hash.values.map((n, i) => `0x${n.toString(16).toUpperCase().padStart(hash.size * 2, '0')} (${BigInt.asIntN(hash.size * 8, n)}) is ${names[keysOf(hash)[i]] ? `the hash of "${names[keysOf(hash)[i]]}"` : 'not the hash of a name in the lists'}.`).join('\n');
+      return withWarnings(hash.values.map((n, i) => `0x${n.toString(16).toUpperCase().padStart(hash.size * 2, '0')} (${BigInt.asIntN(hash.size * 8, n)}) is ${names[keysOf(hash)[i]] ? `the hash of "${names[keysOf(hash)[i]]}"` : 'not the hash of a name in the lists'}.`).join('\n'));
     }
     const h = joaat(v);
     return `"${v}"\n  joaat (32 bits): 0x${h.toString(16).toUpperCase().padStart(8, '0')} (${h | 0})\n  MurmurHash3 (64 bits): ${long(name64(v))}`;

@@ -70,8 +70,8 @@ export class ScriptSet {
     const rows = this.game.rows(this.ref).filter((r) => r[4] === SCRIPT && !r[14]);
     const words = rows.map((r) => entryName(r).replace(/\.zscript$/i, '')).filter((x) => /^[a-z]\w*$/i.test(x) && !/^[0-9a-f]{16}$/i.test(x));
     if (words.length) lists.push({ label: 'the names of the scripts', file: 'names of the scripts', kind: 'csharp', bytes: new TextEncoder().encode(words.join('\n')) });
-    const { id, name } = this.game.fileOf(this.ref);
-    const thread = new CsThread({ root: this.game.root, file: { id, name }, ref: this.ref, key: this.game.engine.keyExport(), scripts: rows.map((r) => [r[0], r[2]]), lists });
+    const file = { id: this.ref.file, name: this.game.nameOf(this.ref) };
+    const thread = new CsThread({ root: this.game.root, file, ref: this.ref, key: this.game.engine.keyExport(), scripts: rows.map((r) => [r[0], r[2]]), lists });
     for (const label of await thread.call<string[]>({ cmd: 'start' })) this.warnings.push(`The list "${label}" could not be read, so some names in the code are missing.`);
     this.thread = thread;
   }

@@ -13,7 +13,7 @@ export interface Native {
 interface Entry {
   name?: string;
   id?: string;
-  rva: string;
+  rva?: string;
   namespace?: string;
   params?: (string | { type: string; name: string })[];
   ret?: string | null;
@@ -25,7 +25,7 @@ const unnamed = (n: string) => /(^|\.)_0x/.test(n);
 
 // both lists have every native: the first one that has a name for it gives the name
 export async function natives(): Promise<Native[]> {
-  const out = new Map<number, Native>();
+  const out = new Map<number | string, Native>();
   // the same order as in the C# code
   for (const x of openRageFirst(BUILTIN.filter((x) => x.kind === 'natives').map((x) => ({ ...x, file: x.urls[0] })))) {
     const table = JSON.parse(new TextDecoder().decode(await download(x.urls[0]))) as Record<string, Record<string, Entry>>;
@@ -33,7 +33,8 @@ export async function natives(): Promise<Native[]> {
       ? Object.entries(table.natives).map(([name, e]) => ({ ...e, name: `${e.namespace}.${name}` }))
       : Object.entries(table).flatMap(([ns, m]) => (typeof m === 'object' ? Object.entries(m).map(([id, e]) => ({ ...e, id, name: `${ns}.${e.name}` })) : []));
     for (const e of list) {
-      const at = parseInt(e.rva, 16);
+      // the place in the game is the same in every list, but not every native has one
+      const at = e.rva ? parseInt(e.rva, 16) : e.id!;
       const old = out.get(at);
       const params = (e.params ?? []).map((p) => (typeof p === 'string' ? p : `${p.type} ${p.name}`));
       const source = `${x.label.split(':')[0]}: ${unnamed(e.name!) ? 'no name' : e.name} (${e.confidence ?? 'unknown'})`;

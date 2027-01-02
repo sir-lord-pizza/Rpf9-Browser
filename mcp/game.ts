@@ -42,6 +42,8 @@ export class Game {
   private ready: Promise<void> | null = null;
   private index: { path: string; names: [string, number][] }[] = [];
   private walk: Generator<void> | null = null;
+  // folders and archives that the index could not read
+  readonly skipped: string[] = [];
 
   constructor(root: string) {
     this.root = path.resolve(root);
@@ -87,9 +89,8 @@ export class Game {
   }
 
   // for another engine that reads the same archives
-  fileOf(ref: ArchiveRef): { id: number; blob: Blob; size: number; name: string } {
-    const f = this.files.get(ref.file)!;
-    return { id: ref.file, blob: new DiskFile(path.join(this.root, f.name)).blob, ...f };
+  nameOf(ref: ArchiveRef): string {
+    return this.files.get(ref.file)!.name;
   }
 
   private refOf(disk: string): ArchiveRef {
@@ -182,33 +183,42 @@ export class Game {
 
   private *indexAll(): Generator<void> {
     const disks: string[] = [];
+    const shown = (full: string) => path.relative(this.root, full).replace(/\\/g, '/');
+    const skip = <T>(at: string, work: () => T): T | null => {
+      try {
+        return work();
+      } catch {
+        this.skipped.push(at);
+        return null;
+      }
+    };
     const folder = (dir: string) => {
       const names: [string, number][] = [];
-      for (const x of fs.readdirSync(dir, { withFileTypes: true })) {
+      for (const x of skip(shown(dir), () => fs.readdirSync(dir, { withFileTypes: true })) ?? []) {
         const full = path.join(dir, x.name);
         if (x.isDirectory()) folder(full);
         else {
-          names.push([x.name, fs.statSync(full).size]);
+          names.push([x.name, skip(shown(full), () => fs.statSync(full).size) ?? 0]);
           if (x.name.toLowerCase().endsWith('.rpf')) disks.push(full);
         }
       }
-      this.index.push({ path: path.relative(this.root, dir).replace(/\\/g, '/'), names });
+      this.index.push({ path: shown(dir), names });
     };
     folder(this.root);
-    for (const disk of disks) yield* this.indexArchive(this.refOf(disk), path.relative(this.root, disk).replace(/\\/g, '/'));
+    for (const disk of disks) {
+      const ref = skip(shown(disk), () => this.refOf(disk));
+      if (ref) yield* this.indexArchive(ref, shown(disk));
+    }
   }
 
   private *indexArchive(ref: ArchiveRef, at: string): Generator<void> {
     let rows: EntryRow[];
-    const h = (() => {
-      try {
-        return this.archives.open(ref).h;
-      } catch {
-        return null;
-      }
-    })();
-    if (h === null) return;
-    rows = this.engine.list(h).rows;
+    try {
+      rows = this.engine.list(this.archives.open(ref).h).rows;
+    } catch {
+      this.skipped.push(at);
+      return;
+    }
     this.index.push({ path: at, names: rows.map((r) => [entryName(r), r[8]]) });
     yield;
     for (const row of rows) if (row[14]) yield* this.indexArchive({ file: ref.file, chain: [...ref.chain, row[0]] }, `${at}/${entryName(row)}`);
