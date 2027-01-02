@@ -9,11 +9,12 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 thread_local! {
-    static MENUS: RefCell<Vec<Arc<Scene>>> = const { RefCell::new(Vec::new()) };
+    /// A closed menu leaves its place empty, because the others keep their number.
+    static MENUS: RefCell<Vec<Option<Arc<Scene>>>> = const { RefCell::new(Vec::new()) };
 }
 
 fn menu(h: u32) -> Result<Arc<Scene>> {
-    MENUS.with(|m| m.borrow().get(h as usize).cloned()).context("this menu is not open")
+    MENUS.with(|m| m.borrow().get(h as usize).cloned().flatten()).context("this menu is not open")
 }
 
 /// The page gives -1 for the main screen.
@@ -76,7 +77,7 @@ fn open(data: &[u8]) -> Result<Value> {
     });
     out["handle"] = MENUS.with(|m| {
         let mut m = m.borrow_mut();
-        m.push(Arc::new(Scene { movie }));
+        m.push(Some(Arc::new(Scene { movie })));
         m.len() - 1
     }).into();
     Ok(out)
@@ -112,13 +113,18 @@ fn piece(p: &Piece) -> Value {
     json!({ "path": path_text(&p.parts), "fill": fill(p.look.fill()), "line": line })
 }
 
-/// Reads a menu and all its scripts. It stays open until the page closes.
+/// Reads a menu and all its scripts. It stays open until `menu_close`.
 ///
 /// # Safety
 /// `p` must point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn menu_open(p: *const u8, len: u32) -> u32 {
     finish_json(open(slice(p, len)))
+}
+
+#[no_mangle]
+pub extern "C" fn menu_close(h: u32) {
+    MENUS.with(|m| m.borrow_mut().get_mut(h as usize).map(Option::take));
 }
 
 /// A part of the file that this reader has no use for.

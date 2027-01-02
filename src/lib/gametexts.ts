@@ -12,6 +12,9 @@ const PLACES = [
 
 const loaded = new Map<string, Promise<unknown>>();
 
+// a new worker does not have them
+export const forgetTexts = () => loaded.clear();
+
 async function find(archive: string, name: string): Promise<TreeNode | null> {
   let at: TreeNode | null = openArchive(archive);
   for (const part of ['data', 'lang', name]) at = (at && (await childrenOf(at)).find((n) => n.name.toLowerCase() === part)) ?? null;

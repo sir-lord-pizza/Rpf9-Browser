@@ -4,6 +4,7 @@ import { instantiate, Wasm, type WasmExports } from './wasm';
 
 interface Exports extends WasmExports {
   menu_open(p: number, len: number): number;
+  menu_close(h: number): void;
   menu_other(h: number, i: number): number;
   menu_thing(h: number, id: number): number;
   menu_bounds(h: number, id: number, inner: number, every: number): number;
@@ -44,6 +45,10 @@ export class Viewer extends Wasm<Exports> {
 
   openMenu(data: Uint8Array): Info {
     return this.json(this.with([data], (p, len) => this.w.menu_open(p, len)));
+  }
+
+  closeMenu(menu: number) {
+    this.w.menu_close(menu);
   }
 
   other(menu: number, i: number): Uint8Array {

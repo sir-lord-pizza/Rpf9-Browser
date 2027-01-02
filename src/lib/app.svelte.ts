@@ -3,8 +3,11 @@ import { hashText, keysOf } from './hashtext';
 import type { HashKey } from './hash';
 import { loadWorkers, startWorker, wasmModule } from './workers';
 import { isMenu } from './kinds';
-import { Client } from './rpc';
+import { Client, FatalError } from './rpc';
 import { csharp, stopScripts } from './csharp.svelte';
+import { forgetTexts } from './gametexts';
+import { closeMenus } from './gfx/session.svelte';
+import { search } from './search.svelte';
 import type { VideoInfo } from './engine';
 import { detect, fetchSource, sources, type Format } from './namesources';
 import { gunzipIfNeeded, storage } from './storage';
@@ -86,18 +89,21 @@ class App {
 
   readonly files = new Map<number, { blob: Blob; name: string }>();
   private client!: Client;
+  private restarting: Promise<void> | undefined;
+  // for a new worker, also when the browser can not save them
+  private keyBytes: Uint8Array | null = null;
   private nextFile = 1;
   private namesPromise: Promise<void> | null = null;
   private toastId = 1;
 
   async init() {
     await loadWorkers();
-    this.client = new Client(startWorker('archive'));
-    await this.client.call('init', { wasm: await wasmModule() });
+    await this.startClient();
     const saved = await storage.getKey().catch(() => undefined);
     if (saved) {
       try {
-        this.keys = await this.client.call<KeyInfo>('importKey', { bytes: saved });
+        this.keys = await this.call<KeyInfo>('importKey', { bytes: saved });
+        this.keyBytes = saved;
       } catch (e) {
         this.toast('error', `The saved key file could not be read: ${(e as Error).message}`);
       }
@@ -119,17 +125,44 @@ class App {
     this.version++;
   }
 
-  call<T>(cmd: string, args: unknown = {}): Promise<T> {
-    return this.client.call<T>(cmd, args);
+  async call<T>(cmd: string, args: unknown = {}): Promise<T> {
+    await this.restarting;
+    const { client } = this;
+    try {
+      return await client.call<T>(cmd, args);
+    } catch (e) {
+      // one broken file should not take the others with it
+      if (e instanceof FatalError && client === this.client) this.restarting = this.restart(e).catch((why) => this.toast('error', `The page has a problem, reload it: ${(why as Error).message}`));
+      throw e;
+    }
+  }
+
+  private async startClient() {
+    this.client = new Client(startWorker('archive'));
+    await this.client.call('init', { wasm: await wasmModule() });
+  }
+
+  // a new worker that knows the same as the one before
+  private async restart(why: Error) {
+    this.client.close(why);
+    await this.startClient();
+    if (this.keyBytes) await this.client.call('importKey', { bytes: this.keyBytes });
+    const fields = await storage.getFieldNames().catch(() => undefined);
+    if (fields) await this.client.call('importFieldNames', { bytes: fields }).catch(() => undefined);
+    for (const [id, f] of this.files) void this.client.call('addFile', { id, ...f });
+    forgetTexts();
+    if (this.names.status === 'off') return;
+    this.namesPromise = null;
+    void this.ensureNames();
   }
 
   async loadExe(file: File) {
     try {
       this.keys = await this.call<KeyInfo>('loadExe', { blob: file });
       stopScripts();
-      await this.saveKey();
+      const saved = await this.saveKey();
       await storage.setFieldNames(new Uint8Array(await this.call<ArrayBuffer>('exportFieldNames'))).catch(() => undefined);
-      this.toast('success', 'Keys loaded from the game executable. They are saved in this browser.');
+      this.toast('success', `Keys loaded from the game executable.${saved ? ' They are saved in this browser.' : ''}`);
       await this.retryFailed();
     } catch (e) {
       this.toast('error', `This file has no keys: ${(e as Error).message}`);
@@ -141,8 +174,8 @@ class App {
       const bytes = new Uint8Array(await file.arrayBuffer());
       this.keys = await this.call<KeyInfo>('importKey', { bytes });
       stopScripts();
-      await storage.setKey(bytes);
-      this.toast('success', 'Key file loaded. It is saved in this browser.');
+      const saved = await this.storeKey(bytes);
+      this.toast('success', `Key file loaded.${saved ? ' It is saved in this browser.' : ''}`);
       await this.retryFailed();
     } catch (e) {
       this.toast('error', `This is not a valid key file: ${(e as Error).message}`);
@@ -164,9 +197,20 @@ class App {
     location.reload();
   }
 
-  private async saveKey() {
+  private async saveKey(): Promise<boolean> {
     const b = await this.exportKeyBytes();
-    if (b) await storage.setKey(b);
+    return !!b && this.storeKey(b);
+  }
+
+  private async storeKey(bytes: Uint8Array): Promise<boolean> {
+    this.keyBytes = bytes;
+    try {
+      await storage.setKey(bytes);
+      return true;
+    } catch {
+      this.toast('info', 'The browser does not let this page save the keys, so you have to load them again next time.');
+      return false;
+    }
   }
 
   private async retryFailed() {
@@ -256,7 +300,7 @@ class App {
     const tops: TreeNode[] = [];
     for (const r of this.roots)
       walk(r, (n) => {
-        if (n.kind !== 'archive' || n.row) return;
+        if ((n.kind !== 'archive' && n.kind !== 'store') || n.row) return;
         if (n.children) tops.push(n);
         return false;
       });
@@ -324,6 +368,7 @@ class App {
     const skip = new Set<string>();
     const rename = new Map<string, string>();
     const replaced = new Map<string, number>();
+    const places = this.roots.map((r) => r.name);
     let remembered: DuplicateAction | null = null;
     for (const [i, t] of duplicates.entries()) {
       let action: DuplicateAction | null = remembered;
@@ -334,7 +379,7 @@ class App {
       }
       if (action === 'skip') skip.add(t);
       else if (action === 'replace') {
-        replaced.set(t, this.roots.findIndex((r) => r.name === t));
+        replaced.set(t, places.indexOf(t));
         for (const r of this.roots.filter((r) => r.name === t)) this.closeRoot(r);
       }
       else rename.set(t, this.copyName(t, new Set([...this.roots.map((r) => r.name), ...rename.values()])));
@@ -467,6 +512,8 @@ class App {
     this.roots = this.roots.filter((r) => r !== n);
     if (this.isInside(this.dir, n)) this.dir = this.roots.find(isContainer) ?? null;
     if (this.isInside(this.file, n)) this.file = null;
+    search.closed(n);
+    closeMenus(n);
     this.touch();
   }
 

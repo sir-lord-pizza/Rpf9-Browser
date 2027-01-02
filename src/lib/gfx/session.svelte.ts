@@ -201,13 +201,27 @@ export class Session {
   }
 }
 
-const sessions = new WeakMap<TreeNode, Session>();
+// so many menus stay as they were, for when they open again
+const MOST_MENUS = 8;
+const sessions = new Map<TreeNode, Session>();
+
+function forget(node: TreeNode) {
+  const s = sessions.get(node);
+  sessions.delete(node);
+  if (s?.ready) viewer().closeMenu(s.movie.handle);
+}
+
+export function closeMenus(root: TreeNode) {
+  for (const node of [...sessions.keys()]) if (app.isInside(node, root)) forget(node);
+}
 
 export function sessionOf(node: TreeNode): Session {
   let s = sessions.get(node);
   if (!s || s.error) {
     s = new Session(node);
+    sessions.delete(node);
     sessions.set(node, s);
+    for (const old of [...sessions.keys()].slice(0, -MOST_MENUS)) forget(old);
     void s.load();
   }
   return s;
