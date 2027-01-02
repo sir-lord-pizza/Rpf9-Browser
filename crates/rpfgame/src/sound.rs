@@ -6,6 +6,15 @@ const OPUS_RATE: u32 = 48_000;
 /// What an encoder puts in front of the sound.
 const OPUS_LEAD: usize = 312;
 
+/// The end of the name of a file with a sound of this kind.
+pub fn ext(mime: &str) -> &'static str {
+    match mime {
+        "audio/ogg" => "opus",
+        "audio/wav" => "wav",
+        _ => "xma",
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Samples {
     pub rate: u32,

@@ -148,8 +148,27 @@ fn xml(c: &Ctx, data: &[u8], virt: u64) -> Result<String> {
     crate::meta::to_xml_local(data, virt, c.dict, &context)
 }
 
+/// The name of the part that says which sounds could not be read.
+pub const BROKEN: &str = "Broken sounds";
+
 fn audio(data: &[u8]) -> Result<Vec<Part>> {
-    awc::streams(data)?.iter().enumerate().filter(|(_, s)| !s.empty).map(|(i, s)| sound_part(i, s)).collect()
+    let (mut out, mut broken, mut first) = (Vec::new(), Vec::new(), None);
+    for (i, s) in awc::streams(data)?.iter().enumerate().filter(|(_, s)| !s.empty) {
+        match sound_part(i, s) {
+            Ok(part) => out.push(part),
+            Err(why) => {
+                broken.push(format!("{}: {why:#}", sound_label(i, s)));
+                first = first.or(Some(why));
+            }
+        }
+    }
+    match first {
+        // the other sounds are still good
+        Some(why) if out.is_empty() => return Err(why),
+        Some(_) => out.push(text(BROKEN, "", broken.join("\n"))),
+        None => {}
+    }
+    Ok(out)
 }
 
 fn sound_label(i: usize, s: &awc::Stream) -> String {

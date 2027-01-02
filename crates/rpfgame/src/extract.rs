@@ -1,7 +1,8 @@
 use crate::scripts::Lists;
-use crate::{ArchiveId, FileId, Game, Globs, Item, Kind, Place, Progress, Scripts, Walk, guard};
-use anyhow::{Context, Result};
+use crate::{ArchiveId, FileId, Game, Globs, Item, Kind, Place, Progress, Scripts, Walk, guard, sound};
+use anyhow::{Context, Result, anyhow};
 use rayon::prelude::*;
+use rpfcore::view::BROKEN;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -36,6 +37,8 @@ pub struct Target {
 #[derive(Debug, Default)]
 pub struct Extract {
     pub saved: usize,
+    /// Scripts that only have the quick version, when the better one was asked for.
+    pub quick: usize,
     /// What went wrong, with the path in front.
     pub failed: Vec<String>,
 }
@@ -53,6 +56,7 @@ fn clean(path: &str) -> PathBuf {
 struct Out<'a> {
     folder: &'a Path,
     saved: AtomicUsize,
+    quick: AtomicUsize,
     failed: Mutex<Vec<String>>,
 }
 
@@ -74,7 +78,7 @@ impl Out<'_> {
 
 /// Saves `files`, which `Game::walk` gives, in `folder` with all threads.
 pub(crate) fn run(game: &Game, files: &[(String, Item)], what: What, folder: &Path, lists: &dyn Fn() -> Arc<Lists>, progress: &Progress) -> Result<Extract> {
-    let out = Out { folder, saved: AtomicUsize::new(0), failed: Mutex::default() };
+    let out = Out { folder, saved: AtomicUsize::new(0), quick: AtomicUsize::new(0), failed: Mutex::default() };
     if let What::Scripts { better, notes } = what {
         scripts(game, files, &out, (better, notes), lists, progress)?;
     } else {
@@ -92,7 +96,7 @@ pub(crate) fn run(game: &Game, files: &[(String, Item)], what: What, folder: &Pa
             progress.add_done();
         });
     }
-    Ok(Extract { saved: out.saved.into_inner(), failed: out.failed.into_inner().unwrap() })
+    Ok(Extract { saved: out.saved.into_inner(), quick: out.quick.into_inner(), failed: out.failed.into_inner().unwrap() })
 }
 
 fn sounds(game: &Game, path: &str, file: &FileId, convert: bool, out: &Out) -> Result<()> {
@@ -103,15 +107,16 @@ fn sounds(game: &Game, path: &str, file: &FileId, convert: bool, out: &Out) -> R
     if !convert {
         return out.save(&if path.rsplit('/').next().is_some_and(|n| n.contains('.')) { path.to_owned() } else { format!("{path}.awc") }, &data);
     }
-    let parts = game.engine().view_bytes(&data, path, false)?;
+    let (parts, broken): (Vec<_>, Vec<_>) = game.engine().view_bytes(&data, path, false)?.into_iter().partition(|p| p.kind == "audio");
+    for line in broken.iter().filter(|p| p.label == BROKEN).flat_map(|p| std::str::from_utf8(&p.bytes)).flat_map(str::lines) {
+        out.check(path, Err(anyhow!("{line}")));
+    }
     let stem = path.strip_suffix(".awc").unwrap_or(path);
     for (i, part) in parts.iter().enumerate() {
-        let ext = match part.mime {
-            "audio/ogg" => "opus",
-            "audio/wav" => "wav",
-            _ => "xma",
-        };
-        let to = if parts.len() == 1 { format!("{stem}.{ext}") } else { format!("{stem}/{:03}.{ext}", i + 1) };
+        let ext = sound::ext(part.mime);
+        // the hash that the game knows the sound by, which its label has too
+        let hash = part.label.split_once('(').and_then(|l| l.1.get(..8)).map_or(String::new(), |h| format!("_{h}"));
+        let to = if parts.len() == 1 { format!("{stem}.{ext}") } else { format!("{stem}/{:03}{hash}.{ext}", i + 1) };
         out.save(&to, &part.bytes)?;
     }
     Ok(())
@@ -138,6 +143,9 @@ fn scripts(game: &Game, files: &[(String, Item)], out: &Out, (better, notes): (b
             let path = wanted[&entry];
             let to = format!("{}.cs", path.strip_suffix(".zscript").unwrap_or(path));
             out.check(path, code.and_then(|code| {
+                if better && !code.is_better {
+                    out.quick.fetch_add(1, Ordering::Relaxed);
+                }
                 let notes = if notes { crate::notes(&code.text, &lists) } else { String::new() };
                 out.save(&to, (notes + &code.text).as_bytes())
             }));

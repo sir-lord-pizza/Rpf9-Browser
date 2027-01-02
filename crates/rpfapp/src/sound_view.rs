@@ -81,12 +81,7 @@ impl SoundView {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(part) => {
-                    let end = match part.mime {
-                        "audio/ogg" => "opus",
-                        "audio/wav" => "wav",
-                        _ => "xma",
-                    };
-                    ui::save_as(&format!("{name}.{end}"), move || Ok(part.bytes), window, cx);
+                    ui::save_as(&format!("{name}.{}", rpfgame::sound::ext(part.mime)), move || Ok(part.bytes), window, cx);
                 }
                 Err(why) => {
                     this.error = Some(format!("{why:#}").into());

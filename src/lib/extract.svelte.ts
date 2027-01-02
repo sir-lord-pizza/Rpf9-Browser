@@ -206,7 +206,10 @@ class Extract {
     if (this.what === 'all') return [{ path: item.path, data }];
     if (!isAwc(data)) return [];
     if (this.what === 'sounds') return [{ path: /\.[^/.]+$/.test(item.path) ? item.path : `${item.path}.awc`, data }];
-    const sounds = (await app.viewBytes(data, item.node.name)).filter((p) => p.label.startsWith('Sound'));
+    const parts = await app.viewBytes(data, item.node.name);
+    const sounds = parts.filter((p) => p.kind === 'audio');
+    const broken = parts.find((p) => p.label === 'Broken sounds');
+    if (broken) for (const line of new TextDecoder().decode(broken.data).split('\n')) this.failed.push(`${item.path}: ${line}`);
     const stem = item.path.replace(/\.awc$/i, '');
     return sounds.map((p, i) => {
       const ext = SOUND_EXT[p.mime] ?? 'xma';
@@ -229,11 +232,17 @@ class Extract {
     };
     for await (const { path, data } of this.results(items)) {
       const cut = path.lastIndexOf('/');
-      const d = await dirOf(cut < 0 ? '' : path.slice(0, cut));
-      const f = await d.getFileHandle(clean(path.slice(cut + 1)), { create: true });
-      const w = await f.createWritable();
-      await w.write(data as FileSystemWriteChunkType);
-      await w.close();
+      try {
+        const d = await dirOf(cut < 0 ? '' : path.slice(0, cut));
+        const f = await d.getFileHandle(clean(path.slice(cut + 1)), { create: true });
+        const w = await f.createWritable();
+        await w.write(data as FileSystemWriteChunkType);
+        await w.close();
+      } catch (e) {
+        // the browser refuses some names, and the other files can still be saved
+        this.saved--;
+        this.failed.push(`${path}: ${(e as Error).message}`);
+      }
     }
   }
 
@@ -264,7 +273,7 @@ class Extract {
 }
 
 function clean(name: string): string {
-  return name.replace(/[<>:"\\|?*\x00-\x1f]/g, '_') || '_';
+  return name.replace(/[<>:"\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '') || '_';
 }
 
 // scripts of one archive need each other, so going back and forth between archives would read them again

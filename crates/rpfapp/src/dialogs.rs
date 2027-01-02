@@ -424,8 +424,14 @@ impl Desk {
             let note = match result {
                 Ok((r, true)) => Notification::info(format!("Stopped. {} files were saved in {shown}.", ui::count(r.saved))),
                 Ok((r, _)) if r.failed.is_empty() && r.saved == 0 => Notification::info("No files of this kind were found."),
-                Ok((r, _)) if r.failed.is_empty() => Notification::success(format!("Saved {} files in {shown}.", ui::count(r.saved))),
-                Ok((r, _)) => Notification::warning(format!("Saved {} files in {shown}. {} failed, like {}", ui::count(r.saved), ui::count(r.failed.len()), r.failed[0])),
+                Ok((r, _)) => {
+                    let quick = if r.quick > 0 { format!(" {} of them have the quick version, because the better one could not be made.", ui::count(r.quick)) } else { String::new() };
+                    let text = format!("Saved {} files in {shown}.{quick}", ui::count(r.saved));
+                    match r.failed.first() {
+                        None => Notification::success(text),
+                        Some(one) => Notification::warning(format!("{text} {} failed, like {one}", ui::count(r.failed.len()))),
+                    }
+                }
                 Err(why) if why.to_string() == "stopped" => Notification::info("Stopped."),
                 Err(why) => Notification::error(format!("Nothing was extracted: {why:#}")),
             };
